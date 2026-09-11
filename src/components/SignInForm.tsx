@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { signIn, signUp, type AuthFormState } from "@/lib/actions/auth";
 import { DISPLAY_NAME_MAX, PASSWORD_MIN } from "@/lib/validation";
@@ -92,7 +93,12 @@ export function SignInForm({ next, autoFocus = false }: Props) {
         />
       </label>
       <label className="block">
-        <span className="mb-1 block text-sm font-medium">Password</span>
+        <span className="mb-1 flex items-baseline justify-between text-sm font-medium">
+          Password
+          <Link href="/forgot" className="text-xs font-normal text-muted hover:text-fg hover:underline">
+            Forgot password?
+          </Link>
+        </span>
         <input
           name="password"
           type="password"

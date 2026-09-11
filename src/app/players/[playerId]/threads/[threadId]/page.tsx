@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CommentForm } from "@/components/CommentForm";
-import { DeleteButton, RoleBadge } from "@/components/ModerationControls";
+import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationControls";
 import { RelativeTime } from "@/components/RelativeTime";
 import { ThreadMeta } from "@/components/ThreadRow";
 import { VoteButtons } from "@/components/VoteButtons";
@@ -54,7 +54,7 @@ export default async function ThreadPage({ params }: Props) {
           <div className="flex flex-wrap items-center gap-x-3">
             <ThreadMeta thread={thread} />
             {canDelete(user, thread.author?.id ?? null) && (
-              <DeleteButton kind="thread" id={thread.id} className="mt-1" />
+              <DeleteButton kind="thread" id={thread.id} redirectAfter className="mt-1" />
             )}
           </div>
           {thread.body && (
@@ -83,6 +83,7 @@ export default async function ThreadPage({ params }: Props) {
                     {c.author.displayName}
                   </Link>
                   <RoleBadge role={c.author.role} />
+                  <UserBadges badges={c.author.badges} />
                   <span aria-hidden="true">·</span>
                   <RelativeTime date={c.createdAt} />
                   {canDelete(user, c.author.id) && (

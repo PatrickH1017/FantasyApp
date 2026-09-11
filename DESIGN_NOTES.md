@@ -8,7 +8,7 @@ See [README.md](README.md) for setup, file layout, and deployment.
 
 Built:
 - Next.js 16 + TypeScript + Tailwind v4, App Router, Prisma 7 with the Postgres driver
-  adapter. Two committed migrations under `prisma/migrations`.
+  adapter. Twelve committed migrations under `prisma/migrations`.
 - Sign-in ("pick a name"), threads, flat comments, up/down votes with a denormalized
   score — all via Server Actions.
 - Homepage: trending strip (activity in the last 48h, backfilled with Sleeper's most-added
@@ -45,7 +45,15 @@ Built:
   updates, trending, "a thread passes N comments", "a thread passes N upvotes". Delivered
   to an in-app inbox (🔔 in the header) — see Decisions §5.
 - Read-only JSON API (`/api/players`, `/api/players/:id`) that reuses the page queries.
-- Unit tests for the pure parts (seed builders, news matching, validation, vote math).
+- **League Winner** (`/league-winner`): one pick per user until the Week 4 deadline, a
+  December bracket where the community votes the most-picked players head-to-head, a
+  permanent `🏆 Called it` badge for everyone who picked the winner, "last year's League
+  Winner" labels the following season, a past-winners list, and admin controls to run
+  the whole thing — see Decisions §7.
+- Password reset by email (`/forgot`, `/reset`) through Resend, printing to the terminal
+  in development; database-backed rate limits on sign-in, sign-up and reset requests.
+- Unit tests for the pure parts (seed builders, news matching, validation, vote math,
+  League Winner eligibility/seeding/tiebreaks).
 
 Deliberately not built (out of scope for v1, see below): nested comments, reputation
 systems beyond simple karma, notifications, league import, mobile app, full 500+ player
@@ -77,11 +85,15 @@ Things that keep an identity durable, because the goal is for people to build a 
   password required). Accounts created before email sign-in existed are nudged to
   "finish setup" and can set both without a current password.
 
-**Known gap — password reset.** "Forgot my password" needs to send an email, and there is
-no email provider configured yet. When one is added (Resend, Postmark, SES…), the flow
-is: `PasswordReset` table (userId, tokenHash, expiresAt) → email a link → page that
-sets a new `passwordHash` and calls `createSession()`. Nothing else needs to change.
-The same provider unlocks email delivery of notifications (§5).
+**Password reset** is built: `/forgot` emails a single-use link (`PasswordReset` stores only
+the token's hash), `/reset` sets the new `passwordHash`, signs the user in and signs
+them out everywhere else. Email goes through `src/lib/mailer.ts` — Resend when
+`RESEND_API_KEY` + `EMAIL_FROM` are set, the terminal in development. The same transport
+is the one emailed notifications (§5) would use.
+
+**Abuse protection:** sign-in, sign-up and reset requests are rate-limited per email and
+per IP with fixed windows stored in the `RateLimit` table (`src/lib/rate-limit.ts`), so
+the limits hold across serverless instances.
 
 ### 2. Scheduling: Vercel Cron by default, but the jobs don't care who calls them
 
@@ -158,6 +170,64 @@ Actions — the buttons are just conveniences.
 
 **Not yet:** an audit log of moderator actions, user bans, and a moderation queue. The
 natural next step is a `ModerationEvent` table written from `actions/moderation.ts`.
+
+Mods and the admin can delete from any list (homepage Top posts, feeds, profiles, player
+pages) — the row just refreshes; only the thread's own page redirects after a delete.
+
+### 7. League Winner: predict early, decide by bracket, badge the callers
+
+The award that gives the site its name. Every year a few players drafted late end up
+starting in most leagues and winning championships; the community names one of them the
+**League Winner**, and the people who saw it coming get a permanent badge.
+
+**Decision — two phases, one page (`/league-winner`):**
+
+1. **Predictions** (kickoff → end of Week 4). Everyone gets one pick from the *eligible*
+   players and can change it until the deadline. The homepage banner and header link
+   point here; "Most picked" standings are public the whole time (social proof, not a
+   secret ballot).
+2. **Bracket** (December, when fantasy playoffs start). The admin starts it once picks are
+   locked: the most-picked players are seeded into a single-elimination bracket (4, 8 or
+   16; it shrinks to what the picks can fill). Each round is open for a few days; one vote
+   per user per match, changeable until the round closes. When the final is tallied the
+   winner is crowned, the season is `COMPLETE`, and everyone whose pick matched gets the
+   `🏆 Called it <year>` badge next to their name everywhere.
+
+**Eligibility — "drafted late" without draft data.** There is no league-wide ADP feed, so
+the proxy is Sleeper's `searchRank` **snapshotted when predictions open**
+(`Player.preseasonRank`). Eligible = outside the top `Season.minRank` (default 60, about
+round 5 in a 12-team league) or unranked. Snapshotting matters: a breakout's live rank
+climbs fast, and the whole point is who was cheap *before*. The admin can override any
+player either way on the player page (`Player.leagueWinnerEligible`); the rule is in
+`src/lib/league-winner.ts` and tested.
+
+**Seeding and tiebreaks.** Seeds = pick count; equal picks → the bigger underdog (later
+preseason rank), then name — so the "Most picked" list and the bracket always agree.
+Standard layout (1v8, 4v5, 2v7, 3v6) so the top two can only meet in the final. A tied
+match goes to the better seed. The owner floated *average PPG* as the tiebreak; that
+needs a stats source (Sleeper has a stats endpoint) and is deliberately on hold —
+`decideMatch()` is the one place to change when it arrives.
+
+**Who advances the rounds.** `Season.bracketRoundClosesAt` is the clock. The hourly job
+(`/api/sync/news` → `advanceDueBracketRounds()`) tallies any round that has run out, and
+the admin can advance, extend, or cancel by hand. Each advance opens a fresh window, so a
+late cron tick moves the bracket on by one round, never several. Nothing advances on a
+page view — reads stay pure.
+
+**Why a bracket rather than one final vote.** A single "pick the winner" poll in December
+is decided by whoever has the most fans on the site that week. A bracket spreads the
+decision over a couple of weeks, gives every round something to come back for, and turns
+the December lull into the most active stretch of the season. It's also why the seeding
+comes from the September picks: early conviction earns you an easier road.
+
+**The reigning champ.** Last season's winner is labelled — quietly — for the whole
+following season: on the player page, in the pick list, in the standings, and a line on
+the League Winner page. `titleLabel()` decides the wording ("Last year's League Winner").
+Older titles just carry the year. Past seasons are listed at the bottom of the page.
+
+**Not yet:** notifications when a bracket round opens (a new `NotificationType` + a
+dispatcher call from `startBracket`/`advanceBracketRound`); the PPG tiebreak; multiple
+picks per user (one is the point — it's a call, not a portfolio).
 
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
@@ -272,8 +342,11 @@ Comment   id, threadId, authorId, body, createdAt          — flat, v1 only
 - `/notifications` — in-app inbox; opening it marks everything read
 - `/about`, `/contact`, `/privacy`, `/terms` — static info pages (route group `(info)`)
 - `/u/[userId]` — profile: threads / team / comments / followers / following tabs, Follow button
+- `/league-winner` — the award: your pick, standings, the bracket (vote in the live round), past winners; admin panel at the top
+- `/forgot`, `/reset` — password reset (emailed link)
 - `/api/sync/players` — daily job: Sleeper dump → tracked players + injury/team seeds
-- `/api/sync/news` — hourly job: Sleeper trending counts + ESPN headline seeds
+- `/api/sync/news` — hourly job: Sleeper trending counts + ESPN headline seeds; also prunes
+  rate-limit windows and advances any League Winner bracket round whose clock has run out
 - `/api/players`, `/api/players/[playerId]` — read-only JSON
 
 ## Validation plan (before building further)
@@ -294,8 +367,15 @@ Practical checklist for that Sunday:
 
 1. **Hot vs Top.** A time-decayed "Hot" sort (Reddit's default) may beat "Top this week"
    once there is enough volume. Cheap to add — see README "Adding things later".
-2. **Email provider.** The one missing piece behind both password reset and emailed
-   alerts. Pick one (Resend is the least setup on Vercel), then wire the two flows
-   described in §1 and §5.
+2. **Email provider.** Password reset is wired to Resend (set `RESEND_API_KEY` +
+   `EMAIL_FROM`); emailed alerts (§5) still need a sender that reads unread `Notification`
+   rows. Bracket-round notifications (§7) are the obvious first one to add.
 3. **ESPN dependency.** The news feed is unofficial. If it changes, `SEED_ESPN_NEWS=false`
    turns it off with no other effect; the Sleeper-only seeds keep running.
+4. **Mobile app — the next big push.** The owner wants the product molded around an app;
+   most users will be on phones. Today it is a responsive web app whose writes are Server
+   Actions + cookie sessions. Path: PWA manifest first ("Add to Home Screen"), then a
+   JSON write API with token auth as the seam for React Native/Expo (the read API and
+   `validation.ts` already exist for that). Every new screen is designed phone-first.
+5. **League Winner tiebreak.** Ties in a bracket match go to the better seed. The owner's
+   preferred tiebreak is average PPG; that needs a stats feed — see §7.

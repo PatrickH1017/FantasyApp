@@ -6,6 +6,7 @@ import { TrendingStrip } from "@/components/TrendingStrip";
 import { getCurrentUser } from "@/lib/auth";
 import { listPlayers } from "@/lib/queries/players";
 import { getTrendingPlayers } from "@/lib/queries/trending";
+import { getCurrentSeason } from "@/lib/queries/league-winner";
 import { getRoster, listRosterFeedPerPlayer } from "@/lib/queries/roster";
 import { listTopThreads } from "@/lib/queries/threads";
 import { listFollowingFeed } from "@/lib/queries/users";
@@ -14,6 +15,11 @@ import { topWindowSchema, type TopWindow } from "@/lib/validation";
 export const dynamic = "force-dynamic";
 
 type Props = { searchParams: Promise<{ top?: string }> };
+
+/** "Sep 30" in US Eastern — the deadline dates in the League Winner banner. */
+function shortDate(d: Date): string {
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" });
+}
 
 const TOP_WINDOWS: { value: TopWindow; label: string }[] = [
   { value: "day", label: "24h" },
@@ -24,17 +30,42 @@ const TOP_WINDOWS: { value: TopWindow; label: string }[] = [
 export default async function HomePage({ searchParams }: Props) {
   const topWindow = topWindowSchema.parse((await searchParams).top);
   const user = await getCurrentUser();
-  const [trending, players, feed, roster, rosterFeed, topThreads] = await Promise.all([
+  const viewer = user ? { id: user.id, role: user.role } : null;
+  const [trending, players, feed, roster, rosterFeed, topThreads, season] = await Promise.all([
     getTrendingPlayers(8),
     listPlayers(),
     user ? listFollowingFeed(user.id, 8) : Promise.resolve([]),
     user ? getRoster(user.id) : Promise.resolve([]),
     user ? listRosterFeedPerPlayer(user.id, 5) : Promise.resolve([]),
     listTopThreads({ window: topWindow, viewerId: user?.id ?? null, limit: 8 }),
+    getCurrentSeason(),
   ]);
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
+      {season && (season.isOpen || season.status === "BRACKET" || (season.status === "COMPLETE" && season.winner)) && (
+        <Link
+          href="/league-winner"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent bg-accent-soft/40 px-4 py-3 transition-colors hover:bg-accent-soft"
+        >
+          <span className="text-sm">
+            <span className="font-semibold">🏆 League Winner {season.year}</span>{" "}
+            <span className="text-muted">
+              {season.isOpen
+                ? `— pick the late-round guy who wins it all. Closes ${shortDate(season.predictionsCloseAt)} · ${season.totalPicks} picks so far`
+                : season.status === "BRACKET"
+                  ? season.bracketOpen && season.bracketRoundClosesAt
+                    ? `— ${season.bracketRoundName}: vote before ${shortDate(season.bracketRoundClosesAt)}`
+                    : `— ${season.bracketRoundName} is being tallied`
+                  : `— crowned: ${season.winner!.name}`}
+            </span>
+          </span>
+          <span className="text-sm font-medium text-accent">
+            {season.isOpen ? "Make your pick →" : season.status === "BRACKET" ? "Vote →" : "See who called it →"}
+          </span>
+        </Link>
+      )}
+
       <section className="mb-8">
         <div className="mb-2 flex items-baseline justify-between">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
@@ -61,7 +92,7 @@ export default async function HomePage({ searchParams }: Props) {
               Add the players you&apos;ve got and their injury news and buzz show up here.
             </Link>
           ) : (
-            <TeamFeed roster={roster} threads={rosterFeed} />
+            <TeamFeed roster={roster} threads={rosterFeed} viewer={viewer} />
           )}
         </section>
       )}
@@ -88,6 +119,7 @@ export default async function HomePage({ searchParams }: Props) {
           threads={topThreads}
           isSignedIn={Boolean(user)}
           showPlayer
+          viewer={viewer}
           emptyMessage="Nothing has been voted up in this window yet — be the first."
         />
       </section>
@@ -102,7 +134,7 @@ export default async function HomePage({ searchParams }: Props) {
               manage
             </Link>
           </div>
-          <ThreadList threads={feed} isSignedIn showPlayer />
+          <ThreadList threads={feed} isSignedIn showPlayer viewer={viewer} />
         </section>
       )}
 

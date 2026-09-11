@@ -44,6 +44,132 @@ model User {
   isRosterPublic Boolean       @default(true)
   notificationRules NotificationRule[]
   notifications     Notification[]
+  passwordResets    PasswordReset[]
+  leagueWinnerPicks LeagueWinnerPick[]
+  bracketVotes      BracketVote[]
+  badges            UserBadge[]
+}
+
+// ---------------------------------------------------------------------------------------
+// "League Winner" — the community's annual award for the late-round pick who won people
+// championships. Phase 1: everyone predicts one eligible player until predictionsCloseAt.
+// Phase 2 (December): the most-picked players are voted through a bracket; the crowned
+// player's early believers get a badge. See DESIGN_NOTES.md → Decisions → League Winner.
+// ---------------------------------------------------------------------------------------
+
+model Season {
+  year               Int          @id // the year the season kicks off (2026 = Sep 2026 – Feb 2027)
+  status             SeasonStatus @default(PREDICTIONS)
+  predictionsCloseAt DateTime
+  // Eligibility rule: a player's preseasonRank must be > minRank (or unranked). Think of it
+  // as "drafted after round N" — 60 ≈ round 5 in a 12-team league.
+  minRank            Int          @default(60)
+  winnerPlayerId     String?
+  winner             Player?      @relation("SeasonWinner", fields: [winnerPlayerId], references: [id])
+  createdAt          DateTime     @default(now())
+  picks              LeagueWinnerPick[]
+
+  // Phase 2 — the bracket. Started by the admin once picks are locked: the `bracketSize`
+  // most-picked players are seeded into single-elimination matches (see BracketMatch).
+  // Each round stays open for `bracketRoundDays`; once `bracketRoundClosesAt` passes, the
+  // hourly job (or the admin) tallies the votes and advances. Round 0 = not started.
+  bracketSize          Int?
+  bracketRound         Int       @default(0)
+  bracketRoundDays     Int       @default(4)
+  bracketRoundClosesAt DateTime?
+  matches              BracketMatch[]
+}
+
+enum SeasonStatus {
+  PREDICTIONS // picks open
+  LOCKED      // picks closed, season playing out
+  BRACKET     // end-of-season tournament voting is under way
+  COMPLETE    // winner crowned, badges awarded
+}
+
+// One head-to-head in the bracket. Round 1 is the first round; the final is round
+// log2(bracketSize). Winners of slots 2i and 2i+1 meet in slot i of the next round.
+// Players are null until the previous round is decided. Seeds are 1-based (1 = most
+// picked). Tallies are counted live from BracketVote; nothing is denormalized.
+model BracketMatch {
+  id             String    @id @default(cuid())
+  seasonYear     Int
+  season         Season    @relation(fields: [seasonYear], references: [year], onDelete: Cascade)
+  round          Int
+  slot           Int
+  homePlayerId   String?
+  homePlayer     Player?   @relation("BracketHome", fields: [homePlayerId], references: [id])
+  homeSeed       Int?
+  awayPlayerId   String?
+  awayPlayer     Player?   @relation("BracketAway", fields: [awayPlayerId], references: [id])
+  awaySeed       Int?
+  winnerPlayerId String?
+  winner         Player?   @relation("BracketWinner", fields: [winnerPlayerId], references: [id])
+  decidedAt      DateTime?
+  votes          BracketVote[]
+
+  @@unique([seasonYear, round, slot])
+}
+
+// One vote per user per match, changeable until the round closes.
+model BracketVote {
+  matchId   String
+  match     BracketMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  playerId  String
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@id([matchId, userId])
+  @@index([matchId, playerId])
+}
+
+model LeagueWinnerPick {
+  seasonYear Int
+  season     Season   @relation(fields: [seasonYear], references: [year], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  playerId   String
+  player     Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@id([seasonYear, userId])
+  @@index([seasonYear, playerId])
+}
+
+// Permanent achievements shown next to a name. `badge` is a stable id ("league-winner-2026").
+model UserBadge {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge     String
+  label     String
+  awardedAt DateTime @default(now())
+
+  @@id([userId, badge])
+}
+
+// A "forgot password" link. The emailed token is random; only its hash is stored. Single
+// use, short-lived. Consuming one also signs the user out everywhere else.
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// Fixed-window counters for abuse protection (sign-in attempts, sign-ups per IP, reset
+// requests). Database-backed so it holds across serverless instances. See src/lib/rate-limit.ts.
+model RateLimit {
+  key     String   @id
+  count   Int      @default(0)
+  resetAt DateTime
 }
 
 // What a user wants to be told about. playerId = a specific player; null = every player
@@ -161,9 +287,18 @@ model Player {
   trendingAdds      Int?
   trendingDrops     Int?
   trendingUpdatedAt DateTime?
+  // League Winner eligibility inputs: searchRank captured when predictions opened, and an
+  // optional admin override (null = apply the rule).
+  preseasonRank        Int?
+  leagueWinnerEligible Boolean?
   lastSyncedAt    DateTime  @default(now())
   threads         Thread[]
   rosterEntries   RosterEntry[]
+  leagueWinnerPicks LeagueWinnerPick[]
+  seasonsWon        Season[] @relation("SeasonWinner")
+  bracketHome       BracketMatch[] @relation("BracketHome")
+  bracketAway       BracketMatch[] @relation("BracketAway")
+  bracketWins       BracketMatch[] @relation("BracketWinner")
   notificationRules NotificationRule[]
   notifications     Notification[]
 

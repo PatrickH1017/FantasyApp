@@ -25,6 +25,7 @@ export const FOOTER_COLUMNS: { heading: string; links: FooterLink[] }[] = [
     links: [
       { href: "/", label: "Players" },
       { href: "/?top=week", label: "Top posts" },
+      { href: "/league-winner", label: "League Winner" },
       { href: "/notifications", label: "Notifications" },
     ],
   },

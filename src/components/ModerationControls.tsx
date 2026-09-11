@@ -1,9 +1,29 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteComment, deleteThread, setModerator } from "@/lib/actions/moderation";
 import type { Role } from "@/lib/permissions";
 import { ROLE_LABEL } from "@/lib/permissions";
+
+/** Achievement badges (e.g. "🏆 Called it 2026"). Compact: emoji only, full label on hover. */
+export function UserBadges({ badges }: { badges: { badge: string; label: string }[] }) {
+  if (badges.length === 0) return null;
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      {badges.map((b) => (
+        <span
+          key={b.badge}
+          title={b.label}
+          aria-label={b.label}
+          className="cursor-default rounded bg-amber-100 px-1 py-px text-[11px] leading-4 dark:bg-amber-900/50"
+        >
+          {b.label.split(" ")[0]}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 /** Small "mod" / "admin" tag next to a name. Renders nothing for regular users. */
 export function RoleBadge({ role }: { role: Role }) {
@@ -20,25 +40,34 @@ export function RoleBadge({ role }: { role: Role }) {
   );
 }
 
-/** Text-link delete with a confirm. Used for both threads and comments. */
+/**
+ * Text-link delete with a confirm. Used for both threads and comments.
+ * `redirectAfter` is for the thread's own page (there's nothing left to show there);
+ * everywhere else the surrounding list just refreshes.
+ */
 export function DeleteButton({
   kind,
   id,
+  redirectAfter = false,
   className = "",
 }: {
   kind: "thread" | "comment";
   id: string;
+  redirectAfter?: boolean;
   className?: string;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
 
   function click() {
     if (!window.confirm(`Delete this ${kind}? This can't be undone.`)) return;
     setError(null);
     startTransition(async () => {
-      const result = kind === "thread" ? await deleteThread(id) : await deleteComment(id);
+      const result =
+        kind === "thread" ? await deleteThread(id, { redirect: redirectAfter }) : await deleteComment(id);
       if (result && !result.ok) setError(result.error);
+      else if (!redirectAfter) router.refresh();
     });
   }
 

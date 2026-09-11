@@ -48,6 +48,13 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
 - Product rule from the owner: user-facing features stay free (traction first). Don't
   gate anything behind a paid tier without asking.
 - Validation schemas live in `src/lib/validation.ts` (zod v4) and are shared by actions.
+- League Winner: rules (eligibility, seeding, tiebreaks, labels) are pure in
+  `src/lib/league-winner.ts` and tested; the bracket engine is `src/lib/bracket.ts`
+  (server, no auth — the Server Actions in `actions/league-winner.ts` check the admin and
+  call it; the hourly job calls `advanceDueBracketRounds()`). Never advance a round from
+  a page render. `npm run league-winner` prints the state; see DESIGN_NOTES §7.
+- The owner wants the product molded around a phone app — design new screens phone-first
+  (stacked cards, big tap targets, no hover-only affordances). Check layouts at 375px.
 
 ## Environment
 

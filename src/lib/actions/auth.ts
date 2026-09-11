@@ -9,6 +9,8 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createSession, destroySession, getCurrentUser } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
+import { LIMITS, rateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request";
 import {
   firstIssueMessage,
   safeNextPath,
@@ -41,6 +43,12 @@ export async function signUp(_prev: AuthFormState, formData: FormData): Promise<
   if (!parsed.success) return { error: firstIssueMessage(parsed.error), values };
 
   const { displayName, email, password } = parsed.data;
+
+  const ip = await getClientIp();
+  if (!(await rateLimit(`signup:ip:${ip}`, LIMITS.signUpPerIp.limit, LIMITS.signUpPerIp.windowMs))) {
+    return { error: "Too many accounts created from this connection. Try again later.", values };
+  }
+
   let userId: string;
   try {
     const user = await prisma.user.create({
@@ -72,6 +80,15 @@ export async function signIn(_prev: AuthFormState, formData: FormData): Promise<
   const values = { email: String(formData.get("email") ?? "") };
   const parsed = signInSchema.safeParse({ ...values, password: formData.get("password") });
   if (!parsed.success) return { error: firstIssueMessage(parsed.error), values };
+
+  const ip = await getClientIp();
+  const [emailOk, ipOk] = await Promise.all([
+    rateLimit(`signin:email:${parsed.data.email}`, LIMITS.signInPerEmail.limit, LIMITS.signInPerEmail.windowMs),
+    rateLimit(`signin:ip:${ip}`, LIMITS.signInPerIp.limit, LIMITS.signInPerIp.windowMs),
+  ]);
+  if (!emailOk || !ipOk) {
+    return { error: "Too many sign-in attempts. Wait 15 minutes and try again.", values };
+  }
 
   const user = await prisma.user.findUnique({
     where: { email: parsed.data.email },

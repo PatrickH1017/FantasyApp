@@ -40,4 +40,14 @@ export const env = {
 
   /** The one admin account: whoever signs in with this email (lower-cased). */
   adminEmail: (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase(),
+
+  /** Public origin used in emailed links, e.g. https://leaguewinner.app. Derived from the request when unset. */
+  appUrl: process.env.APP_URL ?? "",
+
+  /** Outbound email (password resets). Unset in dev = emails print to the terminal. */
+  resendApiKey: process.env.RESEND_API_KEY ?? "",
+  emailFrom: process.env.EMAIL_FROM ?? "",
+
+  /** How long a password-reset link stays valid. */
+  passwordResetMinutes: int("PASSWORD_RESET_MINUTES", 60),
 } as const;

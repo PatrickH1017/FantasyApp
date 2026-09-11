@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertSettings } from "@/components/AlertSettings";
+import { LeagueWinnerEligibility } from "@/components/LeagueWinnerEligibility";
 import { InjuryBadge } from "@/components/InjuryBadge";
 import { NewThreadForm } from "@/components/NewThreadForm";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
@@ -10,8 +11,11 @@ import { RosterButton } from "@/components/RosterButton";
 import { SortTabs } from "@/components/SortTabs";
 import { ThreadList } from "@/components/ThreadList";
 import { getCurrentUser } from "@/lib/auth";
+import { isAdmin } from "@/lib/permissions";
 import { compactNumber } from "@/lib/format";
 import { getPlayer } from "@/lib/queries/players";
+import { countPicksForPlayer, getCurrentSeason, listTitles } from "@/lib/queries/league-winner";
+import { seasonYearFor, titleLabel } from "@/lib/league-winner";
 import { listNotificationRules } from "@/lib/queries/notifications";
 import { countRosteredBy, isOnRoster } from "@/lib/queries/roster";
 import { listThreadsForPlayer } from "@/lib/queries/threads";
@@ -44,12 +48,18 @@ export default async function PlayerPage({ params, searchParams }: Props) {
   const [player, user] = await Promise.all([getPlayer(playerId), getCurrentUser()]);
   if (!player) notFound();
 
-  const [threads, rosteredBy, onRoster, rules] = await Promise.all([
+  const [threads, rosteredBy, onRoster, rules, season] = await Promise.all([
     listThreadsForPlayer(playerId, { sort, window, viewerId: user?.id }),
     countRosteredBy(playerId),
     user ? isOnRoster(user.id, playerId) : Promise.resolve(false),
     user ? listNotificationRules(user.id, playerId) : Promise.resolve([]),
+    getCurrentSeason(),
   ]);
+  const [leagueWinnerPicks, titles] = await Promise.all([
+    season ? countPicksForPlayer(season.year, playerId) : Promise.resolve(0),
+    listTitles(playerId),
+  ]);
+  const seasonYear = season?.year ?? seasonYearFor();
   const basePath = `/players/${playerId}`;
 
   return (
@@ -99,7 +109,42 @@ export default async function PlayerPage({ params, searchParams }: Props) {
                 on {rosteredBy} {rosteredBy === 1 ? "team" : "teams"}
               </span>
             )}
+            {/* Titles: this season's is celebrated; earlier ones are a quiet footnote that stays. */}
+            {titles.map((year) =>
+              year === seasonYear ? (
+                <Link
+                  key={year}
+                  href="/league-winner"
+                  className="rounded-md bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900 hover:underline dark:bg-amber-900/50 dark:text-amber-100"
+                >
+                  🏆 {titleLabel(year, seasonYear)}
+                </Link>
+              ) : (
+                <Link
+                  key={year}
+                  href="/league-winner"
+                  className="rounded-md border border-edge px-1.5 py-0.5 text-muted hover:text-fg"
+                >
+                  🏆 {titleLabel(year, seasonYear)}
+                </Link>
+              ),
+            )}
+            {!titles.includes(seasonYear) && leagueWinnerPicks > 0 && season && (
+              <Link href="/league-winner" className="hover:underline" title="League Winner picks this season">
+                🏆 picked by {leagueWinnerPicks} as {season.year} League Winner
+              </Link>
+            )}
           </div>
+          {isAdmin(user) && season && season.status !== "COMPLETE" && (
+            <div className="mt-3">
+              <LeagueWinnerEligibility
+                playerId={playerId}
+                preseasonRank={player.preseasonRank}
+                override={player.leagueWinnerEligible}
+                minRank={season.minRank}
+              />
+            </div>
+          )}
         </div>
         <div className="flex w-full flex-row flex-wrap gap-2 sm:w-auto sm:flex-col sm:items-end">
           <RosterButton playerId={playerId} onRoster={onRoster} isSignedIn={Boolean(user)} />
@@ -119,6 +164,7 @@ export default async function PlayerPage({ params, searchParams }: Props) {
       <ThreadList
         threads={threads}
         isSignedIn={Boolean(user)}
+        viewer={user ? { id: user.id, role: user.role } : null}
         emptyMessage={
           sort === "top" && window !== "all"
             ? "Nothing in this window yet — try “All time” or start a thread."

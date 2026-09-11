@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { VoteButtons } from "@/components/VoteButtons";
 import { RelativeTime } from "@/components/RelativeTime";
-import { RoleBadge } from "@/components/ModerationControls";
+import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationControls";
 import { plural } from "@/lib/format";
+import { canDelete, type Actor } from "@/lib/permissions";
 import type { ThreadSummary } from "@/lib/queries/threads";
 
 type Props = {
@@ -10,9 +11,11 @@ type Props = {
   isSignedIn: boolean;
   /** Show "in <player>" — for lists that span players (profiles, the following feed). */
   showPlayer?: boolean;
+  /** Who's looking. When they may delete this thread, a "delete" link appears in the meta line. */
+  viewer?: Actor;
 };
 
-export function ThreadRow({ thread, isSignedIn, showPlayer = false }: Props) {
+export function ThreadRow({ thread, isSignedIn, showPlayer = false, viewer = null }: Props) {
   return (
     <li className="flex gap-2 px-2 py-2.5 sm:px-3">
       <VoteButtons
@@ -28,7 +31,14 @@ export function ThreadRow({ thread, isSignedIn, showPlayer = false }: Props) {
         >
           {thread.title}
         </Link>
-        <ThreadMeta thread={thread} showPlayer={showPlayer} />
+        <ThreadMeta thread={thread} showPlayer={showPlayer}>
+          {canDelete(viewer, thread.author?.id ?? null) && (
+            <>
+              <span aria-hidden="true">·</span>
+              <DeleteButton kind="thread" id={thread.id} />
+            </>
+          )}
+        </ThreadMeta>
       </div>
     </li>
   );
@@ -37,9 +47,12 @@ export function ThreadRow({ thread, isSignedIn, showPlayer = false }: Props) {
 export function ThreadMeta({
   thread,
   showPlayer = false,
+  children,
 }: {
   thread: ThreadSummary;
   showPlayer?: boolean;
+  /** Extra trailing items (e.g. a delete link). */
+  children?: React.ReactNode;
 }) {
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
@@ -74,6 +87,7 @@ export function ThreadMeta({
           </a>
         </>
       )}
+      {children}
     </div>
   );
 }
@@ -96,6 +110,7 @@ function AuthorLabel({ thread }: { thread: ThreadSummary }) {
         {thread.author.displayName}
       </Link>
       <RoleBadge role={thread.author.role} />
+      <UserBadges badges={thread.author.badges} />
     </span>
   );
 }

@@ -10,6 +10,7 @@ export type UserProfile = {
   id: string;
   displayName: string;
   role: Role;
+  badges: { badge: string; label: string; awardedAt: Date }[];
   createdAt: Date;
   threadCount: number;
   commentCount: number;
@@ -36,6 +37,7 @@ export async function getUserProfile(
         displayName: true,
         email: true,
         role: true,
+        badges: { select: { badge: true, label: true, awardedAt: true }, orderBy: { awardedAt: "desc" } },
         createdAt: true,
         isRosterPublic: true,
         _count: {
@@ -57,6 +59,7 @@ export async function getUserProfile(
     id: user.id,
     displayName: user.displayName,
     role: resolveRole(user),
+    badges: user.badges,
     createdAt: user.createdAt,
     threadCount: user._count.threads,
     commentCount: user._count.comments,

@@ -29,6 +29,11 @@ npm run sync                     # pull ~100 players + trending + news from Slee
 npm run dev                      # http://localhost:3000
 ```
 
+**Testing on your phone:** run `npm run dev` and open the "Network" URL it prints (e.g.
+`http://192.168.1.x:3000`) on a phone on the same Wi-Fi. `next.config.ts` already allows
+private-network addresses (`allowedDevOrigins`); without that, Next's dev server serves
+the HTML but blocks the JavaScript, so nothing interactive works.
+
 Sleeper asks that the full player dump (`/players/nfl`) be fetched at most once a day, so
 avoid running `npm run sync players` in a loop. `npm run sync news` is cheap and safe to
 repeat.
@@ -40,6 +45,7 @@ repeat.
 | `npm run dev` / `build` / `start` | Standard Next.js |
 | `npm run lint` / `typecheck` / `test` | ESLint, `tsc --noEmit`, Vitest |
 | `npm run sync [all\|players\|news\|trending]` | Run the seeding jobs from the terminal |
+| `npm run league-winner [status\|advance]` | Print the League Winner season and bracket, or tally a round whose clock has run out |
 | `npm run db:migrate` | `prisma migrate deploy` (apply committed migrations) |
 | `npm run db:migrate:dev` | `prisma migrate dev` (create a new migration after editing the schema) |
 | `npm run db:studio` | Prisma Studio — browse/edit rows |
@@ -60,10 +66,12 @@ src/app/                      routes (App Router)
   players/[playerId]/threads/[threadId]/   thread + flat comments
   welcome/                    sign in / create account (email + password)
   notifications/              in-app inbox
+  league-winner/              the League Winner award: your pick, standings, bracket voting, past winners, admin panel
+  forgot/, reset/             password reset: request an emailed link, set a new password
   (info)/                     about, contact, privacy, terms — plain content, styled by the group layout
   u/[userId]/                 profile: post history, team (roster editor), followers/following
   api/sync/players            daily job (cron-protected)
-  api/sync/news               hourly job (cron-protected)
+  api/sync/news               hourly job (cron-protected); also advances League Winner bracket rounds that have run out of time
   api/players[/id]            read-only JSON — same queries the pages use
 src/proxy.ts                  renews the session cookie on every visit (sliding expiry)
 src/components/               UI. Client components are marked "use client"; the rest are server
@@ -72,17 +80,21 @@ src/lib/
   env.ts                      every env var the app reads, with defaults
   auth.ts                     sessions: getCurrentUser / requireUser / createSession
   session-cookie.ts, password.ts    cookie attributes; scrypt hash/verify
+  mailer.ts, rate-limit.ts, request.ts   outbound email (Resend, or the terminal in dev); DB-backed rate limits; client IP
   notifications/              rules.ts (kinds, client-safe) + dispatch.ts (events → Notification rows)
   validation.ts               zod schemas shared by actions and the API
-  queries/                    read side (players, threads, trending, users, roster, notifications)
-  actions/                    write side (Server Actions): auth, threads, comments, votes, follows, roster, notifications, moderation
+  queries/                    read side (players, threads, trending, users, roster, notifications, league-winner)
+  actions/                    write side (Server Actions): auth, password-reset, threads, comments, votes, follows, roster, notifications, moderation, league-winner
   permissions.ts              who may delete / moderate / change roles (pure)
+  league-winner.ts            League Winner rules: eligibility, seed order, tiebreaks, round names, labels (pure, client-safe, tested)
+  bracket.ts                  League Winner bracket engine: start / advance / crown (server; called by actions and the hourly job)
   site.ts                     site name, contact email, footer links
   roster.ts                   ROSTER_MAX + lineup ordering (client-safe)
   sync/                       the jobs: players.ts, trending.ts, news.ts + pure seeds.ts
   sleeper.ts, espn.ts         external API clients
   teams.ts, format.ts, injury.ts   pure helpers (injury.ts = status → ring/badge/pill styles)
 scripts/sync.ts               CLI entry for the jobs
+scripts/league-winner.ts      CLI: inspect the season and bracket, or advance a due round
 vercel.json                   cron schedules
 .github/workflows/sync.yml    optional GitHub Actions scheduler (off until enabled)
 ```
@@ -137,10 +149,15 @@ Rules of thumb that keep this easy to extend:
 - **Import from Sleeper:** `GET api.sleeper.app/v1/user/<username>` → `/user/<id>/leagues/nfl/<season>`
   → `/league/<id>/rosters` gives player ids that map straight onto `Player.id`. Add a form on
   the Team tab that calls those and then `toggleRosterPlayer` for each. No auth needed.
-- **Password reset + emailed alerts:** both need an email provider. Reset: a
-  `PasswordReset(userId, tokenHash, expiresAt)` table, a "forgot password" form that
-  emails a link, and a page that sets `passwordHash` then calls `createSession()`.
-  Alerts: a job that reads unread `Notification` rows for opted-in users and sends them.
+- **Emailed alerts:** password reset already sends through `src/lib/mailer.ts` (Resend).
+  Alerts need a job that reads unread `Notification` rows for opted-in users and sends
+  them through the same `sendEmail()`.
+- **League Winner extras:** notify pickers when a bracket round opens (new
+  `NotificationType` + a dispatcher call from `src/lib/bracket.ts`); an "average PPG"
+  tiebreak once there's a stats feed (`decideMatch()` in `src/lib/league-winner.ts` is the
+  one place to change); Sleeper's stats endpoint is the likely source.
+- **Mobile app:** PWA manifest first, then a JSON write API + token auth so a React
+  Native/Expo client can post, vote and pick — see DESIGN_NOTES "Next open questions".
 - **Leaderboard:** `getUserProfile` computes karma as `SUM(Thread.score)` per user; a
   "top contributors this week" box on the homepage is one `groupBy` away.
 - **More positions / all players:** raise `TRACKED_PLAYER_LIMIT` and widen

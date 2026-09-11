@@ -16,6 +16,12 @@ export async function SiteHeader() {
         <span className="hidden text-xs text-muted sm:inline">
           player-by-player fantasy buzz
         </span>
+        <Link
+          href="/league-winner"
+          className="hidden rounded-md px-2 py-1 text-sm font-medium text-muted hover:bg-hover hover:text-fg sm:inline"
+        >
+          🏆 League Winner
+        </Link>
         <div className="ml-auto">
           <UserMenu user={user} unreadCount={unreadCount} />
         </div>

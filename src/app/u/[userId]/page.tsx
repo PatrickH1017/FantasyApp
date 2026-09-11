@@ -12,7 +12,7 @@ import { RosterList } from "@/components/RosterList";
 import { ThreadList } from "@/components/ThreadList";
 import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
-import { canChangeRole } from "@/lib/permissions";
+import { canChangeRole, type Actor } from "@/lib/permissions";
 import { listNotificationRules } from "@/lib/queries/notifications";
 import { listPlayers } from "@/lib/queries/players";
 import { getRoster } from "@/lib/queries/roster";
@@ -67,6 +67,15 @@ export default async function ProfilePage({ params, searchParams }: Props) {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h1 className="text-2xl font-bold leading-tight">{profile.displayName}</h1>
             <RoleBadge role={profile.role} />
+            {profile.badges.map((b) => (
+              <span
+                key={b.badge}
+                title={`Awarded ${b.awardedAt.toDateString()}`}
+                className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/50 dark:text-amber-100"
+              >
+                {b.label}
+              </span>
+            ))}
             {profile.isViewer ? (
               <span className="rounded-md bg-hover px-2 py-0.5 text-xs font-medium text-muted">
                 this is you
@@ -108,7 +117,13 @@ export default async function ProfilePage({ params, searchParams }: Props) {
         ))}
       </nav>
 
-      {tab === "threads" && <ThreadsTab userId={userId} viewerId={viewer?.id ?? null} name={profile.displayName} />}
+      {tab === "threads" && (
+        <ThreadsTab
+          userId={userId}
+          viewer={viewer ? { id: viewer.id, role: viewer.role } : null}
+          name={profile.displayName}
+        />
+      )}
       {tab === "team" && (
         <TeamTab
           userId={userId}
@@ -130,19 +145,20 @@ export default async function ProfilePage({ params, searchParams }: Props) {
 
 async function ThreadsTab({
   userId,
-  viewerId,
+  viewer,
   name,
 }: {
   userId: string;
-  viewerId: string | null;
+  viewer: Actor;
   name: string;
 }) {
-  const threads = await listUserThreads(userId, viewerId);
+  const threads = await listUserThreads(userId, viewer?.id ?? null);
   return (
     <ThreadList
       threads={threads}
-      isSignedIn={Boolean(viewerId)}
+      isSignedIn={Boolean(viewer)}
       showPlayer
+      viewer={viewer}
       emptyMessage={`${name} hasn't started any threads yet.`}
     />
   );

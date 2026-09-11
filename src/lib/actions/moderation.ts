@@ -11,8 +11,14 @@ import { canChangeRole, canDelete } from "@/lib/permissions";
 
 export type ModerationResult = { ok: true } | { ok: false; error: string };
 
-/** Delete a thread (votes, comments, and notifications cascade). Redirects to the player page. */
-export async function deleteThread(threadId: string): Promise<ModerationResult> {
+/**
+ * Delete a thread (votes, comments, and notifications cascade). From the thread page pass
+ * `{ redirect: true }` to land on the player page; from a list, leave it and refresh.
+ */
+export async function deleteThread(
+  threadId: string,
+  opts: { redirect?: boolean } = {},
+): Promise<ModerationResult> {
   const user = await getCurrentUser();
   const thread = await prisma.thread.findUnique({
     where: { id: threadId },
@@ -25,7 +31,8 @@ export async function deleteThread(threadId: string): Promise<ModerationResult> 
 
   revalidatePath(`/players/${thread.playerId}`);
   revalidatePath("/");
-  redirect(`/players/${thread.playerId}`);
+  if (opts.redirect) redirect(`/players/${thread.playerId}`);
+  return { ok: true };
 }
 
 export async function deleteComment(commentId: string): Promise<ModerationResult> {

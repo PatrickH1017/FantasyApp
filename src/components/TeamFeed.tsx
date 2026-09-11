@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { ThreadList } from "@/components/ThreadList";
+import type { Actor } from "@/lib/permissions";
 import type { PlayerSummary } from "@/lib/queries/players";
 import type { ThreadSummary } from "@/lib/queries/threads";
 
@@ -13,6 +14,7 @@ type Props = {
   threads: ThreadSummary[];
   /** How many threads to show at once. */
   limit?: number;
+  viewer?: Actor;
 };
 
 /**
@@ -20,7 +22,7 @@ type Props = {
  * posts, tap again to clear, tap several to see the union. Everything is client-side
  * over a payload fetched once, so it's instant.
  */
-export function TeamFeed({ roster, threads, limit = 8 }: Props) {
+export function TeamFeed({ roster, threads, limit = 8, viewer = null }: Props) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
 
   const visible = useMemo(() => {
@@ -121,6 +123,7 @@ export function TeamFeed({ roster, threads, limit = 8 }: Props) {
             threads={visible}
             isSignedIn
             showPlayer
+            viewer={viewer}
             emptyMessage="No posts about your players yet — the news bot will fill this in, or start a thread."
           />
         )}
