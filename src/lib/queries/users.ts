@@ -3,10 +3,13 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { threadSelect, toSummary, type ThreadSummary } from "@/lib/queries/threads";
+import { resolveRole } from "@/lib/auth";
+import type { Role } from "@/lib/permissions";
 
 export type UserProfile = {
   id: string;
   displayName: string;
+  role: Role;
   createdAt: Date;
   threadCount: number;
   commentCount: number;
@@ -31,6 +34,8 @@ export async function getUserProfile(
       select: {
         id: true,
         displayName: true,
+        email: true,
+        role: true,
         createdAt: true,
         isRosterPublic: true,
         _count: {
@@ -51,6 +56,7 @@ export async function getUserProfile(
   return {
     id: user.id,
     displayName: user.displayName,
+    role: resolveRole(user),
     createdAt: user.createdAt,
     threadCount: user._count.threads,
     commentCount: user._count.comments,

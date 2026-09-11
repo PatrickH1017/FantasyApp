@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { PlayerList } from "@/components/PlayerList";
-import { RosterList } from "@/components/RosterList";
+import { TeamFeed } from "@/components/TeamFeed";
 import { ThreadList } from "@/components/ThreadList";
 import { TrendingStrip } from "@/components/TrendingStrip";
 import { getCurrentUser } from "@/lib/auth";
 import { listPlayers } from "@/lib/queries/players";
 import { getTrendingPlayers } from "@/lib/queries/trending";
-import { getRoster, listRosterFeed } from "@/lib/queries/roster";
+import { getRoster, listRosterFeedPerPlayer } from "@/lib/queries/roster";
 import { listTopThreads } from "@/lib/queries/threads";
 import { listFollowingFeed } from "@/lib/queries/users";
 import { topWindowSchema, type TopWindow } from "@/lib/validation";
@@ -29,7 +29,7 @@ export default async function HomePage({ searchParams }: Props) {
     listPlayers(),
     user ? listFollowingFeed(user.id, 8) : Promise.resolve([]),
     user ? getRoster(user.id) : Promise.resolve([]),
-    user ? listRosterFeed(user.id, 8) : Promise.resolve([]),
+    user ? listRosterFeedPerPlayer(user.id, 5) : Promise.resolve([]),
     listTopThreads({ window: topWindow, viewerId: user?.id ?? null, limit: 8 }),
   ]);
 
@@ -61,14 +61,7 @@ export default async function HomePage({ searchParams }: Props) {
               Add the players you&apos;ve got and their injury news and buzz show up here.
             </Link>
           ) : (
-            <>
-              <RosterList players={roster} variant="strip" />
-              {rosterFeed.length > 0 && (
-                <div className="mt-3">
-                  <ThreadList threads={rosterFeed} isSignedIn showPlayer />
-                </div>
-              )}
-            </>
+            <TeamFeed roster={roster} threads={rosterFeed} />
           )}
         </section>
       )}

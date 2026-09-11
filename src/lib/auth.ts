@@ -11,7 +11,8 @@ import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
 import { SESSION_COOKIE, sessionCookieOptions, sessionExpiry } from "@/lib/session-cookie";
-import type { User } from "@/generated/prisma/client";
+import type { User, UserRole } from "@/generated/prisma/client";
+import type { Role } from "@/lib/permissions";
 
 export { SESSION_COOKIE };
 
@@ -19,7 +20,17 @@ export { SESSION_COOKIE };
 export type SessionUser = Pick<User, "id" | "displayName" | "email"> & {
   /** False only for accounts created before email/password sign-in existed. */
   hasPassword: boolean;
+  role: Role;
 };
+
+/**
+ * Effective role: the account whose email matches ADMIN_EMAIL is the admin (exactly one,
+ * by construction); otherwise whatever is stored (USER or MODERATOR).
+ */
+export function resolveRole(user: { email: string | null; role: UserRole }): Role {
+  if (env.adminEmail && user.email === env.adminEmail) return "ADMIN";
+  return user.role;
+}
 
 export class UnauthorizedError extends Error {
   constructor() {
@@ -46,7 +57,9 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     where: { tokenHash },
     select: {
       expiresAt: true,
-      user: { select: { id: true, displayName: true, email: true, passwordHash: true } },
+      user: {
+        select: { id: true, displayName: true, email: true, passwordHash: true, role: true },
+      },
     },
   });
   if (!session || session.expiresAt.getTime() < Date.now()) return null;
@@ -66,6 +79,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     displayName: session.user.displayName,
     email: session.user.email,
     hasPassword: session.user.passwordHash !== null,
+    role: resolveRole(session.user),
   };
 });
 

@@ -1,6 +1,7 @@
 // Read-side queries for "my team" rosters.
 import "server-only";
 
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { playerSummarySelect, type PlayerSummary } from "@/lib/queries/players";
 import { threadSelect, toSummary, type ThreadSummary } from "@/lib/queries/threads";
@@ -20,15 +21,30 @@ export async function getRosterIds(userId: string): Promise<string[]> {
   return rows.map((r) => r.playerId);
 }
 
-/** Latest threads (user posts and auto news alike) about the players on a user's team. */
-export async function listRosterFeed(userId: string, limit = 8): Promise<ThreadSummary[]> {
+/**
+ * The latest `perPlayer` threads for *each* player on a user's team, newest first.
+ * Fetching per player (rather than the newest N overall) is what lets the homepage
+ * filter chips work without another request: a quiet player still has their own recent
+ * posts in the payload even when louder teammates dominate the overall feed.
+ */
+export async function listRosterFeedPerPlayer(userId: string, perPlayer = 5): Promise<ThreadSummary[]> {
+  // "Top N per group" needs a window function; Prisma's query API can't express it.
+  const ids = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT id FROM (
+      SELECT t.id,
+             row_number() OVER (PARTITION BY t."playerId" ORDER BY t."createdAt" DESC) AS rn
+      FROM "Thread" t
+      JOIN "RosterEntry" r ON r."playerId" = t."playerId" AND r."userId" = ${userId}
+    ) ranked
+    WHERE rn <= ${perPlayer}
+  `);
+  if (ids.length === 0) return [];
+
   const rows = await prisma.thread.findMany({
-    where: { player: { rosterEntries: { some: { userId } } } },
-    orderBy: { createdAt: "desc" },
-    take: limit,
+    where: { id: { in: ids.map((r) => r.id) } },
     select: threadSelect(userId),
   });
-  return rows.map(toSummary);
+  return rows.map(toSummary).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
 /** How many teams a player is on (public and private alike — it's an aggregate, not a list). */

@@ -32,7 +32,15 @@ Built:
   per user. Drives a "Your team" section on the homepage (injury badges at a glance + the
   latest threads about those players), a ★ marker and "My team" filter in the player list,
   an "Add to my team" button on player pages, and "on N teams" as a social signal.
+- Homepage "Your team" is a filter, not a link list: tap a player chip to see only their
+  posts, tap again to clear, tap several for the union. Client-side over a payload of the
+  latest 5 threads per rostered player, so it's instant.
 - Homepage "Top posts": highest-scored threads across all players, 24h / week / all-time.
+- Roles: one admin (the account whose email is `ADMIN_EMAIL`) who can make/unmake
+  moderators from a profile page; mods and the admin can delete any thread or comment;
+  authors can delete their own. Badges next to names.
+- Site footer (Explore / About / Contact / Legal) and starter About, Contact, Privacy,
+  Terms pages. Links and contact details live in `src/lib/site.ts`.
 - Notification rules per player or for "everyone on my team": new threads, injury
   updates, trending, "a thread passes N comments", "a thread passes N upvotes". Delivered
   to an in-app inbox (🔔 in the header) — see Decisions §5.
@@ -136,6 +144,21 @@ and storage are the same either way. A delivery worker would read unread
 to how they're produced. That is also the natural first paid-tier candidate, since it's
 the first thing that costs money per user.
 
+### 6. Roles: one admin by construction, moderators by grant
+
+**Decision:** `User.role` stores `USER` or `MODERATOR`. There is no stored `ADMIN` —
+the admin is whichever account signs in with the email in `ADMIN_EMAIL`. That makes
+"exactly one admin" true by construction (one env value), needs no bootstrap script, and
+handing the site to someone else is an env change rather than a database edit.
+
+**What roles do (v1):** anyone can delete their own threads/comments; moderators and the
+admin can delete anyone's; only the admin grants or removes moderator (never on their own
+account). All checks live in `src/lib/permissions.ts` and are enforced in the Server
+Actions — the buttons are just conveniences.
+
+**Not yet:** an audit log of moderator actions, user bans, and a moderation queue. The
+natural next step is a `ModerationEvent` table written from `actions/moderation.ts`.
+
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
 **Decision:** `Thread.score` stays as a column so "Top" is an index scan
@@ -223,7 +246,8 @@ Known risks to design around, and how the build addresses them:
 The source of truth is `prisma/schema.prisma` (every field is commented). Summary:
 
 ```
-User      id, email? (unique), passwordHash?, displayName, nameKey (unique), isRosterPublic, createdAt
+User      id, email? (unique), passwordHash?, displayName, nameKey (unique), role (USER|MODERATOR),
+          isRosterPublic, createdAt
 Session   id, tokenHash (unique), userId, createdAt, expiresAt
 Follow    followerId, followingId, createdAt                — pk (followerId, followingId)
 RosterEntry userId, playerId, createdAt                    — pk (userId, playerId)
@@ -246,6 +270,7 @@ Comment   id, threadId, authorId, body, createdAt          — flat, v1 only
 - `/players/[playerId]/threads/[threadId]` — thread detail + comments
 - `/welcome` — sign in / create account (`?next=` returns you where you were, `?mode=signup`)
 - `/notifications` — in-app inbox; opening it marks everything read
+- `/about`, `/contact`, `/privacy`, `/terms` — static info pages (route group `(info)`)
 - `/u/[userId]` — profile: threads / team / comments / followers / following tabs, Follow button
 - `/api/sync/players` — daily job: Sleeper dump → tracked players + injury/team seeds
 - `/api/sync/news` — hourly job: Sleeper trending counts + ESPN headline seeds

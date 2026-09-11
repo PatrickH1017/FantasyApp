@@ -28,6 +28,9 @@ model User {
   // displayName reduced to lower-case letters+digits — unique, so a name that has built a
   // reputation can't be shadowed by "Fantasy Mike" vs "FantasyMike". See toNameKey().
   nameKey     String    @unique
+  // MODERATOR is granted by the admin. The single ADMIN is not stored: it's whichever
+  // account's email matches ADMIN_EMAIL (see src/lib/auth.ts), so there can only be one.
+  role        UserRole  @default(USER)
   createdAt   DateTime  @default(now())
   sessions    Session[]
   threads     Thread[]
@@ -60,6 +63,11 @@ model NotificationRule {
   @@unique([userId, type, playerKey])
   @@index([playerId, type])
   @@index([type])
+}
+
+enum UserRole {
+  USER
+  MODERATOR
 }
 
 enum NotificationRuleType {

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { VoteButtons } from "@/components/VoteButtons";
 import { RelativeTime } from "@/components/RelativeTime";
+import { RoleBadge } from "@/components/ModerationControls";
 import { plural } from "@/lib/format";
 import type { ThreadSummary } from "@/lib/queries/threads";
 
@@ -90,8 +91,11 @@ function AuthorLabel({ thread }: { thread: ThreadSummary }) {
   }
   if (!thread.author) return <span>deleted user</span>;
   return (
-    <Link href={`/u/${thread.author.id}`} className="font-medium text-fg hover:underline">
-      {thread.author.displayName}
-    </Link>
+    <span className="inline-flex items-center gap-1">
+      <Link href={`/u/${thread.author.id}`} className="font-medium text-fg hover:underline">
+        {thread.author.displayName}
+      </Link>
+      <RoleBadge role={thread.author.role} />
+    </span>
   );
 }

@@ -58,8 +58,13 @@ export default async function PlayerPage({ params, searchParams }: Props) {
         ← All players
       </Link>
 
-      <header className="mt-3 mb-5 flex items-start gap-4">
-        <PlayerAvatar name={player.name} photoUrl={player.photoUrl} size={72} />
+      <header className="mt-3 mb-5 flex flex-wrap items-start gap-4">
+        <PlayerAvatar
+          name={player.name}
+          photoUrl={player.photoUrl}
+          size={72}
+          injuryStatus={player.injuryStatus}
+        />
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold leading-tight">{player.name}</h1>
           <p className="mt-0.5 text-sm text-muted">
@@ -96,7 +101,7 @@ export default async function PlayerPage({ params, searchParams }: Props) {
             )}
           </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-2">
+        <div className="flex w-full flex-row flex-wrap gap-2 sm:w-auto sm:flex-col sm:items-end">
           <RosterButton playerId={playerId} onRoster={onRoster} isSignedIn={Boolean(user)} />
           <AlertSettings
             playerId={playerId}

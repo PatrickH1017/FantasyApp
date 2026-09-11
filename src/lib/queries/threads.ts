@@ -18,15 +18,18 @@ export type ThreadSummary = {
   isSystemSeeded: boolean;
   sourceUrl: string | null;
   commentCount: number;
-  author: { id: string; displayName: string } | null;
+  author: { id: string; displayName: string; role: AuthorRole } | null;
   viewerVote: ViewerVote;
 };
+
+/** Stored role only; the admin badge is resolved where it's rendered (see resolveRole). */
+export type AuthorRole = "USER" | "MODERATOR";
 
 export type CommentView = {
   id: string;
   body: string;
   createdAt: Date;
-  author: { id: string; displayName: string };
+  author: { id: string; displayName: string; role: AuthorRole };
 };
 
 export type ThreadDetail = ThreadSummary & {
@@ -51,7 +54,7 @@ export function threadSelect(viewerId: string | null) {
     createdAt: true,
     isSystemSeeded: true,
     sourceUrl: true,
-    author: { select: { id: true, displayName: true } },
+    author: { select: { id: true, displayName: true, role: true } },
     _count: { select: { comments: true } },
     // Filtered relation: only the viewer's own vote row (0 or 1 rows).
     votes: viewerId
@@ -145,7 +148,7 @@ export async function getThread(
           id: true,
           body: true,
           createdAt: true,
-          author: { select: { id: true, displayName: true } },
+          author: { select: { id: true, displayName: true, role: true } },
         },
       },
     },

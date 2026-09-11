@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { InjuryBadge } from "@/components/InjuryBadge";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import type { PlayerSummary } from "@/lib/queries/players";
 import { POSITIONS } from "@/lib/teams";
@@ -98,7 +97,12 @@ export function PlayerList({ players, rosteredIds = [] }: Props) {
               href={`/players/${p.id}`}
               className="flex items-center gap-3 px-3 py-2.5 hover:bg-hover"
             >
-              <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={36} />
+              <PlayerAvatar
+                name={p.name}
+                photoUrl={p.photoUrl}
+                size={36}
+                injuryStatus={p.injuryStatus}
+              />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate font-medium">{p.name}</span>
@@ -107,7 +111,6 @@ export function PlayerList({ players, rosteredIds = [] }: Props) {
                       ★
                     </span>
                   )}
-                  <InjuryBadge status={p.injuryStatus} bodyPart={p.injuryBodyPart} />
                 </div>
                 <div className="text-xs text-muted">
                   {p.position} · {p.team ?? "FA"}

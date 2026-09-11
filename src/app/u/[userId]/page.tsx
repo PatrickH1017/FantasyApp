@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FollowButton } from "@/components/FollowButton";
+import { ModeratorToggle, RoleBadge } from "@/components/ModerationControls";
 import { AccountCard } from "@/components/AccountCard";
 import { AlertSettings } from "@/components/AlertSettings";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
@@ -11,6 +12,7 @@ import { RosterList } from "@/components/RosterList";
 import { ThreadList } from "@/components/ThreadList";
 import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
+import { canChangeRole } from "@/lib/permissions";
 import { listNotificationRules } from "@/lib/queries/notifications";
 import { listPlayers } from "@/lib/queries/players";
 import { getRoster } from "@/lib/queries/roster";
@@ -64,6 +66,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h1 className="text-2xl font-bold leading-tight">{profile.displayName}</h1>
+            <RoleBadge role={profile.role} />
             {profile.isViewer ? (
               <span className="rounded-md bg-hover px-2 py-0.5 text-xs font-medium text-muted">
                 this is you
@@ -75,6 +78,9 @@ export default async function ProfilePage({ params, searchParams }: Props) {
                 followerCount={profile.followerCount}
                 isSignedIn={Boolean(viewer)}
               />
+            )}
+            {canChangeRole(viewer, profile.id) && profile.role !== "ADMIN" && (
+              <ModeratorToggle userId={profile.id} isModerator={profile.role === "MODERATOR"} />
             )}
           </div>
           <p className="mt-1 text-sm text-muted">

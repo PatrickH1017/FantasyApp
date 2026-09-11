@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "@/lib/actions/auth";
 import type { SessionUser } from "@/lib/auth";
+import { RoleBadge } from "@/components/ModerationControls";
 
 type Props = {
   user: SessionUser | null;
@@ -41,10 +42,11 @@ export function UserMenu({ user, unreadCount }: Props) {
           </span>
         )}
       </Link>
-      <span className="text-muted">
+      <span className="inline-flex items-center gap-1 text-muted">
         <Link href={`/u/${user.id}`} className="font-medium text-fg hover:underline">
           {user.displayName}
         </Link>
+        <RoleBadge role={user.role} />
       </span>
       {needsSetup && (
         <Link

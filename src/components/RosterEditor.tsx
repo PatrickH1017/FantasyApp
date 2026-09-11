@@ -1,7 +1,6 @@
 "use client";
 
 import { useDeferredValue, useMemo, useState, useTransition } from "react";
-import { InjuryBadge } from "@/components/InjuryBadge";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { setRosterPublic, toggleRosterPlayer } from "@/lib/actions/roster";
 import type { PlayerSummary } from "@/lib/queries/players";
@@ -125,11 +124,15 @@ export function RosterEditor({ players, initialRosterIds, initialIsPublic }: Pro
                 key={p.id}
                 className="flex items-center gap-3 rounded-xl border border-edge bg-card px-3 py-2"
               >
-                <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} />
+                <PlayerAvatar
+                  name={p.name}
+                  photoUrl={p.photoUrl}
+                  size={36}
+                  injuryStatus={p.injuryStatus}
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium">{p.name}</span>
-                    <InjuryBadge status={p.injuryStatus} bodyPart={p.injuryBodyPart} />
                   </div>
                   <div className="text-xs text-muted">
                     {p.position} · {p.team ?? "FA"}
@@ -181,14 +184,18 @@ export function RosterEditor({ players, initialRosterIds, initialIsPublic }: Pro
         <ul className="max-h-96 divide-y divide-edge overflow-y-auto rounded-xl border border-edge bg-card">
           {candidates.slice(0, 60).map((p) => (
             <li key={p.id} className="flex items-center gap-3 px-3 py-2">
-              <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={28} />
+              <PlayerAvatar
+                name={p.name}
+                photoUrl={p.photoUrl}
+                size={30}
+                injuryStatus={p.injuryStatus}
+              />
               <div className="min-w-0 flex-1">
                 <span className="text-sm font-medium">{p.name}</span>
                 <span className="ml-2 text-xs text-muted">
                   {p.position} · {p.team ?? "FA"}
                 </span>
               </div>
-              <InjuryBadge status={p.injuryStatus} bodyPart={p.injuryBodyPart} />
               <button
                 type="button"
                 onClick={() => toggle(p.id)}

@@ -60,6 +60,7 @@ src/app/                      routes (App Router)
   players/[playerId]/threads/[threadId]/   thread + flat comments
   welcome/                    sign in / create account (email + password)
   notifications/              in-app inbox
+  (info)/                     about, contact, privacy, terms — plain content, styled by the group layout
   u/[userId]/                 profile: post history, team (roster editor), followers/following
   api/sync/players            daily job (cron-protected)
   api/sync/news               hourly job (cron-protected)
@@ -74,11 +75,13 @@ src/lib/
   notifications/              rules.ts (kinds, client-safe) + dispatch.ts (events → Notification rows)
   validation.ts               zod schemas shared by actions and the API
   queries/                    read side (players, threads, trending, users, roster, notifications)
-  actions/                    write side (Server Actions): auth, threads, comments, votes, follows, roster, notifications
+  actions/                    write side (Server Actions): auth, threads, comments, votes, follows, roster, notifications, moderation
+  permissions.ts              who may delete / moderate / change roles (pure)
+  site.ts                     site name, contact email, footer links
   roster.ts                   ROSTER_MAX + lineup ordering (client-safe)
   sync/                       the jobs: players.ts, trending.ts, news.ts + pure seeds.ts
   sleeper.ts, espn.ts         external API clients
-  teams.ts, format.ts         pure helpers
+  teams.ts, format.ts, injury.ts   pure helpers (injury.ts = status → ring/badge/pill styles)
 scripts/sync.ts               CLI entry for the jobs
 vercel.json                   cron schedules
 .github/workflows/sync.yml    optional GitHub Actions scheduler (off until enabled)
@@ -96,6 +99,8 @@ Rules of thumb that keep this easy to extend:
   Server Actions do. Keep it that way — it's a product rule.
 - **Auth is one function away.** Only `src/lib/actions/auth.ts` knows *how* someone signs
   in. Everything else calls `getCurrentUser()`.
+- **Permissions are decided in one file.** `src/lib/permissions.ts`; Server Actions call it,
+  buttons only mirror it.
 - **Every event goes through the dispatcher.** New thread, comment, vote, seeded thread →
   `src/lib/notifications/dispatch.ts`. Adding a rule kind means: add it to the Prisma
   enum + `rules.ts`, and fire it from the dispatcher.
@@ -123,6 +128,8 @@ Rules of thumb that keep this easy to extend:
 - **Nested comments:** add `parentId String?` to `Comment`, migrate, render recursively.
 - **Profile pagination:** `listUserThreads` / `listUserComments` take a `limit` (default 50);
   add a cursor param and a "load more" link when someone's history outgrows that.
+- **Moderation tools:** bans (`User.bannedAt`, checked in `getCurrentUser`), an audit
+  log (`ModerationEvent` written from `actions/moderation.ts`), and a `/mod` queue page.
 - **Push notifications:** `web-push` + a service worker + a `PushSubscription` table; a
   sender that reads unread `Notification` rows. Production of the rows is already done.
 - **Rate-limit sign-in:** scrypt makes brute force slow but not impossible; add a

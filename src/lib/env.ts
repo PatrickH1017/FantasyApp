@@ -37,4 +37,7 @@ export const env = {
 
   /** Session cookie lifetime in days. */
   sessionDays: int("SESSION_DAYS", 365),
+
+  /** The one admin account: whoever signs in with this email (lower-cased). */
+  adminEmail: (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase(),
 } as const;

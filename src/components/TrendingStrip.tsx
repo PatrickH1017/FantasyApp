@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { InjuryBadge } from "@/components/InjuryBadge";
 import { compactNumber } from "@/lib/format";
 import type { TrendingEntry } from "@/lib/queries/trending";
 
@@ -39,7 +38,12 @@ export function TrendingStrip({ entries }: { entries: TrendingEntry[] }) {
           className="flex w-44 shrink-0 flex-col gap-2 rounded-xl border border-edge bg-card p-3 transition-colors hover:border-accent"
         >
           <div className="flex items-center gap-2">
-            <PlayerAvatar name={player.name} photoUrl={player.photoUrl} size={36} />
+            <PlayerAvatar
+              name={player.name}
+              photoUrl={player.photoUrl}
+              size={40}
+              injuryStatus={player.injuryStatus}
+            />
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold leading-tight">{player.name}</div>
               <div className="text-xs text-muted">
@@ -47,10 +51,7 @@ export function TrendingStrip({ entries }: { entries: TrendingEntry[] }) {
               </div>
             </div>
           </div>
-          <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
-            <span className="truncate">{reason({ player, ...entry })}</span>
-            <InjuryBadge status={player.injuryStatus} bodyPart={player.injuryBodyPart} />
-          </div>
+          <div className="truncate text-[11px] text-muted">{reason({ player, ...entry })}</div>
         </Link>
       ))}
     </div>

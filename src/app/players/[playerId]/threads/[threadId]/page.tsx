@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CommentForm } from "@/components/CommentForm";
+import { DeleteButton, RoleBadge } from "@/components/ModerationControls";
 import { RelativeTime } from "@/components/RelativeTime";
 import { ThreadMeta } from "@/components/ThreadRow";
 import { VoteButtons } from "@/components/VoteButtons";
 import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
+import { canDelete } from "@/lib/permissions";
 import { getThread } from "@/lib/queries/threads";
 
 export const dynamic = "force-dynamic";
@@ -49,7 +51,12 @@ export default async function ThreadPage({ params }: Props) {
         />
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-bold leading-snug">{thread.title}</h1>
-          <ThreadMeta thread={thread} />
+          <div className="flex flex-wrap items-center gap-x-3">
+            <ThreadMeta thread={thread} />
+            {canDelete(user, thread.author?.id ?? null) && (
+              <DeleteButton kind="thread" id={thread.id} className="mt-1" />
+            )}
+          </div>
           {thread.body && (
             <div className="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed">
               {thread.body}
@@ -75,8 +82,15 @@ export default async function ThreadPage({ params }: Props) {
                   <Link href={`/u/${c.author.id}`} className="font-medium text-fg hover:underline">
                     {c.author.displayName}
                   </Link>
+                  <RoleBadge role={c.author.role} />
                   <span aria-hidden="true">·</span>
                   <RelativeTime date={c.createdAt} />
+                  {canDelete(user, c.author.id) && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <DeleteButton kind="comment" id={c.id} />
+                    </>
+                  )}
                 </div>
                 <div className="whitespace-pre-wrap text-[15px] leading-relaxed">{c.body}</div>
               </li>

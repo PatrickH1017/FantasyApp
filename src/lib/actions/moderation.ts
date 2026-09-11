@@ -1,0 +1,61 @@
+"use server";
+
+// Deleting content and granting moderator status. Every check happens here, against the
+// session — the buttons in the UI are only a convenience.
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth";
+import { canChangeRole, canDelete } from "@/lib/permissions";
+
+export type ModerationResult = { ok: true } | { ok: false; error: string };
+
+/** Delete a thread (votes, comments, and notifications cascade). Redirects to the player page. */
+export async function deleteThread(threadId: string): Promise<ModerationResult> {
+  const user = await getCurrentUser();
+  const thread = await prisma.thread.findUnique({
+    where: { id: threadId },
+    select: { id: true, playerId: true, authorId: true },
+  });
+  if (!thread) return { ok: false, error: "That thread is already gone." };
+  if (!canDelete(user, thread.authorId)) return { ok: false, error: "You can't delete that." };
+
+  await prisma.thread.delete({ where: { id: threadId } });
+
+  revalidatePath(`/players/${thread.playerId}`);
+  revalidatePath("/");
+  redirect(`/players/${thread.playerId}`);
+}
+
+export async function deleteComment(commentId: string): Promise<ModerationResult> {
+  const user = await getCurrentUser();
+  const comment = await prisma.comment.findUnique({
+    where: { id: commentId },
+    select: { id: true, authorId: true, thread: { select: { id: true, playerId: true } } },
+  });
+  if (!comment) return { ok: false, error: "That comment is already gone." };
+  if (!canDelete(user, comment.authorId)) return { ok: false, error: "You can't delete that." };
+
+  await prisma.comment.delete({ where: { id: commentId } });
+
+  revalidatePath(`/players/${comment.thread.playerId}/threads/${comment.thread.id}`);
+  revalidatePath(`/players/${comment.thread.playerId}`);
+  return { ok: true };
+}
+
+/** Admin only. Grants or removes moderator status. Cannot touch the admin's own account. */
+export async function setModerator(userId: string, moderator: boolean): Promise<ModerationResult> {
+  const user = await getCurrentUser();
+  if (!canChangeRole(user, userId)) return { ok: false, error: "Only the admin can change roles." };
+
+  const target = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+  if (!target) return { ok: false, error: "User not found." };
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: { role: moderator ? "MODERATOR" : "USER" },
+  });
+  revalidatePath(`/u/${userId}`);
+  return { ok: true };
+}
