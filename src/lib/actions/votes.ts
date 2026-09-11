@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { notifyThreadThreshold } from "@/lib/notifications/dispatch";
 import { voteValueSchema } from "@/lib/validation";
 import type { ViewerVote } from "@/lib/queries/threads";
 
@@ -25,7 +26,14 @@ export async function voteOnThread(threadId: string, rawValue: number): Promise<
 
   const thread = await prisma.thread.findUnique({
     where: { id: threadId },
-    select: { id: true, playerId: true },
+    select: {
+      id: true,
+      playerId: true,
+      title: true,
+      seedKey: true,
+      authorId: true,
+      player: { select: { name: true } },
+    },
   });
   if (!thread) return { ok: false, error: "not_found" };
 
@@ -51,6 +59,10 @@ export async function voteOnThread(threadId: string, rawValue: number): Promise<
 
     return { score, viewerVote };
   });
+
+  await notifyThreadThreshold(thread, "SCORE_OVER", result.score).catch((err) =>
+    console.error("[votes] notify failed", err),
+  );
 
   revalidatePath(`/players/${thread.playerId}`);
   revalidatePath(`/players/${thread.playerId}/threads/${threadId}`);

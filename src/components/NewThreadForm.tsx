@@ -1,8 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { createThread, type ThreadFormState } from "@/lib/actions/threads";
-import { SignInForm } from "@/components/SignInForm";
 import { THREAD_BODY_MAX, THREAD_TITLE_MAX } from "@/lib/validation";
 
 type Props = {
@@ -32,9 +32,14 @@ export function NewThreadForm({ playerId, playerName, isSignedIn }: Props) {
 
   if (!isSignedIn) {
     return (
-      <div className="mb-4 rounded-xl border border-edge bg-card p-4">
-        <p className="mb-2 text-sm text-muted">Pick a name first — no email or password needed.</p>
-        <SignInForm next={`/players/${playerId}`} compact autoFocus />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-edge bg-card p-4">
+        <p className="text-sm text-muted">You need an account to post — reading is always open.</p>
+        <Link
+          href={`/welcome?next=${encodeURIComponent(`/players/${playerId}`)}`}
+          className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg hover:opacity-90"
+        >
+          Sign in or sign up
+        </Link>
       </div>
     );
   }

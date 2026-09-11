@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { notifyThreadThreshold } from "@/lib/notifications/dispatch";
 import { commentInputSchema, firstIssueMessage } from "@/lib/validation";
 
 export type CommentFormState = {
@@ -22,14 +23,21 @@ export async function createComment(
   const values = { body: String(formData.get("body") ?? "") };
 
   const user = await getCurrentUser();
-  if (!user) return { ...prev, error: "Pick a name to comment.", values };
+  if (!user) return { ...prev, error: "Sign in to comment.", values };
 
   const parsed = commentInputSchema.safeParse(values);
   if (!parsed.success) return { ...prev, error: firstIssueMessage(parsed.error), values };
 
   const thread = await prisma.thread.findUnique({
     where: { id: threadId },
-    select: { id: true, playerId: true },
+    select: {
+      id: true,
+      playerId: true,
+      title: true,
+      seedKey: true,
+      authorId: true,
+      player: { select: { name: true } },
+    },
   });
   if (!thread) return { ...prev, error: "That thread no longer exists.", values };
 
@@ -42,6 +50,10 @@ export async function createComment(
   await prisma.comment.create({
     data: { threadId, authorId: user.id, body: parsed.data.body },
   });
+  const commentCount = await prisma.comment.count({ where: { threadId } });
+  await notifyThreadThreshold(thread, "COMMENTS_OVER", commentCount).catch((err) =>
+    console.error("[comments] notify failed", err),
+  );
 
   revalidatePath(`/players/${thread.playerId}/threads/${threadId}`);
   revalidatePath(`/players/${thread.playerId}`);

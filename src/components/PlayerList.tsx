@@ -8,7 +8,14 @@ import type { PlayerSummary } from "@/lib/queries/players";
 import { POSITIONS } from "@/lib/teams";
 import { plural } from "@/lib/format";
 
-type Props = { players: PlayerSummary[] };
+type Props = {
+  players: PlayerSummary[];
+  /** Ids of players on the viewer's team — shown with a star and filterable via "My team". */
+  rosteredIds?: string[];
+};
+
+/** Sentinel for the "★ My team" chip, which shares the position filter state. */
+const MY_TEAM = "__mine__";
 
 /**
  * Searchable, filterable list of tracked players. The full tracked set (~100 rows) is
@@ -16,9 +23,10 @@ type Props = { players: PlayerSummary[] };
  * If the tracked set grows into the thousands, swap this for server-side search via
  * GET /api/players?q=.
  */
-export function PlayerList({ players }: Props) {
+export function PlayerList({ players, rosteredIds = [] }: Props) {
   const [query, setQuery] = useState("");
   const [position, setPosition] = useState<string | null>(null);
+  const rostered = useMemo(() => new Set(rosteredIds), [rosteredIds]);
   const deferredQuery = useDeferredValue(query);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -39,14 +47,18 @@ export function PlayerList({ players }: Props) {
   const filtered = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
     return players.filter((p) => {
-      if (position && p.position !== position) return false;
+      if (position === MY_TEAM) {
+        if (!rostered.has(p.id)) return false;
+      } else if (position && p.position !== position) {
+        return false;
+      }
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
         (p.team ?? "").toLowerCase() === q
       );
     });
-  }, [players, deferredQuery, position]);
+  }, [players, deferredQuery, position, rostered]);
 
   return (
     <section>
@@ -66,6 +78,11 @@ export function PlayerList({ players }: Props) {
           <FilterChip active={position === null} onClick={() => setPosition(null)}>
             All
           </FilterChip>
+          {rostered.size > 0 && (
+            <FilterChip active={position === MY_TEAM} onClick={() => setPosition(MY_TEAM)}>
+              ★ My team
+            </FilterChip>
+          )}
           {POSITIONS.map((pos) => (
             <FilterChip key={pos} active={position === pos} onClick={() => setPosition(pos)}>
               {pos}
@@ -85,6 +102,11 @@ export function PlayerList({ players }: Props) {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate font-medium">{p.name}</span>
+                  {rostered.has(p.id) && (
+                    <span className="text-accent" title="On your team" aria-label="On your team">
+                      ★
+                    </span>
+                  )}
                   <InjuryBadge status={p.injuryStatus} bodyPart={p.injuryBodyPart} />
                 </div>
                 <div className="text-xs text-muted">

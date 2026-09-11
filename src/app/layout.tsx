@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "WhatNow",
-    template: "%s · WhatNow",
+    default: "LeagueWinner",
+    template: "%s · LeagueWinner",
   },
   description: "Player-indexed fantasy football discussion — every player has a page.",
 };

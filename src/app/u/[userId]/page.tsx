@@ -1,0 +1,255 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { FollowButton } from "@/components/FollowButton";
+import { AccountCard } from "@/components/AccountCard";
+import { AlertSettings } from "@/components/AlertSettings";
+import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { RelativeTime } from "@/components/RelativeTime";
+import { RosterEditor } from "@/components/RosterEditor";
+import { RosterList } from "@/components/RosterList";
+import { ThreadList } from "@/components/ThreadList";
+import { getCurrentUser } from "@/lib/auth";
+import { plural } from "@/lib/format";
+import { listNotificationRules } from "@/lib/queries/notifications";
+import { listPlayers } from "@/lib/queries/players";
+import { getRoster } from "@/lib/queries/roster";
+import {
+  getUserProfile,
+  listFollowers,
+  listFollowing,
+  listUserComments,
+  listUserThreads,
+  type UserSummary,
+} from "@/lib/queries/users";
+import { z } from "zod";
+
+export const dynamic = "force-dynamic";
+
+const tabSchema = z.enum(["threads", "team", "comments", "followers", "following"]).catch("threads");
+type Tab = z.infer<typeof tabSchema>;
+
+type Props = {
+  params: Promise<{ userId: string }>;
+  searchParams: Promise<{ tab?: string }>;
+};
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { userId } = await params;
+  const profile = await getUserProfile(userId);
+  return { title: profile ? profile.displayName : "User not found" };
+}
+
+export default async function ProfilePage({ params, searchParams }: Props) {
+  const { userId } = await params;
+  const tab = tabSchema.parse((await searchParams).tab);
+
+  const viewer = await getCurrentUser();
+  const profile = await getUserProfile(userId, viewer?.id ?? null);
+  if (!profile) notFound();
+
+  const basePath = `/u/${userId}`;
+  const tabs: { value: Tab; label: string; count: number }[] = [
+    { value: "threads", label: "Threads", count: profile.threadCount },
+    { value: "team", label: "Team", count: profile.rosterCount },
+    { value: "comments", label: "Comments", count: profile.commentCount },
+    { value: "followers", label: "Followers", count: profile.followerCount },
+    { value: "following", label: "Following", count: profile.followingCount },
+  ];
+
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-6">
+      <header className="mb-5 flex items-start gap-4">
+        <PlayerAvatar name={profile.displayName} photoUrl={null} size={72} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="text-2xl font-bold leading-tight">{profile.displayName}</h1>
+            {profile.isViewer ? (
+              <span className="rounded-md bg-hover px-2 py-0.5 text-xs font-medium text-muted">
+                this is you
+              </span>
+            ) : (
+              <FollowButton
+                userId={profile.id}
+                following={profile.viewerFollows}
+                followerCount={profile.followerCount}
+                isSignedIn={Boolean(viewer)}
+              />
+            )}
+          </div>
+          <p className="mt-1 text-sm text-muted">
+            Joined <RelativeTime date={profile.createdAt} /> · {plural(profile.threadCount, "thread")} ·{" "}
+            {plural(profile.commentCount, "comment")} ·{" "}
+            <span title="Sum of votes on this user's threads">{profile.karma} karma</span>
+          </p>
+        </div>
+      </header>
+
+      {profile.isViewer && viewer && <AccountCard user={viewer} />}
+
+      <nav className="mb-3 flex gap-4 border-b border-edge" aria-label="Profile sections">
+        {tabs.map((t) => (
+          <Link
+            key={t.value}
+            href={t.value === "threads" ? basePath : `${basePath}?tab=${t.value}`}
+            aria-current={tab === t.value ? "page" : undefined}
+            className={`-mb-px border-b-2 px-1 pb-2 text-sm font-medium ${
+              tab === t.value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
+            }`}
+          >
+            {t.label} <span className="text-xs text-muted">{t.count}</span>
+          </Link>
+        ))}
+      </nav>
+
+      {tab === "threads" && <ThreadsTab userId={userId} viewerId={viewer?.id ?? null} name={profile.displayName} />}
+      {tab === "team" && (
+        <TeamTab
+          userId={userId}
+          name={profile.displayName}
+          isOwner={profile.isViewer}
+          isPublic={profile.isRosterPublic}
+        />
+      )}
+      {tab === "comments" && <CommentsTab userId={userId} name={profile.displayName} />}
+      {tab === "followers" && (
+        <UserListTab users={await listFollowers(userId)} empty={`Nobody follows ${profile.displayName} yet.`} />
+      )}
+      {tab === "following" && (
+        <UserListTab users={await listFollowing(userId)} empty={`${profile.displayName} isn't following anyone yet.`} />
+      )}
+    </main>
+  );
+}
+
+async function ThreadsTab({
+  userId,
+  viewerId,
+  name,
+}: {
+  userId: string;
+  viewerId: string | null;
+  name: string;
+}) {
+  const threads = await listUserThreads(userId, viewerId);
+  return (
+    <ThreadList
+      threads={threads}
+      isSignedIn={Boolean(viewerId)}
+      showPlayer
+      emptyMessage={`${name} hasn't started any threads yet.`}
+    />
+  );
+}
+
+async function TeamTab({
+  userId,
+  name,
+  isOwner,
+  isPublic,
+}: {
+  userId: string;
+  name: string;
+  isOwner: boolean;
+  isPublic: boolean;
+}) {
+  if (isOwner) {
+    const [players, roster, teamRules] = await Promise.all([
+      listPlayers(),
+      getRoster(userId),
+      listNotificationRules(userId, null),
+    ]);
+    return (
+      <div className="space-y-5">
+        <AlertSettings
+          playerId={null}
+          subject="everyone on my team"
+          rules={teamRules}
+          isSignedIn
+          defaultOpen
+        />
+        <RosterEditor
+          players={players}
+          initialRosterIds={roster.map((p) => p.id)}
+          initialIsPublic={isPublic}
+        />
+      </div>
+    );
+  }
+  if (!isPublic) {
+    return (
+      <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
+        {name} keeps their team private.
+      </p>
+    );
+  }
+  const roster = await getRoster(userId);
+  if (roster.length === 0) {
+    return (
+      <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
+        {name} hasn&apos;t built a team yet.
+      </p>
+    );
+  }
+  return <RosterList players={roster} />;
+}
+
+async function CommentsTab({ userId, name }: { userId: string; name: string }) {
+  const comments = await listUserComments(userId);
+  if (comments.length === 0) {
+    return (
+      <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
+        {name} hasn&apos;t commented yet.
+      </p>
+    );
+  }
+  return (
+    <ul className="divide-y divide-edge rounded-xl border border-edge bg-card">
+      {comments.map((c) => (
+        <li key={c.id} className="px-4 py-3">
+          <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+            <span>on</span>
+            <Link
+              href={`/players/${c.thread.playerId}/threads/${c.thread.id}`}
+              className="truncate font-medium text-fg hover:underline"
+            >
+              {c.thread.title}
+            </Link>
+            <span>in</span>
+            <Link href={`/players/${c.thread.playerId}`} className="font-medium text-fg hover:underline">
+              {c.thread.player.name}
+            </Link>
+            <span aria-hidden="true">·</span>
+            <RelativeTime date={c.createdAt} />
+          </div>
+          <div className="whitespace-pre-wrap text-[15px] leading-relaxed">{c.body}</div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function UserListTab({ users, empty }: { users: UserSummary[]; empty: string }) {
+  if (users.length === 0) {
+    return (
+      <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
+        {empty}
+      </p>
+    );
+  }
+  return (
+    <ul className="divide-y divide-edge rounded-xl border border-edge bg-card">
+      {users.map((u) => (
+        <li key={u.id}>
+          <Link href={`/u/${u.id}`} className="flex items-center gap-3 px-3 py-2.5 hover:bg-hover">
+            <PlayerAvatar name={u.displayName} photoUrl={null} size={36} />
+            <span className="font-medium">{u.displayName}</span>
+            <span className="ml-auto text-xs text-muted">
+              joined <RelativeTime date={u.createdAt} />
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}

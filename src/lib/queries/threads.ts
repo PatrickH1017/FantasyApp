@@ -11,6 +11,7 @@ export type ViewerVote = 1 | -1 | 0;
 export type ThreadSummary = {
   id: string;
   playerId: string;
+  player: { id: string; name: string; team: string | null; position: string };
   title: string;
   score: number;
   createdAt: Date;
@@ -30,7 +31,6 @@ export type CommentView = {
 
 export type ThreadDetail = ThreadSummary & {
   body: string;
-  player: { id: string; name: string; team: string | null; position: string };
   comments: CommentView[];
 };
 
@@ -40,10 +40,12 @@ const WINDOW_MS: Record<TopWindow, number | null> = {
   all: null,
 };
 
-function threadSelect(viewerId: string | null) {
+/** Shared select + mapper so every list of threads (player page, profile, feed) has the same shape. */
+export function threadSelect(viewerId: string | null) {
   return {
     id: true,
     playerId: true,
+    player: { select: { id: true, name: true, team: true, position: true } },
     title: true,
     score: true,
     createdAt: true,
@@ -58,13 +60,14 @@ function threadSelect(viewerId: string | null) {
   } satisfies Prisma.ThreadSelect;
 }
 
-type ThreadRow = Prisma.ThreadGetPayload<{ select: ReturnType<typeof threadSelect> }>;
+export type ThreadRow = Prisma.ThreadGetPayload<{ select: ReturnType<typeof threadSelect> }>;
 
-function toSummary(row: ThreadRow): ThreadSummary {
+export function toSummary(row: ThreadRow): ThreadSummary {
   const v = row.votes[0]?.value;
   return {
     id: row.id,
     playerId: row.playerId,
+    player: row.player,
     title: row.title,
     score: row.score,
     createdAt: row.createdAt,
@@ -103,6 +106,30 @@ export async function listThreadsForPlayer(
   return rows.map(toSummary);
 }
 
+/** Highest-scored threads across every player — the homepage "Top posts". */
+export async function listTopThreads({
+  window,
+  viewerId = null,
+  limit = 8,
+}: {
+  window: TopWindow;
+  viewerId?: string | null;
+  limit?: number;
+}): Promise<ThreadSummary[]> {
+  const windowMs = WINDOW_MS[window];
+  const rows = await prisma.thread.findMany({
+    where: {
+      ...(windowMs ? { createdAt: { gte: new Date(Date.now() - windowMs) } } : {}),
+      // A "top" list of zero-vote bot posts isn't interesting; require some engagement.
+      OR: [{ score: { gt: 0 } }, { comments: { some: {} } }],
+    },
+    orderBy: [{ score: "desc" }, { createdAt: "desc" }],
+    take: limit,
+    select: threadSelect(viewerId),
+  });
+  return rows.map(toSummary);
+}
+
 export async function getThread(
   threadId: string,
   viewerId: string | null = null,
@@ -112,7 +139,6 @@ export async function getThread(
     select: {
       ...threadSelect(viewerId),
       body: true,
-      player: { select: { id: true, name: true, team: true, position: true } },
       comments: {
         orderBy: { createdAt: "asc" },
         select: {
@@ -128,7 +154,6 @@ export async function getThread(
   return {
     ...toSummary(row),
     body: row.body,
-    player: row.player,
     comments: row.comments,
   };
 }

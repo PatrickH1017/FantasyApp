@@ -1,6 +1,6 @@
 @AGENTS.md
 
-# WhatNow — notes for AI assistants
+# LeagueWinner — notes for AI assistants
 
 Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES.md)
 (product decisions) before changing anything substantial.
@@ -22,14 +22,25 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
 - Reads live in `src/lib/queries/*`, writes in `src/lib/actions/*` (`"use server"` files).
   Pages and `/api` routes stay thin and reuse them.
 - Every Server Action checks `getCurrentUser()` itself; never trust the client for identity.
+- `src/proxy.ts` must stay free of database/Prisma imports — it only touches the cookie.
+  Cookie attributes live in `src/lib/session-cookie.ts` so proxy and auth.ts agree.
+- Display names are unique via `User.nameKey` = `toNameKey(displayName)`; passwords are
+  scrypt hashes (`password.ts`); emails are stored lower-cased.
+- Reading never requires a session. Only Server Actions call `getCurrentUser()`.
+- Anything that creates a thread, comment, or vote must call the notification dispatcher
+  (`src/lib/notifications/dispatch.ts`) — wrapped in `.catch` so it can't fail the write.
 - Sync jobs (`src/lib/sync/*`) must not import `server-only` (they also run via tsx from
   `scripts/sync.ts`). Seed builders in `seeds.ts` are pure — add tests when adding one.
 - Every auto-created thread needs a unique `seedKey`; inserts go through `insertSeeds()`.
 - UI colors come from the tokens in `src/app/globals.css` (`bg-card`, `text-muted`,
   `border-edge`, `text-accent`, `text-up`/`text-down`, …). Don't introduce raw `gray-*`
   classes — they break dark mode.
-- Client components are the exception, not the rule: only forms, vote buttons, the
-  player list filter, avatar fallback, and the user menu need `"use client"`.
+- Client components are the exception, not the rule: only forms, vote/follow buttons,
+  the player list filter, avatar fallback, and the user menu need `"use client"`.
+- Lists of threads always go through `threadSelect()` / `toSummary()` in
+  `src/lib/queries/threads.ts` so every list (player page, profile, feed) has one shape.
+- Product rule from the owner: user-facing features stay free (traction first). Don't
+  gate anything behind a paid tier without asking.
 - Validation schemas live in `src/lib/validation.ts` (zod v4) and are shared by actions.
 
 ## Environment

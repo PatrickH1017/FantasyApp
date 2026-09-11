@@ -7,9 +7,11 @@ import type { ThreadSummary } from "@/lib/queries/threads";
 type Props = {
   thread: ThreadSummary;
   isSignedIn: boolean;
+  /** Show "in <player>" — for lists that span players (profiles, the following feed). */
+  showPlayer?: boolean;
 };
 
-export function ThreadRow({ thread, isSignedIn }: Props) {
+export function ThreadRow({ thread, isSignedIn, showPlayer = false }: Props) {
   return (
     <li className="flex gap-2 px-2 py-2.5 sm:px-3">
       <VoteButtons
@@ -25,16 +27,30 @@ export function ThreadRow({ thread, isSignedIn }: Props) {
         >
           {thread.title}
         </Link>
-        <ThreadMeta thread={thread} />
+        <ThreadMeta thread={thread} showPlayer={showPlayer} />
       </div>
     </li>
   );
 }
 
-export function ThreadMeta({ thread }: { thread: ThreadSummary }) {
+export function ThreadMeta({
+  thread,
+  showPlayer = false,
+}: {
+  thread: ThreadSummary;
+  showPlayer?: boolean;
+}) {
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
       <AuthorLabel thread={thread} />
+      {showPlayer && (
+        <>
+          <span>in</span>
+          <Link href={`/players/${thread.playerId}`} className="font-medium text-fg hover:underline">
+            {thread.player.name}
+          </Link>
+        </>
+      )}
       <span aria-hidden="true">·</span>
       <RelativeTime date={thread.createdAt} />
       <span aria-hidden="true">·</span>
@@ -68,9 +84,14 @@ function AuthorLabel({ thread }: { thread: ThreadSummary }) {
         <span className="rounded bg-accent-soft px-1 py-px text-[10px] font-bold uppercase tracking-wide text-accent">
           auto
         </span>
-        WhatNow bot
+        LeagueWinner bot
       </span>
     );
   }
-  return <span className="font-medium text-fg">{thread.author?.displayName ?? "deleted user"}</span>;
+  if (!thread.author) return <span>deleted user</span>;
+  return (
+    <Link href={`/u/${thread.author.id}`} className="font-medium text-fg hover:underline">
+      {thread.author.displayName}
+    </Link>
+  );
 }

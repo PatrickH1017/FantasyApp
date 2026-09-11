@@ -72,7 +72,9 @@ export default async function ThreadPage({ params }: Props) {
             {thread.comments.map((c) => (
               <li key={c.id} className="px-4 py-3">
                 <div className="mb-1 flex items-center gap-2 text-xs text-muted">
-                  <span className="font-medium text-fg">{c.author.displayName}</span>
+                  <Link href={`/u/${c.author.id}`} className="font-medium text-fg hover:underline">
+                    {c.author.displayName}
+                  </Link>
                   <span aria-hidden="true">·</span>
                   <RelativeTime date={c.createdAt} />
                 </div>

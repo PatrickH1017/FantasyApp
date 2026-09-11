@@ -18,6 +18,54 @@ export const displayNameSchema = z
     "Use letters, numbers, spaces, and _ . - ' only.",
   );
 
+/**
+ * Canonical form of a display name for uniqueness: lower-cased letters and digits only.
+ * "Fantasy Mike", "FantasyMike" and "fantasy_mike" all collapse to "fantasymike", so a
+ * name that has built a reputation can't be shadowed by a look-alike.
+ */
+export function toNameKey(displayName: string): string {
+  return displayName.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+export const PASSWORD_MIN = 8;
+
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254, "That email is too long.")
+  .pipe(z.email("Enter a valid email address."));
+
+export const passwordSchema = z
+  .string()
+  .min(PASSWORD_MIN, `Password must be at least ${PASSWORD_MIN} characters.`)
+  .max(200, "Password must be 200 characters or fewer.");
+
+export const signUpSchema = z.object({
+  displayName: displayNameSchema,
+  email: emailSchema,
+  password: passwordSchema,
+});
+
+export const signInSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1, "Enter your password."),
+});
+
+/** Profile → account settings. Everything optional; empty strings mean "leave as is". */
+export const updateAccountSchema = z.object({
+  email: z.union([z.literal(""), emailSchema]),
+  newPassword: z.union([z.literal(""), passwordSchema]),
+  currentPassword: z.string(),
+});
+
+/** Thresholds for "over N comments / upvotes" alerts. */
+export const alertThresholdSchema = z.coerce
+  .number()
+  .int("Whole numbers only.")
+  .min(1, "Threshold must be at least 1.")
+  .max(100000, "That threshold is a bit ambitious.");
+
 export const threadInputSchema = z.object({
   title: z
     .string()

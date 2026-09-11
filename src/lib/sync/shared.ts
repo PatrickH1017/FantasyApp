@@ -4,6 +4,7 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import type { PlayerSnapshot, SeedThread } from "@/lib/sync/seeds";
+import { notifyNewThreads } from "@/lib/notifications/dispatch";
 
 export const TRACKED_POSITIONS = new Set(["QB", "RB", "WR", "TE"]);
 
@@ -25,7 +26,10 @@ export function chunk<T>(items: T[], size: number): T[][] {
   return out;
 }
 
-/** Inserts seed threads, silently skipping any whose seedKey already exists. Returns the number created. */
+/**
+ * Inserts seed threads, silently skipping any whose seedKey already exists, then fans the
+ * genuinely new ones out to notification rules. Returns the number created.
+ */
 export async function insertSeeds(seeds: SeedThread[]): Promise<number> {
   if (seeds.length === 0) return 0;
 
@@ -47,10 +51,37 @@ export async function insertSeeds(seeds: SeedThread[]): Promise<number> {
     });
   }
 
+  // Work out which keys are new *before* inserting so we can fetch exactly those rows
+  // afterwards (createMany doesn't return them).
+  const existing = await prisma.thread.findMany({
+    where: { seedKey: { in: data.map((d) => d.seedKey!) } },
+    select: { seedKey: true },
+  });
+  const known = new Set(existing.map((t) => t.seedKey));
+  const fresh = data.filter((d) => !known.has(d.seedKey!));
+
   let created = 0;
-  for (const batch of chunk(data, 200)) {
+  for (const batch of chunk(fresh, 200)) {
     const res = await prisma.thread.createMany({ data: batch, skipDuplicates: true });
     created += res.count;
+  }
+
+  if (created > 0) {
+    const inserted = await prisma.thread.findMany({
+      where: { seedKey: { in: fresh.map((d) => d.seedKey!) } },
+      select: {
+        id: true,
+        playerId: true,
+        title: true,
+        seedKey: true,
+        authorId: true,
+        player: { select: { name: true } },
+      },
+    });
+    await notifyNewThreads(inserted).catch((err) => {
+      // Never let notification fan-out fail the sync itself.
+      console.error("[seeds] notification fan-out failed", err);
+    });
   }
   return created;
 }

@@ -1,0 +1,135 @@
+// Read-side queries for user profiles, post history, and the follow graph.
+import "server-only";
+
+import { prisma } from "@/lib/prisma";
+import { threadSelect, toSummary, type ThreadSummary } from "@/lib/queries/threads";
+
+export type UserProfile = {
+  id: string;
+  displayName: string;
+  createdAt: Date;
+  threadCount: number;
+  commentCount: number;
+  /** Sum of the scores of the user's threads. Comments aren't voted on in v1. */
+  karma: number;
+  followerCount: number;
+  followingCount: number;
+  rosterCount: number;
+  isRosterPublic: boolean;
+  /** Whether the viewer follows this user. Always false for anonymous viewers / self. */
+  viewerFollows: boolean;
+  isViewer: boolean;
+};
+
+export async function getUserProfile(
+  userId: string,
+  viewerId: string | null = null,
+): Promise<UserProfile | null> {
+  const [user, karma, viewerFollow] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        displayName: true,
+        createdAt: true,
+        isRosterPublic: true,
+        _count: {
+          select: { threads: true, comments: true, followers: true, following: true, roster: true },
+        },
+      },
+    }),
+    prisma.thread.aggregate({ where: { authorId: userId }, _sum: { score: true } }),
+    viewerId && viewerId !== userId
+      ? prisma.follow.findUnique({
+          where: { followerId_followingId: { followerId: viewerId, followingId: userId } },
+          select: { followerId: true },
+        })
+      : null,
+  ]);
+  if (!user) return null;
+
+  return {
+    id: user.id,
+    displayName: user.displayName,
+    createdAt: user.createdAt,
+    threadCount: user._count.threads,
+    commentCount: user._count.comments,
+    karma: karma._sum.score ?? 0,
+    followerCount: user._count.followers,
+    followingCount: user._count.following,
+    rosterCount: user._count.roster,
+    isRosterPublic: user.isRosterPublic,
+    viewerFollows: Boolean(viewerFollow),
+    isViewer: viewerId === userId,
+  };
+}
+
+export async function listUserThreads(
+  userId: string,
+  viewerId: string | null = null,
+  limit = 50,
+): Promise<ThreadSummary[]> {
+  const rows = await prisma.thread.findMany({
+    where: { authorId: userId },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    select: threadSelect(viewerId),
+  });
+  return rows.map(toSummary);
+}
+
+export type UserComment = {
+  id: string;
+  body: string;
+  createdAt: Date;
+  thread: { id: string; title: string; playerId: string; player: { name: string } };
+};
+
+export async function listUserComments(userId: string, limit = 50): Promise<UserComment[]> {
+  return prisma.comment.findMany({
+    where: { authorId: userId },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    select: {
+      id: true,
+      body: true,
+      createdAt: true,
+      thread: {
+        select: { id: true, title: true, playerId: true, player: { select: { name: true } } },
+      },
+    },
+  });
+}
+
+/** Latest threads by people the viewer follows — the reason following exists. */
+export async function listFollowingFeed(viewerId: string, limit = 8): Promise<ThreadSummary[]> {
+  const rows = await prisma.thread.findMany({
+    where: { author: { followers: { some: { followerId: viewerId } } } },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    select: threadSelect(viewerId),
+  });
+  return rows.map(toSummary);
+}
+
+export type UserSummary = { id: string; displayName: string; createdAt: Date };
+
+export async function listFollowers(userId: string, limit = 100): Promise<UserSummary[]> {
+  const rows = await prisma.follow.findMany({
+    where: { followingId: userId },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    select: { follower: { select: { id: true, displayName: true, createdAt: true } } },
+  });
+  return rows.map((r) => r.follower);
+}
+
+export async function listFollowing(userId: string, limit = 100): Promise<UserSummary[]> {
+  const rows = await prisma.follow.findMany({
+    where: { followerId: userId },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    select: { following: { select: { id: true, displayName: true, createdAt: true } } },
+  });
+  return rows.map((r) => r.following);
+}

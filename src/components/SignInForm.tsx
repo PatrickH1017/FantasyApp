@@ -1,25 +1,26 @@
 "use client";
 
 import { useActionState } from "react";
-import { signIn, type SignInState } from "@/lib/actions/auth";
-import { DISPLAY_NAME_MAX } from "@/lib/validation";
+import { signIn, signUp, type AuthFormState } from "@/lib/actions/auth";
+import { DISPLAY_NAME_MAX, PASSWORD_MIN } from "@/lib/validation";
+
+const inputClass =
+  "w-full rounded-lg border border-edge bg-card px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent";
 
 type Props = {
   /** Where to send the user afterwards (same-site path). */
   next: string;
-  /** Inline variant used inside post/comment forms when signed out. */
-  compact?: boolean;
   autoFocus?: boolean;
 };
 
-export function SignInForm({ next, compact = false, autoFocus = false }: Props) {
-  const [state, action, pending] = useActionState<SignInState, FormData>(signIn, {});
+export function SignUpForm({ next, autoFocus = false }: Props) {
+  const [state, action, pending] = useActionState<AuthFormState, FormData>(signUp, {});
 
   return (
-    <form action={action} className={compact ? "flex flex-wrap items-center gap-2" : "space-y-3"}>
+    <form action={action} className="space-y-3">
       <input type="hidden" name="next" value={next} />
-      <label className={compact ? "flex-1" : "block"}>
-        {!compact && <span className="mb-1 block text-sm font-medium">Display name</span>}
+      <label className="block">
+        <span className="mb-1 block text-sm font-medium">Display name</span>
         <input
           name="displayName"
           type="text"
@@ -27,8 +28,33 @@ export function SignInForm({ next, compact = false, autoFocus = false }: Props) 
           maxLength={DISPLAY_NAME_MAX}
           autoComplete="nickname"
           autoFocus={autoFocus}
-          placeholder={compact ? "Pick a name to post" : "e.g. Mike from the group chat"}
-          className="w-full rounded-lg border border-edge bg-card px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent"
+          defaultValue={state.values?.displayName}
+          placeholder="What people will see on your posts"
+          className={inputClass}
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm font-medium">Email</span>
+        <input
+          name="email"
+          type="email"
+          required
+          autoComplete="email"
+          defaultValue={state.values?.email}
+          placeholder="you@example.com"
+          className={inputClass}
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm font-medium">Password</span>
+        <input
+          name="password"
+          type="password"
+          required
+          minLength={PASSWORD_MIN}
+          autoComplete="new-password"
+          placeholder={`At least ${PASSWORD_MIN} characters`}
+          className={inputClass}
         />
       </label>
       <button
@@ -36,10 +62,54 @@ export function SignInForm({ next, compact = false, autoFocus = false }: Props) 
         disabled={pending}
         className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-fg hover:opacity-90 disabled:opacity-60"
       >
-        {pending ? "…" : compact ? "Go" : "Start posting"}
+        {pending ? "…" : "Create account"}
       </button>
       {state.error && (
-        <p role="alert" className="w-full text-sm text-danger">
+        <p role="alert" className="text-sm text-danger">
+          {state.error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+export function SignInForm({ next, autoFocus = false }: Props) {
+  const [state, action, pending] = useActionState<AuthFormState, FormData>(signIn, {});
+
+  return (
+    <form action={action} className="space-y-3">
+      <input type="hidden" name="next" value={next} />
+      <label className="block">
+        <span className="mb-1 block text-sm font-medium">Email</span>
+        <input
+          name="email"
+          type="email"
+          required
+          autoComplete="email"
+          autoFocus={autoFocus}
+          defaultValue={state.values?.email}
+          className={inputClass}
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm font-medium">Password</span>
+        <input
+          name="password"
+          type="password"
+          required
+          autoComplete="current-password"
+          className={inputClass}
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={pending}
+        className="rounded-lg border border-edge bg-card px-4 py-2 text-sm font-medium hover:border-accent disabled:opacity-60"
+      >
+        {pending ? "…" : "Sign in"}
+      </button>
+      {state.error && (
+        <p role="alert" className="text-sm text-danger">
           {state.error}
         </p>
       )}

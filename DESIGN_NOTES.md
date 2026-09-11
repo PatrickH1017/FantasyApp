@@ -1,4 +1,4 @@
-# WhatNow — Design Notes (MVP)
+# LeagueWinner — Design Notes (MVP)
 
 ## Status (September 2026)
 
@@ -25,35 +25,55 @@ Built:
     falling back to normalized-name match), max 3 players per article.
 - Cron-protected route handlers, `vercel.json` schedules, a GitHub Actions alternative,
   and a CLI (`npm run sync`).
+- Profiles at `/u/[userId]`: post history (threads + comments), karma (sum of thread
+  scores), followers/following lists, and a Follow button. Following feeds a "From people
+  you follow" section on the homepage.
+- "My team" rosters: pick the players you've got (manual, up to 30), public or private
+  per user. Drives a "Your team" section on the homepage (injury badges at a glance + the
+  latest threads about those players), a ★ marker and "My team" filter in the player list,
+  an "Add to my team" button on player pages, and "on N teams" as a social signal.
+- Homepage "Top posts": highest-scored threads across all players, 24h / week / all-time.
+- Notification rules per player or for "everyone on my team": new threads, injury
+  updates, trending, "a thread passes N comments", "a thread passes N upvotes". Delivered
+  to an in-app inbox (🔔 in the header) — see Decisions §5.
 - Read-only JSON API (`/api/players`, `/api/players/:id`) that reuses the page queries.
 - Unit tests for the pure parts (seed builders, news matching, validation, vote math).
 
-Deliberately not built (out of scope for v1, see below): nested comments, profiles/karma,
-notifications, league import, mobile app, full 500+ player database.
+Deliberately not built (out of scope for v1, see below): nested comments, reputation
+systems beyond simple karma, notifications, league import, mobile app, full 500+ player
+database.
 
 ## Decisions on the open questions
 
-### 1. Auth: name-only identity with real sessions
+### 1. Auth: email + password, only needed to write
 
-**Decision:** No email, no password. A user types a display name once; the server creates
-a `User` row and a `Session` row and sets a year-long HTTP-only cookie. Votes are still
-one-per-user (the `Vote(threadId, userId)` unique constraint holds), names show on posts,
-and there is zero friction for the friend-group test — which is the point of the
-validation plan.
+**Decision:** Reading is completely open — no account, no cookie, nothing. An account
+(display name + email + password) is required only to post, vote, comment, build a team,
+or set alerts. Passwords are hashed with Node's built-in scrypt (`src/lib/password.ts`);
+sessions are a random token in an HTTP-only cookie with its SHA-256 hash in the
+`Session` table.
 
-**Why not Supabase Auth now:** the validation signal is "did people check WhatNow instead
-of texting the group chat on Sunday." Magic-link email on a phone during a game is exactly
-the kind of friction that would sink that test for reasons unrelated to the idea.
+**Why email + password rather than magic links or a "sign-in key":** it's what every
+consumer already understands. An earlier iteration used a generated sign-in key to avoid
+email entirely; it worked but read as strange to a non-technical user, which is the
+audience. Magic links would need an email provider from day one.
 
-**Why not fully anonymous:** without a user id you can't dedupe votes or show who said
-what, and the Vote/Comment tables would need to change later. Sessions cost one extra
-table and give the upgrade path for free.
+Things that keep an identity durable, because the goal is for people to build a name:
 
-**Known limitation:** signing out (or a new device) means a fresh identity — names are not
-claimable. That's intentional: reusing a name with no secret would let anyone post as
-anyone. The upgrade path is "claim this account with an email" (Supabase Auth or magic
-link) which sets `User.email` (already nullable + unique) and calls the existing
-`createSession()`. Nothing outside `src/lib/actions/auth.ts` needs to change.
+- **Names are unique.** `User.nameKey` (letters+digits, lower-cased) is unique, so
+  "FantasyMike", "Fantasy Mike" and "fantasy_mike" are one name and nobody can shadow it.
+- **Sessions never expire while you're active.** `src/proxy.ts` re-issues the cookie on
+  every page visit and `getCurrentUser()` pushes the row's expiry out past the halfway
+  point, so "logged out after a year" only happens after a year of *not visiting*.
+- **Account settings on the profile** let a user change email or password (current
+  password required). Accounts created before email sign-in existed are nudged to
+  "finish setup" and can set both without a current password.
+
+**Known gap — password reset.** "Forgot my password" needs to send an email, and there is
+no email provider configured yet. When one is added (Resend, Postmark, SES…), the flow
+is: `PasswordReset` table (userId, tokenHash, expiresAt) → email a link → page that
+sets a new `passwordHash` and calls `createSession()`. Nothing else needs to change.
+The same provider unlocks email delivery of notifications (§5).
 
 ### 2. Scheduling: Vercel Cron by default, but the jobs don't care who calls them
 
@@ -74,6 +94,47 @@ run `npm run sync` from a real worker — the code path is identical.
 
 **Idempotency was the important part:** every seeded thread has a unique `seedKey`, so
 two schedulers overlapping, a retry, or a manual run can never double-post.
+
+### 4. Rosters are free, manual, and a watchlist — not league management
+
+**Decision:** Every user can build a team by picking players; nothing about it is paid.
+The roster is a *watchlist* ("players I care about"), not lineups or scoring, so it
+doesn't step on Sleeper/ESPN — it's the thing that makes LeagueWinner *yours*.
+
+**Why manual instead of importing:** an import only works for one host app at a time.
+Sleeper's API is public and read-only (username → leagues → rosters, no auth), so an
+optional "import from Sleeper" is a small add-on later; ESPN has no public equivalent for
+private leagues. Manual selection works for everyone, so it's the foundation.
+
+**Why free:** traction first. The roster is the retention hook — the reason to open
+LeagueWinner on Sunday instead of the group chat — and locking the hook behind payment
+starves the thing being validated. If a paid tier ever exists it should cover things that
+cost real money to deliver (push/SMS notifications, premium data), never the core loop.
+
+**Notifications:** the *content* for "tell me about my players" already exists — every
+injury change, trending spike and headline is a seeded thread — so the homepage feed is
+the v1 notification. Delivery (web push / email) is the missing piece and the natural
+next step; `RosterEntry` is exactly the "who wants to know about this player" table it
+needs.
+
+### 5. Notifications: rules + an inbox now, delivery channels later
+
+**Decision:** Users choose what they want to hear about, per player or for their whole
+team (`NotificationRule`). Events are turned into `Notification` rows by one dispatcher
+(`src/lib/notifications/dispatch.ts`) called from the four places things happen: a
+thread is created, a comment lands, a vote changes a score, and the sync jobs seed
+threads. The in-app inbox is the v1 channel.
+
+**Rule kinds:** `NEW_THREAD`, `INJURY_UPDATE`, `TRENDING` (fire on matching threads —
+seeded threads carry their kind in `seedKey`), `COMMENTS_OVER n` and `SCORE_OVER n`
+(fire when a thread crosses the threshold). `dedupeKey = type:threadId:userId` means a
+user hears about a given event once even if both a player rule and a team rule match.
+
+**Why an inbox first:** email/push need a provider and opt-in UX; the rules, matching
+and storage are the same either way. A delivery worker would read unread
+`Notification` rows for users with an email/push preference and send them — no change
+to how they're produced. That is also the natural first paid-tier candidate, since it's
+the first thing that costs money per user.
 
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
@@ -150,9 +211,10 @@ Known risks to design around, and how the build addresses them:
 
 ### Explicitly out of scope for v1
 - Full 500+ player database.
-- User profiles/reputation/karma systems.
-- Notifications.
-- League/roster import or management (not competing with Sleeper on that).
+- Reputation systems (badges, weighted votes). Basic profiles + karma + follows exist.
+- Notification *delivery* (push/email). Rules and the in-app inbox are in; sending is not.
+- League import or lineup/scoring management (not competing with Sleeper on that). A
+  manual "my team" watchlist is in — see Decisions §4.
 - Nested comment threads.
 - Native mobile app (web-first; React Native reuse comes after the web MVP is validated).
 
@@ -161,8 +223,12 @@ Known risks to design around, and how the build addresses them:
 The source of truth is `prisma/schema.prisma` (every field is commented). Summary:
 
 ```
-User      id, email? (unique), displayName, createdAt
+User      id, email? (unique), passwordHash?, displayName, nameKey (unique), isRosterPublic, createdAt
 Session   id, tokenHash (unique), userId, createdAt, expiresAt
+Follow    followerId, followingId, createdAt                — pk (followerId, followingId)
+RosterEntry userId, playerId, createdAt                    — pk (userId, playerId)
+NotificationRule id, userId, playerId? (null = whole team), playerKey, type, threshold?
+Notification     id, userId, threadId?, playerId?, type, title, body?, url, dedupeKey (unique), readAt?
 Player    id (Sleeper player_id), name, searchName, team, position, number, age, yearsExp,
           depthChartOrder, searchRank, espnId, status, injuryStatus, injuryBodyPart,
           injuryNotes, newsUpdatedAt, photoUrl, isTracked, trendingAdds, trendingDrops,
@@ -178,7 +244,9 @@ Comment   id, threadId, authorId, body, createdAt          — flat, v1 only
 - `/` — homepage: trending strip + searchable player list
 - `/players/[playerId]` — player page with Top/Recent tabs over Thread
 - `/players/[playerId]/threads/[threadId]` — thread detail + comments
-- `/welcome` — pick a display name (`?next=` returns you where you were)
+- `/welcome` — sign in / create account (`?next=` returns you where you were, `?mode=signup`)
+- `/notifications` — in-app inbox; opening it marks everything read
+- `/u/[userId]` — profile: threads / team / comments / followers / following tabs, Follow button
 - `/api/sync/players` — daily job: Sleeper dump → tracked players + injury/team seeds
 - `/api/sync/news` — hourly job: Sleeper trending counts + ESPN headline seeds
 - `/api/players`, `/api/players/[playerId]` — read-only JSON
@@ -186,7 +254,7 @@ Comment   id, threadId, authorId, body, createdAt          — flat, v1 only
 ## Validation plan (before building further)
 
 Seed pages for players your own friend group has rostered, live during an actual NFL
-Sunday, and see whether people check WhatNow instead of texting the group chat about a
+Sunday, and see whether people check LeagueWinner instead of texting the group chat about a
 start/sit call. That behavioral substitution — not feature count — is the real signal
 this idea is working.
 
@@ -201,8 +269,8 @@ Practical checklist for that Sunday:
 
 1. **Hot vs Top.** A time-decayed "Hot" sort (Reddit's default) may beat "Top this week"
    once there is enough volume. Cheap to add — see README "Adding things later".
-2. **Name collisions.** Display names aren't unique. Fine for a friend group; before
-   opening up, decide between unique names + claimable accounts, or Reddit-style
-   usernames at sign-up.
+2. **Email provider.** The one missing piece behind both password reset and emailed
+   alerts. Pick one (Resend is the least setup on Vercel), then wire the two flows
+   described in §1 and §5.
 3. **ESPN dependency.** The news feed is unofficial. If it changes, `SEED_ESPN_NEWS=false`
    turns it off with no other effect; the Sleeper-only seeds keep running.

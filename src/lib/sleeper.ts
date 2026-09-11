@@ -8,7 +8,7 @@
 const BASE_URL = "https://api.sleeper.app/v1";
 const CDN_URL = "https://sleepercdn.com/content/nfl/players/thumb";
 
-/** The subset of Sleeper's player record that WhatNow reads. */
+/** The subset of Sleeper's player record that LeagueWinner reads. */
 export type SleeperPlayer = {
   player_id: string;
   full_name: string | null;

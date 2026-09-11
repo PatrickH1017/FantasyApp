@@ -1,4 +1,4 @@
-// WhatNow data model — see DESIGN_NOTES.md for the reasoning behind these tables.
+// LeagueWinner data model — see DESIGN_NOTES.md for the reasoning behind these tables.
 //
 // Conventions:
 // - IDs are cuids except Player.id, which is Sleeper's player_id so external data can be
@@ -19,15 +19,100 @@ datasource db {
 
 model User {
   id          String    @id @default(cuid())
-  // Null for name-only guests (the v1 sign-in flow). Becomes required once a user
-  // "claims" their account with an email — see DESIGN_NOTES.md "Decisions".
+  // Sign-in identifier, stored lower-cased. Nullable only for accounts created before
+  // email/password existed; those users are prompted to finish setup from their profile.
   email       String?   @unique
+  // scrypt hash (src/lib/password.ts). Null for the same legacy accounts.
+  passwordHash String?
   displayName String
+  // displayName reduced to lower-case letters+digits — unique, so a name that has built a
+  // reputation can't be shadowed by "Fantasy Mike" vs "FantasyMike". See toNameKey().
+  nameKey     String    @unique
   createdAt   DateTime  @default(now())
   sessions    Session[]
   threads     Thread[]
   comments    Comment[]
   votes       Vote[]
+  // Social graph: `following` = rows where this user is the follower.
+  following   Follow[]  @relation("Following")
+  followers   Follow[]  @relation("Followers")
+  // "My team": the players this user has rostered (a watchlist, not league management).
+  roster         RosterEntry[]
+  isRosterPublic Boolean       @default(true)
+  notificationRules NotificationRule[]
+  notifications     Notification[]
+}
+
+// What a user wants to be told about. playerId = a specific player; null = every player
+// on their team at the time of the event. playerKey mirrors playerId ("team" when null)
+// only so the unique constraint works — Postgres treats NULLs as distinct.
+model NotificationRule {
+  id        String               @id @default(cuid())
+  userId    String
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  playerId  String?
+  player    Player?              @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  playerKey String
+  type      NotificationRuleType
+  threshold Int? // COMMENTS_OVER / SCORE_OVER only
+  createdAt DateTime             @default(now())
+
+  @@unique([userId, type, playerKey])
+  @@index([playerId, type])
+  @@index([type])
+}
+
+enum NotificationRuleType {
+  NEW_THREAD    // any new thread about the player (people or the bot)
+  INJURY_UPDATE // injury designation gained or cleared
+  TRENDING      // player shows up on Sleeper's most-added list
+  COMMENTS_OVER // a thread about the player passes N comments
+  SCORE_OVER    // a thread about the player passes N net upvotes
+}
+
+// A delivered (in-app) notification. dedupeKey guarantees an event reaches a user once
+// even when several of their rules match it. Email/push delivery would read these rows.
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  threadId  String?
+  thread    Thread?   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  playerId  String?
+  player    Player?   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  type      NotificationRuleType
+  title     String
+  body      String?
+  url       String
+  dedupeKey String    @unique
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt, createdAt])
+}
+
+// One row per (user, player) on that user's team. Capped in the action (ROSTER_MAX).
+model RosterEntry {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  playerId  String
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, playerId])
+  @@index([playerId])
+}
+
+// One row per follower → followed pair. Self-follows are rejected in the action.
+model Follow {
+  followerId  String
+  follower    User     @relation("Following", fields: [followerId], references: [id], onDelete: Cascade)
+  followingId String
+  following   User     @relation("Followers", fields: [followingId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@id([followerId, followingId])
+  @@index([followingId])
 }
 
 // A browser session. The cookie holds a random token; only its SHA-256 hash is stored,
@@ -70,6 +155,9 @@ model Player {
   trendingUpdatedAt DateTime?
   lastSyncedAt    DateTime  @default(now())
   threads         Thread[]
+  rosterEntries   RosterEntry[]
+  notificationRules NotificationRule[]
+  notifications     Notification[]
 
   @@index([position])
   @@index([isTracked, searchRank])
@@ -94,6 +182,7 @@ model Thread {
   createdAt      DateTime  @default(now())
   votes          Vote[]
   comments       Comment[]
+  notifications  Notification[]
 
   @@index([playerId, score])
   @@index([playerId, createdAt])

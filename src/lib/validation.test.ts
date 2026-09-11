@@ -31,3 +31,14 @@ describe("sort params", () => {
     expect(topWindowSchema.parse("day")).toBe("day");
   });
 });
+
+describe("toNameKey", () => {
+  it("collapses case, spacing and punctuation look-alikes to one key", async () => {
+    const { toNameKey } = await import("./validation");
+    expect(toNameKey("Mike")).toBe("mike");
+    expect(toNameKey("  Fantasy   Mike ")).toBe("fantasymike");
+    expect(toNameKey("FantasyMike")).toBe("fantasymike");
+    expect(toNameKey("fantasy_mike")).toBe("fantasymike");
+    expect(toNameKey("Fantasy.Mike")).toBe(toNameKey("fantasy-mike"));
+  });
+});

@@ -1,8 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { createComment, type CommentFormState } from "@/lib/actions/comments";
-import { SignInForm } from "@/components/SignInForm";
 import { COMMENT_BODY_MAX } from "@/lib/validation";
 
 type Props = {
@@ -19,9 +19,14 @@ export function CommentForm({ threadId, threadPath, isSignedIn }: Props) {
 
   if (!isSignedIn) {
     return (
-      <div className="rounded-xl border border-edge bg-card p-4">
-        <p className="mb-2 text-sm text-muted">Pick a name to join the conversation.</p>
-        <SignInForm next={threadPath} compact />
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-edge bg-card p-4">
+        <p className="text-sm text-muted">Sign in to join the conversation.</p>
+        <Link
+          href={`/welcome?next=${encodeURIComponent(threadPath)}`}
+          className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg hover:opacity-90"
+        >
+          Sign in or sign up
+        </Link>
       </div>
     );
   }

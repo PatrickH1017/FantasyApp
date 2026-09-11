@@ -10,12 +10,16 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
+import { SESSION_COOKIE, sessionCookieOptions, sessionExpiry } from "@/lib/session-cookie";
 import type { User } from "@/generated/prisma/client";
 
-export const SESSION_COOKIE = "wn_session";
+export { SESSION_COOKIE };
 
 /** What UI components get to know about the signed-in user. */
-export type SessionUser = Pick<User, "id" | "displayName">;
+export type SessionUser = Pick<User, "id" | "displayName" | "email"> & {
+  /** False only for accounts created before email/password sign-in existed. */
+  hasPassword: boolean;
+};
 
 export class UnauthorizedError extends Error {
   constructor() {
@@ -37,15 +41,32 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const token = store.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
+  const tokenHash = hashToken(token);
   const session = await prisma.session.findUnique({
-    where: { tokenHash: hashToken(token) },
+    where: { tokenHash },
     select: {
       expiresAt: true,
-      user: { select: { id: true, displayName: true } },
+      user: { select: { id: true, displayName: true, email: true, passwordHash: true } },
     },
   });
   if (!session || session.expiresAt.getTime() < Date.now()) return null;
-  return session.user;
+
+  // Sliding expiry, database half: the proxy renews the cookie on every visit; here the
+  // row is pushed out once it's past the halfway point so an active user never expires.
+  const halfLife = (env.sessionDays * 24 * 60 * 60 * 1000) / 2;
+  if (session.expiresAt.getTime() - Date.now() < halfLife) {
+    await prisma.session.update({
+      where: { tokenHash },
+      data: { expiresAt: sessionExpiry() },
+    });
+  }
+
+  return {
+    id: session.user.id,
+    displayName: session.user.displayName,
+    email: session.user.email,
+    hasPassword: session.user.passwordHash !== null,
+  };
 });
 
 export async function requireUser(): Promise<SessionUser> {
@@ -57,20 +78,14 @@ export async function requireUser(): Promise<SessionUser> {
 /** Creates a session row and sets the cookie. Only callable from a Server Action or Route Handler. */
 export async function createSession(userId: string): Promise<void> {
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + env.sessionDays * 24 * 60 * 60 * 1000);
+  const expiresAt = sessionExpiry();
 
   await prisma.session.create({
     data: { tokenHash: hashToken(token), userId, expiresAt },
   });
 
   const store = await cookies();
-  store.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: env.isProduction,
-    path: "/",
-    expires: expiresAt,
-  });
+  store.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
 }
 
 /** Deletes the current session row (if any) and clears the cookie. */

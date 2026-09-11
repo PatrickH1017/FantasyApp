@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AlertSettings } from "@/components/AlertSettings";
 import { InjuryBadge } from "@/components/InjuryBadge";
 import { NewThreadForm } from "@/components/NewThreadForm";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { RelativeTime } from "@/components/RelativeTime";
+import { RosterButton } from "@/components/RosterButton";
 import { SortTabs } from "@/components/SortTabs";
 import { ThreadList } from "@/components/ThreadList";
 import { getCurrentUser } from "@/lib/auth";
 import { compactNumber } from "@/lib/format";
 import { getPlayer } from "@/lib/queries/players";
+import { listNotificationRules } from "@/lib/queries/notifications";
+import { countRosteredBy, isOnRoster } from "@/lib/queries/roster";
 import { listThreadsForPlayer } from "@/lib/queries/threads";
 import { teamName } from "@/lib/teams";
 import { threadSortSchema, topWindowSchema } from "@/lib/validation";
@@ -40,7 +44,12 @@ export default async function PlayerPage({ params, searchParams }: Props) {
   const [player, user] = await Promise.all([getPlayer(playerId), getCurrentUser()]);
   if (!player) notFound();
 
-  const threads = await listThreadsForPlayer(playerId, { sort, window, viewerId: user?.id });
+  const [threads, rosteredBy, onRoster, rules] = await Promise.all([
+    listThreadsForPlayer(playerId, { sort, window, viewerId: user?.id }),
+    countRosteredBy(playerId),
+    user ? isOnRoster(user.id, playerId) : Promise.resolve(false),
+    user ? listNotificationRules(user.id, playerId) : Promise.resolve([]),
+  ]);
   const basePath = `/players/${playerId}`;
 
   return (
@@ -80,7 +89,21 @@ export default async function PlayerPage({ params, searchParams }: Props) {
                 📉 {compactNumber(player.trendingDrops)} drops (24h)
               </span>
             )}
+            {rosteredBy > 0 && (
+              <span title="How many LeagueWinner teams have this player">
+                on {rosteredBy} {rosteredBy === 1 ? "team" : "teams"}
+              </span>
+            )}
           </div>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          <RosterButton playerId={playerId} onRoster={onRoster} isSignedIn={Boolean(user)} />
+          <AlertSettings
+            playerId={playerId}
+            subject={player.name}
+            rules={rules}
+            isSignedIn={Boolean(user)}
+          />
         </div>
       </header>
 

@@ -1,4 +1,4 @@
-// "Trending now" for the homepage: who has the most WhatNow activity in the last N hours,
+// "Trending now" for the homepage: who has the most LeagueWinner activity in the last N hours,
 // backfilled with Sleeper's most-added players when the site itself is quiet (cold start).
 import "server-only";
 

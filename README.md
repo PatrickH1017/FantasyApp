@@ -1,4 +1,4 @@
-# WhatNow
+# LeagueWinner
 
 Reddit-style fantasy football discussion, indexed by **NFL player** instead of by topic.
 Every tracked player has a permanent page; threads under it are ranked by votes ("Top")
@@ -58,18 +58,24 @@ src/app/                      routes (App Router)
   page.tsx                    homepage: trending strip + searchable player list
   players/[playerId]/         player page: header, new-thread form, Top/Recent tabs
   players/[playerId]/threads/[threadId]/   thread + flat comments
-  welcome/                    "pick a name" sign-in
+  welcome/                    sign in / create account (email + password)
+  notifications/              in-app inbox
+  u/[userId]/                 profile: post history, team (roster editor), followers/following
   api/sync/players            daily job (cron-protected)
   api/sync/news               hourly job (cron-protected)
   api/players[/id]            read-only JSON — same queries the pages use
+src/proxy.ts                  renews the session cookie on every visit (sliding expiry)
 src/components/               UI. Client components are marked "use client"; the rest are server
 src/lib/
   prisma.ts                   Prisma client singleton (driver adapter)
   env.ts                      every env var the app reads, with defaults
   auth.ts                     sessions: getCurrentUser / requireUser / createSession
+  session-cookie.ts, password.ts    cookie attributes; scrypt hash/verify
+  notifications/              rules.ts (kinds, client-safe) + dispatch.ts (events → Notification rows)
   validation.ts               zod schemas shared by actions and the API
-  queries/                    read side (players, threads, trending) — used by pages + API
-  actions/                    write side (Server Actions): auth, threads, comments, votes
+  queries/                    read side (players, threads, trending, users, roster, notifications)
+  actions/                    write side (Server Actions): auth, threads, comments, votes, follows, roster, notifications
+  roster.ts                   ROSTER_MAX + lineup ordering (client-safe)
   sync/                       the jobs: players.ts, trending.ts, news.ts + pure seeds.ts
   sleeper.ts, espn.ts         external API clients
   teams.ts, format.ts         pure helpers
@@ -86,8 +92,13 @@ Rules of thumb that keep this easy to extend:
   by the sync.** Player rows are data; threads/comments/votes are content.
 - **Seeds are idempotent.** Every auto-thread has a unique `seedKey`; jobs can be re-run at
   any time (or by two schedulers at once) without duplicates.
+- **Reading needs no account.** Nothing on the read side looks at the session; only
+  Server Actions do. Keep it that way — it's a product rule.
 - **Auth is one function away.** Only `src/lib/actions/auth.ts` knows *how* someone signs
   in. Everything else calls `getCurrentUser()`.
+- **Every event goes through the dispatcher.** New thread, comment, vote, seeded thread →
+  `src/lib/notifications/dispatch.ts`. Adding a rule kind means: add it to the Prisma
+  enum + `rules.ts`, and fire it from the dispatcher.
 - **Design tokens, not raw colors.** Components use `bg-card`, `text-muted`, `border-edge`
   etc. from `globals.css`, which is what makes dark mode work everywhere.
 
@@ -110,8 +121,21 @@ Rules of thumb that keep this easy to extend:
 ## Adding things later
 
 - **Nested comments:** add `parentId String?` to `Comment`, migrate, render recursively.
-- **Real accounts:** add a Supabase Auth or magic-link flow that ends in
-  `createSession(userId)`; `User.email` is already nullable-unique for claiming.
+- **Profile pagination:** `listUserThreads` / `listUserComments` take a `limit` (default 50);
+  add a cursor param and a "load more" link when someone's history outgrows that.
+- **Push notifications:** `web-push` + a service worker + a `PushSubscription` table; a
+  sender that reads unread `Notification` rows. Production of the rows is already done.
+- **Rate-limit sign-in:** scrypt makes brute force slow but not impossible; add a
+  per-email attempt counter (or Vercel's WAF rules) before opening to the public.
+- **Import from Sleeper:** `GET api.sleeper.app/v1/user/<username>` → `/user/<id>/leagues/nfl/<season>`
+  → `/league/<id>/rosters` gives player ids that map straight onto `Player.id`. Add a form on
+  the Team tab that calls those and then `toggleRosterPlayer` for each. No auth needed.
+- **Password reset + emailed alerts:** both need an email provider. Reset: a
+  `PasswordReset(userId, tokenHash, expiresAt)` table, a "forgot password" form that
+  emails a link, and a page that sets `passwordHash` then calls `createSession()`.
+  Alerts: a job that reads unread `Notification` rows for opted-in users and sends them.
+- **Leaderboard:** `getUserProfile` computes karma as `SUM(Thread.score)` per user; a
+  "top contributors this week" box on the homepage is one `groupBy` away.
 - **More positions / all players:** raise `TRACKED_PLAYER_LIMIT` and widen
   `TRACKED_POSITIONS` in `src/lib/sync/shared.ts`; swap `PlayerList` to server-side search
   via `/api/players?q=` once the list is too big to ship to the browser.

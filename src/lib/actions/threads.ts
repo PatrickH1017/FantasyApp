@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { notifyNewThreads } from "@/lib/notifications/dispatch";
 import { firstIssueMessage, threadInputSchema } from "@/lib/validation";
 
 export type ThreadFormState = {
@@ -26,7 +27,7 @@ export async function createThread(
   };
 
   const user = await getCurrentUser();
-  if (!user) return { error: "Pick a name to post.", values };
+  if (!user) return { error: "Sign in to post.", values };
 
   const parsed = threadInputSchema.safeParse(values);
   if (!parsed.success) return { error: firstIssueMessage(parsed.error), values };
@@ -42,8 +43,16 @@ export async function createThread(
 
   const thread = await prisma.thread.create({
     data: { playerId, authorId: user.id, title: parsed.data.title, body: parsed.data.body },
-    select: { id: true },
+    select: {
+      id: true,
+      playerId: true,
+      title: true,
+      seedKey: true,
+      authorId: true,
+      player: { select: { name: true } },
+    },
   });
+  await notifyNewThreads([thread]).catch((err) => console.error("[threads] notify failed", err));
 
   revalidatePath(`/players/${playerId}`);
   revalidatePath("/");
