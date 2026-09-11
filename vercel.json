@@ -1,0 +1,6 @@
+{
+  "crons": [
+    { "path": "/api/sync/players", "schedule": "0 9 * * *" },
+    { "path": "/api/sync/news", "schedule": "0 * * * *" }
+  ]
+}

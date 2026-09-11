@@ -1,0 +1,48 @@
+# Free hourly "worker" for the seeding jobs, independent of the Vercel plan (Hobby only
+# allows daily crons). It just pings the deployed route handlers.
+#
+# To enable it in the GitHub repo settings:
+#   Variables → SYNC_ENABLED = true
+#   Secrets   → SYNC_BASE_URL = https://<your-app>.vercel.app
+#               CRON_SECRET   = the same value set on the Vercel project
+# Until SYNC_ENABLED is set the workflow never runs, so it's safe to leave in the repo.
+#
+# GitHub schedules can lag by several minutes and are paused if the repo goes idle for
+# 60 days — fine for this, but not something to rely on for the exact hour.
+name: Sync players & news
+
+on:
+  schedule:
+    - cron: "5 * * * *"       # hourly: trending + ESPN headlines
+    - cron: "15 9 * * *"      # daily: Sleeper player dump + injury seeds
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Which job to run"
+        type: choice
+        options: [news, players]
+        default: news
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    if: ${{ vars.SYNC_ENABLED == 'true' }}
+    steps:
+      - name: Pick job
+        id: pick
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "job=${{ inputs.job }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "15 9 * * *" ]; then
+            echo "job=players" >> "$GITHUB_OUTPUT"
+          else
+            echo "job=news" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Call sync endpoint
+        env:
+          BASE_URL: ${{ secrets.SYNC_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl --fail --silent --show-error --max-time 120 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$BASE_URL/api/sync/${{ steps.pick.outputs.job }}"

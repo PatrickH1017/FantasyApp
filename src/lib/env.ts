@@ -1,0 +1,40 @@
+// Single place that reads process.env, so every knob the app has is listed here with its
+// default. Everything is optional except DATABASE_URL; see .env.example for descriptions.
+
+function int(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function bool(name: string, fallback: boolean): boolean {
+  const raw = process.env[name]?.trim().toLowerCase();
+  if (raw === undefined || raw === "") return fallback;
+  return raw === "1" || raw === "true" || raw === "yes";
+}
+
+export const env = {
+  isProduction: process.env.NODE_ENV === "production",
+
+  /** Shared secret Vercel Cron sends as `Authorization: Bearer <secret>`. */
+  cronSecret: process.env.CRON_SECRET ?? "",
+
+  /** How many skill-position players (by Sleeper search rank) show on the homepage. */
+  trackedPlayerLimit: int("TRACKED_PLAYER_LIMIT", 100),
+
+  /** Post a pinned "season discussion" thread for every newly tracked player. */
+  seedIntroThreads: bool("SEED_INTRO_THREADS", true),
+
+  /** Pull ESPN headlines into player pages (unofficial endpoint — can be switched off). */
+  seedEspnNews: bool("SEED_ESPN_NEWS", true),
+
+  /** Max players a single ESPN article is posted under (avoids 20-player roundups). */
+  espnMaxPlayersPerArticle: int("ESPN_MAX_PLAYERS_PER_ARTICLE", 3),
+
+  /** How many top "most added" Sleeper players get a daily trending thread. */
+  trendingSeedCount: int("TRENDING_SEED_COUNT", 5),
+
+  /** Session cookie lifetime in days. */
+  sessionDays: int("SESSION_DAYS", 365),
+} as const;

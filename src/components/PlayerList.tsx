@@ -1,0 +1,134 @@
+"use client";
+
+import Link from "next/link";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { InjuryBadge } from "@/components/InjuryBadge";
+import { PlayerAvatar } from "@/components/PlayerAvatar";
+import type { PlayerSummary } from "@/lib/queries/players";
+import { POSITIONS } from "@/lib/teams";
+import { plural } from "@/lib/format";
+
+type Props = { players: PlayerSummary[] };
+
+/**
+ * Searchable, filterable list of tracked players. The full tracked set (~100 rows) is
+ * small enough to ship to the client and filter locally, which makes search instant.
+ * If the tracked set grows into the thousands, swap this for server-side search via
+ * GET /api/players?q=.
+ */
+export function PlayerList({ players }: Props) {
+  const [query, setQuery] = useState("");
+  const [position, setPosition] = useState<string | null>(null);
+  const deferredQuery = useDeferredValue(query);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // "/" focuses search, like GitHub / Reddit.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing = target && ["INPUT", "TEXTAREA"].includes(target.tagName);
+      if (e.key === "/" && !typing) {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = deferredQuery.trim().toLowerCase();
+    return players.filter((p) => {
+      if (position && p.position !== position) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.team ?? "").toLowerCase() === q
+      );
+    });
+  }, [players, deferredQuery, position]);
+
+  return (
+    <section>
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <label className="relative flex-1">
+          <span className="sr-only">Search players</span>
+          <input
+            ref={inputRef}
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search players or team (press /)"
+            className="w-full rounded-lg border border-edge bg-card px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent"
+          />
+        </label>
+        <div className="flex gap-1" role="group" aria-label="Filter by position">
+          <FilterChip active={position === null} onClick={() => setPosition(null)}>
+            All
+          </FilterChip>
+          {POSITIONS.map((pos) => (
+            <FilterChip key={pos} active={position === pos} onClick={() => setPosition(pos)}>
+              {pos}
+            </FilterChip>
+          ))}
+        </div>
+      </div>
+
+      <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
+        {filtered.map((p) => (
+          <li key={p.id}>
+            <Link
+              href={`/players/${p.id}`}
+              className="flex items-center gap-3 px-3 py-2.5 hover:bg-hover"
+            >
+              <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={36} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="truncate font-medium">{p.name}</span>
+                  <InjuryBadge status={p.injuryStatus} bodyPart={p.injuryBodyPart} />
+                </div>
+                <div className="text-xs text-muted">
+                  {p.position} · {p.team ?? "FA"}
+                  {p.number != null ? ` · #${p.number}` : ""}
+                </div>
+              </div>
+              <span className="shrink-0 text-xs text-muted">
+                {plural(p._count.threads, "thread")}
+              </span>
+            </Link>
+          </li>
+        ))}
+        {filtered.length === 0 && (
+          <li className="px-3 py-6 text-center text-sm text-muted">
+            No players match “{deferredQuery}”.
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
+function FilterChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+        active
+          ? "border-accent bg-accent text-accent-fg"
+          : "border-edge bg-card text-muted hover:text-fg"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}

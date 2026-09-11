@@ -1,0 +1,128 @@
+// WhatNow data model — see DESIGN_NOTES.md for the reasoning behind these tables.
+//
+// Conventions:
+// - IDs are cuids except Player.id, which is Sleeper's player_id so external data can be
+//   joined without a lookup table.
+// - Anything that comes from Sleeper is overwritten on every sync; anything user-generated
+//   is never touched by the sync jobs.
+// - Thread.score is denormalized. It is recomputed from the Vote table inside the same
+//   transaction as every vote write (see src/lib/actions/votes.ts), so it can't drift.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id          String    @id @default(cuid())
+  // Null for name-only guests (the v1 sign-in flow). Becomes required once a user
+  // "claims" their account with an email — see DESIGN_NOTES.md "Decisions".
+  email       String?   @unique
+  displayName String
+  createdAt   DateTime  @default(now())
+  sessions    Session[]
+  threads     Thread[]
+  comments    Comment[]
+  votes       Vote[]
+}
+
+// A browser session. The cookie holds a random token; only its SHA-256 hash is stored,
+// so a leaked database dump can't be replayed as a login.
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([userId])
+}
+
+model Player {
+  id              String    @id // Sleeper player_id — not auto-generated, comes from the sync job
+  name            String
+  searchName      String? // Sleeper search_full_name (lowercase, no punctuation) — used to match news headlines
+  team            String? // Sleeper team abbreviation, null for free agents
+  position        String
+  number          Int?
+  age             Int?
+  yearsExp        Int?
+  depthChartOrder Int?
+  searchRank      Int? // Sleeper's relevance rank (1 = most searched). Drives which players are tracked.
+  espnId          String? // ESPN athlete id, when Sleeper knows it — used to match ESPN news
+  status          String? // Sleeper roster status: "Active", "Inactive", ...
+  injuryStatus    String? // "Questionable", "Doubtful", "Out", "IR", "PUP", "Sus", "NA", "DNR" or null
+  injuryBodyPart  String?
+  injuryNotes     String?
+  newsUpdatedAt   DateTime? // Sleeper news_updated — bumps whenever Sleeper edits the injury line
+  photoUrl        String?
+  // Only tracked players appear on the homepage list. Untracked rows (players who fell
+  // out of the top-N or were pulled in by the first unfiltered sync) keep their pages.
+  isTracked       Boolean   @default(true)
+  // Latest Sleeper trending snapshot (adds/drops over the last 24h). Null when not trending.
+  trendingAdds      Int?
+  trendingDrops     Int?
+  trendingUpdatedAt DateTime?
+  lastSyncedAt    DateTime  @default(now())
+  threads         Thread[]
+
+  @@index([position])
+  @@index([isTracked, searchRank])
+  @@index([espnId])
+  @@index([searchName])
+}
+
+model Thread {
+  id             String    @id @default(cuid())
+  playerId       String
+  player         Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  authorId       String?
+  author         User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  title          String
+  body           String
+  isSystemSeeded Boolean   @default(false)
+  // Idempotency key for auto-seeded threads ("injury:<playerId>:<newsUpdated>",
+  // "espn:<articleId>:<playerId>", ...). Unique, so re-running a job never double-posts.
+  seedKey        String?   @unique
+  sourceUrl      String? // Link to the originating headline, when there is one
+  score          Int       @default(0) // denormalized: sum of Vote.value, recomputed on every vote write
+  createdAt      DateTime  @default(now())
+  votes          Vote[]
+  comments       Comment[]
+
+  @@index([playerId, score])
+  @@index([playerId, createdAt])
+  @@index([createdAt])
+}
+
+model Vote {
+  id        String   @id @default(cuid())
+  threadId  String
+  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  value     Int // +1 or -1
+  createdAt DateTime @default(now())
+
+  @@unique([threadId, userId])
+  @@index([createdAt])
+}
+
+// Flat, v1 only — no parentId / nesting.
+model Comment {
+  id        String   @id @default(cuid())
+  threadId  String
+  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([threadId, createdAt])
+  @@index([createdAt])
+}

@@ -1,0 +1,76 @@
+import Link from "next/link";
+import { VoteButtons } from "@/components/VoteButtons";
+import { RelativeTime } from "@/components/RelativeTime";
+import { plural } from "@/lib/format";
+import type { ThreadSummary } from "@/lib/queries/threads";
+
+type Props = {
+  thread: ThreadSummary;
+  isSignedIn: boolean;
+};
+
+export function ThreadRow({ thread, isSignedIn }: Props) {
+  return (
+    <li className="flex gap-2 px-2 py-2.5 sm:px-3">
+      <VoteButtons
+        threadId={thread.id}
+        score={thread.score}
+        viewerVote={thread.viewerVote}
+        isSignedIn={isSignedIn}
+      />
+      <div className="min-w-0 flex-1 pt-1">
+        <Link
+          href={`/players/${thread.playerId}/threads/${thread.id}`}
+          className="block font-medium leading-snug hover:underline"
+        >
+          {thread.title}
+        </Link>
+        <ThreadMeta thread={thread} />
+      </div>
+    </li>
+  );
+}
+
+export function ThreadMeta({ thread }: { thread: ThreadSummary }) {
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+      <AuthorLabel thread={thread} />
+      <span aria-hidden="true">·</span>
+      <RelativeTime date={thread.createdAt} />
+      <span aria-hidden="true">·</span>
+      <Link
+        href={`/players/${thread.playerId}/threads/${thread.id}`}
+        className="hover:underline"
+      >
+        {plural(thread.commentCount, "comment")}
+      </Link>
+      {thread.sourceUrl && (
+        <>
+          <span aria-hidden="true">·</span>
+          <a
+            href={thread.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:underline"
+          >
+            source ↗
+          </a>
+        </>
+      )}
+    </div>
+  );
+}
+
+function AuthorLabel({ thread }: { thread: ThreadSummary }) {
+  if (thread.isSystemSeeded) {
+    return (
+      <span className="inline-flex items-center gap-1">
+        <span className="rounded bg-accent-soft px-1 py-px text-[10px] font-bold uppercase tracking-wide text-accent">
+          auto
+        </span>
+        WhatNow bot
+      </span>
+    );
+  }
+  return <span className="font-medium text-fg">{thread.author?.displayName ?? "deleted user"}</span>;
+}
