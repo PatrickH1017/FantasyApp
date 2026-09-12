@@ -32,9 +32,10 @@ export async function listRosterFeedPerPlayer(userId: string, perPlayer = 5): Pr
   const ids = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT id FROM (
       SELECT t.id,
-             row_number() OVER (PARTITION BY t."playerId" ORDER BY t."createdAt" DESC) AS rn
+             row_number() OVER (PARTITION BY tp."playerId" ORDER BY t."createdAt" DESC) AS rn
       FROM "Thread" t
-      JOIN "RosterEntry" r ON r."playerId" = t."playerId" AND r."userId" = ${userId}
+      JOIN "ThreadPlayer" tp ON tp."threadId" = t.id
+      JOIN "RosterEntry" r ON r."playerId" = tp."playerId" AND r."userId" = ${userId}
     ) ranked
     WHERE rn <= ${perPlayer}
   `);

@@ -11,7 +11,7 @@ export type ThreadFormState = {
 };
 
 export async function createThread(
-  playerId: string,
+  playerId: string | null,
   _prev: ThreadFormState,
   formData: FormData,
 ): Promise<ThreadFormState> {
@@ -33,7 +33,24 @@ export async function createThread(
   const user = await getCurrentUser();
   if (!user) return { error: "Sign in to post.", values };
 
-  const result = await createThreadFor(user, playerId, { ...values, poll });
+  // The page's player leads; the tag picker may add more (as JSON ids).
+  const result = await createThreadFor(user, [...(playerId ? [playerId] : []), ...readPlayerIds(formData)], { ...values, poll });
   if (!result.ok) return { error: result.error, values };
-  redirect(`/players/${playerId}/threads/${result.threadId}`);
+  redirect(result.path);
+}
+
+/** A post from the homepage: about whichever players were tagged, or none at all. */
+export async function createPost(prev: ThreadFormState, formData: FormData): Promise<ThreadFormState> {
+  return createThread(null, prev, formData);
+}
+
+function readPlayerIds(formData: FormData): string[] {
+  const raw = formData.get("playerIds");
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 10) : [];
+  } catch {
+    return [];
+  }
 }

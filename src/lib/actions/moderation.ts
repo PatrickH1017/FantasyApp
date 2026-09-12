@@ -4,6 +4,7 @@
 // session — the buttons in the UI are only a convenience.
 
 import { revalidatePath } from "next/cache";
+import { threadParentPath, threadPath } from "@/lib/thread-path";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, resolveRole } from "@/lib/auth";
@@ -22,16 +23,16 @@ export async function deleteThread(
   const user = await getCurrentUser();
   const thread = await prisma.thread.findUnique({
     where: { id: threadId },
-    select: { id: true, playerId: true, authorId: true },
+    select: { id: true, playerId: true, authorId: true, players: { select: { playerId: true } } },
   });
   if (!thread) return { ok: false, error: "That thread is already gone." };
   if (!canDelete(user, thread.authorId)) return { ok: false, error: "You can't delete that." };
 
   await prisma.thread.delete({ where: { id: threadId } });
 
-  revalidatePath(`/players/${thread.playerId}`);
+  for (const t of thread.players) revalidatePath(`/players/${t.playerId}`);
   revalidatePath("/");
-  if (opts.redirect) redirect(`/players/${thread.playerId}`);
+  if (opts.redirect) redirect(threadParentPath(thread));
   return { ok: true };
 }
 
@@ -46,7 +47,7 @@ export async function deleteComment(commentId: string): Promise<ModerationResult
 
   await prisma.comment.delete({ where: { id: commentId } });
 
-  revalidatePath(`/players/${comment.thread.playerId}/threads/${comment.thread.id}`);
+  revalidatePath(threadPath(comment.thread));
   revalidatePath(`/players/${comment.thread.playerId}`);
   return { ok: true };
 }

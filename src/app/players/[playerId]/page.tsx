@@ -162,7 +162,7 @@ export default async function PlayerPage({ params, searchParams }: Props) {
 
       {gameLog.rows.some((r) => r.opponent || r.played) && <GameLog season={gameLog.season} rows={gameLog.rows} position={player.position} />}
 
-      <NewThreadForm playerId={playerId} playerName={player.name} isSignedIn={Boolean(user)} />
+      <NewThreadForm player={{ id: player.id, name: player.name, position: player.position, team: player.team }} isSignedIn={Boolean(user)} />
 
       <SortTabs basePath={basePath} sort={sort} window={window} />
 

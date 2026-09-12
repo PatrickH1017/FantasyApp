@@ -6,6 +6,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ManagerViewToggle } from "@/components/fantasy/ManagerViewToggle";
 import type { LeagueNavData } from "@/lib/queries/fantasy";
 
 type Item = { label: string; href: string; current: (path: string) => boolean; emphasis?: boolean };
@@ -54,6 +55,7 @@ export function LeagueNav({ league }: { league: LeagueNavData }) {
     }
   }
   items.push({ label: "History", href: `${base}#history`, current: () => false });
+  // Settings is the commissioner's page; a manager sees the read-only version of it.
   items.push({ label: "Settings", href: `${base}/settings`, current: (p) => p.startsWith(`${base}/settings`) || p.startsWith(`${base}/import`) });
 
   return (
@@ -74,6 +76,7 @@ export function LeagueNav({ league }: { league: LeagueNavData }) {
             </Link>
           );
         })}
+        {league.isCommissioner && <ManagerViewToggle managerView={Boolean(league.managerView)} />}
       </div>
     </nav>
   );

@@ -14,7 +14,7 @@ import { hashPassword, verifyPassword } from "@/lib/password";
 import { env } from "@/lib/env";
 import { canViewAs, type Role } from "@/lib/permissions";
 import { authenticate, registerAccount } from "@/lib/services/accounts";
-import { VIEW_AS_COOKIE } from "@/lib/session-cookie";
+import { FANTASY_VIEW_COOKIE, VIEW_AS_COOKIE } from "@/lib/session-cookie";
 import { firstIssueMessage, safeNextPath, updateAccountSchema } from "@/lib/validation";
 
 export type AuthFormState = {
@@ -122,4 +122,14 @@ export async function setViewAs(role: Role | null): Promise<void> {
     store.set(VIEW_AS_COOKIE, role, { path: "/", sameSite: "lax", httpOnly: true, secure: env.isProduction });
   }
   revalidatePath("/", "layout");
+}
+
+/** Fantasy "manager view": a commissioner browsing a league as a plain member. Off = commissioner view. */
+export async function setFantasyView(mode: "manager" | "commissioner"): Promise<void> {
+  const user = await getCurrentUser();
+  if (!user) return;
+  const store = await cookies();
+  if (mode === "manager") store.set(FANTASY_VIEW_COOKIE, "manager", { path: "/", sameSite: "lax", httpOnly: true, secure: env.isProduction });
+  else store.delete(FANTASY_VIEW_COOKIE);
+  revalidatePath("/fantasy", "layout");
 }

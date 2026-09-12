@@ -7,6 +7,7 @@ import { TeamLink } from "@/components/fantasy/MatchupList";
 import { RunSeasonPanel, seasonProgress } from "@/components/fantasy/RunSeasonPanel";
 import { pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { computeStandings, gameLines } from "@/lib/fantasy/standings";
+import { leagueViewer } from "@/lib/fantasy/viewer";
 import { getSeason, type SeasonView } from "@/lib/queries/fantasy";
 
 type Props = { params: Promise<{ leagueId: string; year: string }> };
@@ -33,7 +34,8 @@ export default async function SeasonPage({ params }: Props) {
   const { leagueId, year } = await params;
   const season = await getSeason(leagueId, Number(year));
   if (!season) notFound();
-  if (season.imported) return <ImportedSeasonPage season={season} leagueId={leagueId} />;
+  const { canRun } = await leagueViewer(user, { commissionerId: season.commissionerId });
+  if (season.imported) return <ImportedSeasonPage season={season} leagueId={leagueId} canRun={canRun} />;
 
   const teamById = new Map(season.teams.map((t) => [t.id, t]));
   const nameOf = (id: string) => teamById.get(id)?.name ?? "?";
@@ -72,7 +74,7 @@ export default async function SeasonPage({ params }: Props) {
         </section>
       )}
 
-      <RunSeasonPanel season={season} leagueId={leagueId} />
+      {canRun && <RunSeasonPanel season={season} leagueId={leagueId} />}
 
       {season.status !== "SETUP" && season.status !== "DRAFTING" && (
         <section className="mb-8">
@@ -140,7 +142,7 @@ export default async function SeasonPage({ params }: Props) {
 }
 
 /** A season the league played elsewhere: the table the commissioner typed in, nothing to run. */
-function ImportedSeasonPage({ season, leagueId }: { season: SeasonView; leagueId: string }) {
+function ImportedSeasonPage({ season, leagueId, canRun }: { season: SeasonView; leagueId: string; canRun: boolean }) {
   const champion = season.teams.find((t) => t.isChampion);
   return (
     <main>
@@ -149,10 +151,15 @@ function ImportedSeasonPage({ season, leagueId }: { season: SeasonView; leagueId
           {season.league.name} · {season.year}
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Played {season.importedFrom ? `on ${season.importedFrom}` : "elsewhere"} — entered by the commissioner.{" "}
-          <Link href={`/fantasy/${leagueId}/import?year=${season.year}`} className="text-accent hover:underline">
-            Edit
-          </Link>
+          Played {season.importedFrom ? `on ${season.importedFrom}` : "elsewhere"} — entered by the commissioner.
+          {canRun && (
+            <>
+              {" "}
+              <Link href={`/fantasy/${leagueId}/import?year=${season.year}`} className="text-accent hover:underline">
+                Edit
+              </Link>
+            </>
+          )}
         </p>
       </header>
       {champion && (

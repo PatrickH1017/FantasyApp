@@ -10,6 +10,7 @@ import { getLineupView, getTeamRoster, listSeasonRosters } from "@/lib/queries/f
 import { ordinal, pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { positionLabel } from "@/lib/fantasy/positions";
 import { sortRoster } from "@/lib/roster";
+import { leagueViewer } from "@/lib/fantasy/viewer";
 
 type Props = {
   params: Promise<{ leagueId: string; year: string; teamSeasonId: string }>;
@@ -23,12 +24,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function TeamSeasonPage({ params, searchParams }: Props) {
-  await requireFantasyAdmin();
+  const user = await requireFantasyAdmin();
   const { leagueId, year, teamSeasonId } = await params;
   const sp = await searchParams;
   const data = await getTeamRoster(teamSeasonId);
   if (!data || data.season.leagueId !== leagueId) notFound();
   const { teamSeason: t, roster, season, scoredWeeks } = data;
+  const { canRun } = await leagueViewer(user, { commissionerId: season.commissionerId });
+  // Your own team, or the commissioner's hand on any team.
+  const canManage = canRun || t.owner?.id === user.id;
   const byLineup = sortRoster(roster.map((r) => ({ ...r.player, entry: r })));
 
   const underway = season.status === "IN_SEASON" || season.status === "PLAYOFFS";
@@ -90,7 +94,7 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
               </Link>
             ))}
           </nav>
-          <LineupEditor key={`${week}-${roster.length}`} lineup={lineup} leagueId={leagueId} year={Number(year)} canEdit={underway} />
+          <LineupEditor key={`${week}-${roster.length}`} lineup={lineup} leagueId={leagueId} year={Number(year)} canEdit={underway && canManage} />
         </section>
       )}
 
@@ -103,7 +107,7 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
                 {roster.length} of {season.rosterMax}
               </span>
             </h2>
-            {underway && (
+            {underway && canManage && (
               <Link href={`/fantasy/${leagueId}/${year}/players?team=${teamSeasonId}`} className="text-xs text-accent hover:underline">
                 Find free agents →
               </Link>
@@ -127,7 +131,7 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
                   </div>
                   <div className="text-right text-xs text-muted">
                     <div>{p.entry.pick ? `Rd ${p.entry.pick.round}, pick ${p.entry.pick.pickNumber}` : p.entry.acquiredVia.toLowerCase().replace("_", " ")}</div>
-                    {underway && <ReleaseButton leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} player={{ id: p.id, name: p.name, position: p.position }} />}
+                    {underway && canManage && <ReleaseButton leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} player={{ id: p.id, name: p.name, position: p.position }} />}
                   </div>
                 </li>
               ))}
@@ -136,7 +140,7 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
         </section>
       )}
 
-      {underway && (
+      {underway && canRun && (
         <section className="mb-8 rounded-xl border border-dashed border-accent bg-card p-4">
           <h2 className="mb-1 text-sm font-semibold">Trade</h2>
           <p className="mb-3 text-xs text-muted">Executed on the spot by the commissioner. Both rosters have to fit afterwards.</p>

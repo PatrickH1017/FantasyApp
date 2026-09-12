@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { MatchupList } from "@/components/fantasy/MatchupList";
 import { RunSeasonPanel, seasonProgress } from "@/components/fantasy/RunSeasonPanel";
 import { getSeason } from "@/lib/queries/fantasy";
+import { leagueViewer } from "@/lib/fantasy/viewer";
 
 type Props = { params: Promise<{ leagueId: string; year: string }>; searchParams: Promise<{ week?: string }> };
 
@@ -20,6 +21,7 @@ export default async function ScoreboardPage({ params, searchParams }: Props) {
   const { leagueId, year } = await params;
   const season = await getSeason(leagueId, Number(year));
   if (!season || season.imported) notFound();
+  const { canRun } = await leagueViewer(user, { commissionerId: season.commissionerId });
   const teamById = new Map(season.teams.map((t) => [t.id, t]));
   const { playoff } = seasonProgress(season);
   const allWeeks = [...new Set(season.matchups.map((m) => m.week))].sort((a, b) => a - b);
@@ -31,7 +33,7 @@ export default async function ScoreboardPage({ params, searchParams }: Props) {
     const r = playoff.find((m) => m.week === w)?.playoffRound;
     return r ? `P${r}` : `Wk ${w}`;
   };
-  const editable = (season.status === "IN_SEASON" && !games.some((m) => m.isPlayoff)) || (season.status === "PLAYOFFS" && round !== null);
+  const editable = canRun && ((season.status === "IN_SEASON" && !games.some((m) => m.isPlayoff)) || (season.status === "PLAYOFFS" && round !== null));
   const mine = season.teams.find((t) => t.owner?.id === user.id)?.id ?? null;
   const base = `/fantasy/${leagueId}/${year}/scoreboard`;
 
@@ -45,7 +47,7 @@ export default async function ScoreboardPage({ params, searchParams }: Props) {
         </p>
       </header>
 
-      {(season.status === "IN_SEASON" || season.status === "PLAYOFFS") && <RunSeasonPanel season={season} leagueId={leagueId} />}
+      {canRun && (season.status === "IN_SEASON" || season.status === "PLAYOFFS") && <RunSeasonPanel season={season} leagueId={leagueId} />}
 
       {allWeeks.length === 0 ? (
         <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">

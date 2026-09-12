@@ -46,7 +46,8 @@ export const env = {
   sessionDays: int("SESSION_DAYS", 365),
 
   /** The one admin account: whoever signs in with this email (lower-cased). */
-  adminEmail: (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase(),
+  /** Admin accounts: a comma-separated list of emails (lower-cased). The first is the owner; all get the ADMIN role. */
+  adminEmails: (process.env.ADMIN_EMAIL ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
 
   /** Public origin used in emailed links, e.g. https://leaguewinner.app. Derived from the request when unset. */
   appUrl: process.env.APP_URL ?? "",

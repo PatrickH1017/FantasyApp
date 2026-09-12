@@ -9,10 +9,15 @@ import { OFFICIAL_SEED_PREFIXES, seedKind, type SeedKind } from "@/lib/seed-kind
 /** The viewer's own vote on a thread: +1, -1, or 0 when they haven't voted. */
 export type ViewerVote = 1 | -1 | 0;
 
+export type PlayerRef = { id: string; name: string; team: string | null; position: string };
+
 export type ThreadSummary = {
   id: string;
-  playerId: string;
-  player: { id: string; name: string; team: string | null; position: string };
+  /** The primary player (first tag); null for a general post. */
+  playerId: string | null;
+  player: PlayerRef | null;
+  /** Every player the thread is about, primary first. Empty for a general post. */
+  players: PlayerRef[];
   title: string;
   score: number;
   createdAt: Date;
@@ -64,6 +69,7 @@ export function threadSelect(viewerId: string | null) {
     id: true,
     playerId: true,
     player: { select: { id: true, name: true, team: true, position: true } },
+    players: { orderBy: { order: "asc" as const }, select: { player: { select: { id: true, name: true, team: true, position: true } } } },
     title: true,
     score: true,
     createdAt: true,
@@ -94,6 +100,7 @@ export function toSummary(row: ThreadRow): ThreadSummary {
     id: row.id,
     playerId: row.playerId,
     player: row.player,
+    players: row.players.map((p) => p.player),
     title: row.title,
     score: row.score,
     createdAt: row.createdAt,
@@ -126,7 +133,7 @@ export async function listThreadsForPlayer(
   const windowMs = sort === "top" ? WINDOW_MS[window] : null;
   const rows = await prisma.thread.findMany({
     where: {
-      playerId,
+      players: { some: { playerId } },
       ...(windowMs ? { createdAt: { gte: new Date(Date.now() - windowMs) } } : {}),
     },
     orderBy:
@@ -135,6 +142,29 @@ export async function listThreadsForPlayer(
         : [{ score: "desc" }, { createdAt: "desc" }],
     take: limit,
     select: threadSelect(viewerId),
+  });
+  return rows.map(toSummary);
+}
+
+/** What people posted, newest first, across every player — the homepage "Recent" tab. Bot posts have their own tab. */
+export async function listRecentThreads({ viewerId = null, limit = 20 }: { viewerId?: string | null; limit?: number } = {}): Promise<ThreadSummary[]> {
+  const rows = await prisma.thread.findMany({
+    where: { isSystemSeeded: false },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    select: threadSelect(viewerId),
+  });
+  return rows.map(toSummary);
+}
+
+/** A player's official updates (the bot's posts), newest first — the top of his card. */
+export async function listPlayerNews(playerId: string, limit = 3): Promise<ThreadSummary[]> {
+  const rows = await prisma.thread.findMany({
+    // The official kinds only — the intro thread and trending blurbs aren't news.
+    where: { players: { some: { playerId } }, isSystemSeeded: true, OR: OFFICIAL_SEED_PREFIXES.map((prefix) => ({ seedKey: { startsWith: prefix } })) },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    select: threadSelect(null),
   });
   return rows.map(toSummary);
 }

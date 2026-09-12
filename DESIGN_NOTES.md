@@ -38,7 +38,7 @@ Built:
 - Homepage "Top posts": highest-scored threads across all players, 24h / week / all-time —
   with a "News & Injury" tab beside it: the official injury / clearance / team-change /
   headline posts newest-first, each carrying a kind flair (see Decisions §8).
-- Roles: one admin (the account whose email is `ADMIN_EMAIL`) who can make/unmake
+- Roles: admins (the accounts whose emails are in `ADMIN_EMAIL`) who can make/unmake
   moderators from a profile page; mods and the admin can delete any thread or comment
   and suspend accounts;
   authors can delete their own. Badges next to names.
@@ -162,9 +162,12 @@ the first thing that costs money per user.
 ### 6. Roles: one admin by construction, moderators by grant
 
 **Decision:** `User.role` stores `USER` or `MODERATOR`. There is no stored `ADMIN` —
-the admin is whichever account signs in with the email in `ADMIN_EMAIL`. That makes
-"exactly one admin" true by construction (one env value), needs no bootstrap script, and
-handing the site to someone else is an env change rather than a database edit.
+admins are whichever accounts sign in with an email in `ADMIN_EMAIL`. That started as
+"exactly one admin" (one env value); since 2026-09-12 the variable takes a comma-separated
+list so the owner's business partner is an admin too — same idea, still by construction,
+no bootstrap script, and handing the site over is an env change rather than a database
+edit. Admins can't ban or demote each other (`canBan` refuses an ADMIN target; the stored
+role of an admin is irrelevant).
 
 **What roles do (v1):** anyone can delete their own threads/comments; moderators and the
 admin can delete anyone's; only the admin grants or removes moderator (never on their own
@@ -182,6 +185,14 @@ user, and a moderator browse as a user. It's a cookie (`lw_view_as`) read in
 cookie can't escalate. `SessionUser.role` is the effective (lowered) role every check uses;
 `SessionUser.actualRole` is the real one, so the switch always offers the way back. Signing
 out clears it. Bearer (app) requests have no cookie and are unaffected.
+
+**The moderators' room (built 2026-09-12, owner's request):** `/mods` is a private ticket
+board for mods and admins — how to handle a situation, an idea for the site, a request for
+an admin's help. `ModTicket` (open/resolved) + `ModTicketComment`; any mod can resolve or
+reopen, the author or an admin can delete. Gated like the fantasy preview (`requireModerator()`
+first on every page and in `generateMetadata`, so a visitor's 404 carries no title), excluded
+from robots, linked as "🛠 Mods" in the header for mods and admins. Moderators can also open
+the fantasy preview now (to look around; the write actions still check the admin).
 
 **Not yet:** an audit log of moderator actions and a moderation queue. The
 natural next step is a `ModerationEvent` table written from `actions/moderation.ts`.
@@ -521,6 +532,14 @@ Imported seasons can be re-entered or removed; a season actually played here can
 overwritten by hand. A departed owner's team is entered as a franchise first, then given
 its past seasons.
 
+**Manager view (2026-09-12):** the league nav ends with "👁 View as manager" for the
+commissioner (and the admin). It sets `lw_fantasy_view=manager` and the pages drop every
+commissioner tool — run panel, score entry, franchise controls, invites, settings forms,
+the import page 404s — while the commissioner actions refuse with "you're in manager view"
+(`requireCommissioner()`) and the team actions require owning the team
+(`requireTeamActor()`). An honest preview, not a cosmetic one; `src/lib/fantasy/viewer.ts`
+is the one place that decides `canRun`.
+
 **Layout inside a league (2026-09-12):** every page under `/fantasy/{league}` gets a nav bar
 (`LeagueNav`, mounted by the league layout): My roster (first, when the viewer owns a team) ·
 League hub · Standings · Scoreboard · Teams · Free agents · Draft · History · Settings. The
@@ -612,6 +631,23 @@ instead of navigating away; the back button never dumps someone on the homepage.
 link underneath is real, so a middle-click still opens the page. Data from
 `GET /api/players/:id/card` (website-only).
 
+**Posts are about zero, one or many players (2026-09-12).** `Thread.playerId` is now the
+*primary* player (nullable) and `ThreadPlayer` holds every tag; the migration backfilled one
+tag per existing thread. Every list by player reads the tags (`players: { some }`), so a
+post tagged with two players shows on both pages; trending counts every tag; the roster feed
+joins through the tags; notifications fan out to everyone with a rule for any tagged player.
+A post with no player is a **general post** — it lives at `/threads/{id}` (a post with a
+primary keeps `/players/{id}/threads/{id}`; `threadPath()` decides), shows on the homepage
+(Top / Recent) and the author's profile, and carries a "General" label. Players named in a
+poll are tagged automatically. The homepage has a **Recent** tab (newest user posts) and a
+tiny **+ New post** pill that opens the same form as a player page: title, body, a player
+tag picker (search, chips, up to 6) and the poll editor. Owner's example of why general posts
+exist: "Who are you taking #1?"
+
+**Player overlay (second pass):** the card reads top to bottom — latest official news (the
+official seed kinds only), the game log, then older news and discussion, each linking to its
+thread.
+
 **Start/sit polls (owner's request, same day):** a thread can carry a poll — 2–5 options,
 each a player picked from a search (the page's own player is offered first) or plain text.
 One vote per person, changeable; results always visible. `Poll` / `PollOption` /
@@ -621,6 +657,15 @@ One vote per person, changeable; results always visible. `Poll` / `PollOption` /
 **Same root cause, still genuinely not fixable for free:** live in-game stats (a paid feed
 polled during games) and same-day injury freshness — Sleeper's dump is pulled once a day
 by design. Nothing to build until a paid plan is chosen.
+
+### 10. Search: one box, three lists
+
+**Decision (2026-09-12, owner's request):** a search box in the header (a magnifying glass
+on phones that expands in place) posts a plain GET to `/search?q=`, which shows players (by
+name, tracked first), people (by display name) and posts (by title) as three lists —
+`searchSite()` in `src/lib/queries/search.ts`, three `contains`/insensitive queries capped
+at ten each. No index or search service: at this size Postgres substring search is instant,
+and the page works without JavaScript. Excluded from robots.
 
 ### 3. Score denormalization: keep it, but recompute instead of increment
 

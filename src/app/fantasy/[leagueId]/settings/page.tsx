@@ -7,6 +7,7 @@ import { env } from "@/lib/env";
 import { visibilityLabel } from "@/lib/fantasy/membership";
 import { STAT_GROUPS, STAT_LABELS } from "@/lib/fantasy/scoring";
 import { getLeague, listPendingInvites } from "@/lib/queries/fantasy";
+import { leagueViewer } from "@/lib/fantasy/viewer";
 
 type Props = { params: Promise<{ leagueId: string }> };
 
@@ -18,10 +19,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /** Commissioner settings: who can see and join, invites, scoring, roster construction, and the delete button. */
 export default async function LeagueSettingsPage({ params }: Props) {
-  await requireFantasyAdmin();
+  const user = await requireFantasyAdmin();
   const { leagueId } = await params;
   const [league, invites] = await Promise.all([getLeague(leagueId), listPendingInvites(leagueId)]);
   if (!league) notFound();
+  const { canRun } = await leagueViewer(user, { commissionerId: league.commissioner.id });
   const s = league.slots;
   const inviteLink = `${env.baseUrl}/fantasy/join/${league.id}?code=${league.inviteCode}`;
 
@@ -34,11 +36,16 @@ export default async function LeagueSettingsPage({ params }: Props) {
         </p>
       </header>
 
+      {!canRun && <p className="mb-6 rounded-xl border border-dashed border-edge px-4 py-3 text-sm text-muted">Read-only — the commissioner sets these.</p>}
+
+      {canRun && (
       <section className="mb-8 rounded-xl border border-edge bg-card p-4">
         <h2 className="mb-3 text-sm font-semibold">Visibility &amp; size</h2>
         <VisibilityForm leagueId={league.id} isPublic={league.isPublic} openJoin={league.openJoin} maxTeams={league.maxTeams} teamCount={league.teams.length} />
       </section>
+      )}
 
+      {canRun && (
       <section className="mb-8 rounded-xl border border-edge bg-card p-4">
         <h2 className="mb-3 text-sm font-semibold">Members &amp; invites</h2>
         <div className="space-y-4">
@@ -83,6 +90,7 @@ export default async function LeagueSettingsPage({ params }: Props) {
           </p>
         </div>
       </section>
+      )}
 
       <section className="mb-8">
         <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Scoring</h2>
@@ -134,9 +142,11 @@ export default async function LeagueSettingsPage({ params }: Props) {
         <p className="mt-1 text-xs text-muted">Set when the league was created; a league that wants different settings starts a new one.</p>
       </section>
 
-      <div className="border-t border-edge pt-4">
-        <DeleteLeagueButton leagueId={league.id} name={league.name} />
-      </div>
+      {canRun && (
+        <div className="border-t border-edge pt-4">
+          <DeleteLeagueButton leagueId={league.id} name={league.name} />
+        </div>
+      )}
     </main>
   );
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PlayerList } from "@/components/PlayerList";
 import { TeamFeed } from "@/components/TeamFeed";
+import { NewThreadForm } from "@/components/NewThreadForm";
 import { ThreadList } from "@/components/ThreadList";
 import { MatchupCard } from "@/components/fantasy/MatchupCard";
 import { TrendingStrip } from "@/components/TrendingStrip";
@@ -10,7 +11,7 @@ import { getTrendingPlayers } from "@/lib/queries/trending";
 import { getCurrentSeason } from "@/lib/queries/league-winner";
 import { hasPublicMatchups, listTopMatchups } from "@/lib/queries/fantasy";
 import { getRoster, listRosterFeedPerPlayer } from "@/lib/queries/roster";
-import { listRecentOfficialThreads, listTopThreads } from "@/lib/queries/threads";
+import { listRecentOfficialThreads, listRecentThreads, listTopThreads } from "@/lib/queries/threads";
 import { listFollowingFeed } from "@/lib/queries/users";
 import { homePostsTabSchema, topWindowSchema, type TopWindow } from "@/lib/validation";
 
@@ -71,9 +72,11 @@ export default async function HomePage({ searchParams }: Props) {
     user ? listRosterFeedPerPlayer(user.id, 5) : Promise.resolve([]),
     postsTab === "news"
       ? listRecentOfficialThreads({ viewerId: user?.id ?? null, limit: 10 })
-      : postsTab === "matches"
-        ? Promise.resolve([])
-        : listTopThreads({ window: topWindow, viewerId: user?.id ?? null, limit: 8 }),
+      : postsTab === "recent"
+        ? listRecentThreads({ viewerId: user?.id ?? null, limit: 15 })
+        : postsTab === "matches"
+          ? Promise.resolve([])
+          : listTopThreads({ window: topWindow, viewerId: user?.id ?? null, limit: 8 }),
     getCurrentSeason(),
     // The "Top matches" tab only exists once a public fantasy league has played a game.
     hasPublicMatchups(),
@@ -138,13 +141,15 @@ export default async function HomePage({ searchParams }: Props) {
       )}
 
       <section className="mb-8">
-        {/* Views of one list: vote-ranked Top posts, the official News & Injury feed (newest
-            first, so it needs no time window) and — once a public fantasy league has played —
-            the closest games people are upvoting. Plain links — works without JS. */}
+        {/* Views of one list: vote-ranked Top posts, what people just posted, the official
+            News & Injury feed (newest first, so it needs no time window) and — once a public
+            fantasy league has played — the closest games people are upvoting. Plain links —
+            works without JS. The tab strip scrolls sideways on a phone. */}
         <div className="mb-2 flex items-end justify-between gap-2 border-b border-edge">
-          <nav className="flex gap-3 sm:gap-4" aria-label="Posts">
+          <nav className="scroll-strip flex gap-3 overflow-x-auto sm:gap-4" aria-label="Posts">
             {[
               { value: "top", label: "Top posts", href: topWindow === "week" ? "/" : `/?top=${topWindow}` },
+              { value: "recent", label: "Recent", href: "/?posts=recent" },
               { value: "news", label: "News & Injury", href: "/?posts=news" },
               ...(matchesTab ? [{ value: "matches", label: "Top matches", href: "/?posts=matches" }] : []),
             ].map((t) => (
@@ -160,23 +165,27 @@ export default async function HomePage({ searchParams }: Props) {
               </Link>
             ))}
           </nav>
-          {postsTab === "top" ? (
-            // Three tabs plus the pills don't fit one phone row, so with a Matches tab the
-            // pills drop below the bar on small screens (see just after this div).
-            <div className={`mb-2 ${matchesTab ? "hidden sm:block" : ""}`}>
+          {/* Right side on wider screens: the time-window pills (Top) or a hint. On a phone
+              the tabs take the row; pills and the post button drop underneath. */}
+          <div className="mb-2 hidden shrink-0 items-center gap-2 sm:flex">
+            {postsTab === "top" ? (
+              <WindowPills topWindow={topWindow} />
+            ) : (
+              <span className="text-xs text-muted">
+                {postsTab === "matches" ? "close games from public leagues" : postsTab === "recent" ? "newest first, from everyone" : "injuries, clearances, moves, headlines"}
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          {/* "+ New post" — about any players you tag, or none at all. */}
+          <NewThreadForm player={null} isSignedIn={Boolean(user)} variant="pill" />
+          {postsTab === "top" && (
+            <div className="sm:hidden">
               <WindowPills topWindow={topWindow} />
             </div>
-          ) : (
-            <span className="mb-2 hidden text-xs text-muted sm:inline">
-              {postsTab === "matches" ? "close games from public leagues" : "injuries, clearances, moves, headlines"}
-            </span>
           )}
         </div>
-        {postsTab === "top" && matchesTab && (
-          <div className="mb-2 flex justify-end sm:hidden">
-            <WindowPills topWindow={topWindow} />
-          </div>
-        )}
         {postsTab === "matches" ? (
           matchups.length === 0 ? (
             <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
@@ -198,7 +207,9 @@ export default async function HomePage({ searchParams }: Props) {
             emptyMessage={
               postsTab === "news"
                 ? "No official updates yet — the news bot posts them as they happen."
-                : "Nothing has been voted up in this window yet — be the first."
+                : postsTab === "recent"
+                  ? "Nobody has posted yet — start something."
+                  : "Nothing has been voted up in this window yet — be the first."
             }
           />
         )}

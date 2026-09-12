@@ -37,16 +37,41 @@ import {
 } from "@/lib/fantasy/service";
 import { seasonYearFor } from "@/lib/league-winner";
 import { importWeekStats } from "@/lib/stats/import";
+import { managerViewOn } from "@/lib/fantasy/viewer";
 import { isAdmin } from "@/lib/permissions";
 import { firstIssueMessage } from "@/lib/validation";
 
 export type FantasyResult = { ok: true } | { ok: false; error: string };
 export type FantasyFormState = { error?: string; success?: string };
 
+// Two gates, both still behind "is an admin" for the preview:
+// - requireCommissioner: league-running actions. Refused in manager view, so the toggle is
+//   an honest preview of what a member can do.
+// - requireTeamActor: things a member does with their own team (their pick, their lineup,
+//   their pickups). In manager view you must own the team; in commissioner view any team.
+const MANAGER_VIEW_ERROR = "You're in manager view — switch back to commissioner view for that.";
+
 async function requireAdmin(): Promise<{ id: string } | null> {
   const user = await getCurrentUser();
   return isAdmin(user) ? user : null;
 }
+
+async function requireCommissioner(): Promise<{ id: string } | null> {
+  const user = await requireAdmin();
+  if (!user) return null;
+  return (await managerViewOn()) ? null : user;
+}
+
+async function requireTeamActor(teamSeasonId: string): Promise<{ id: string } | null> {
+  const user = await requireAdmin();
+  if (!user) return null;
+  if (!(await managerViewOn())) return user;
+  const team = await prisma.fantasyTeamSeason.findUnique({ where: { id: teamSeasonId }, select: { team: { select: { ownerId: true } } } });
+  return team?.team.ownerId === user.id ? user : null;
+}
+
+const notCommissioner = (): { ok: false; error: string } => ({ ok: false, error: MANAGER_VIEW_ERROR });
+const notCommissionerForm = (): { error: string } => ({ error: MANAGER_VIEW_ERROR });
 
 /** A checkbox ("on") or a Public/Private select ("true"). Anything else is false. */
 function flag(formData: FormData, name: string): boolean {
@@ -85,8 +110,8 @@ const createLeagueSchema = z.object({
 });
 
 export async function createLeague(_prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
-  const user = await requireAdmin();
-  if (!user) return { error: "Admin only." };
+  const user = await requireCommissioner();
+  if (!user) return notCommissionerForm();
   const parsed = createLeagueSchema.safeParse({
     ...Object.fromEntries(formData.entries()),
     isPublic: flag(formData, "isPublic"),
@@ -108,7 +133,7 @@ export async function createLeague(_prev: FantasyFormState, formData: FormData):
 }
 
 export async function deleteLeague(leagueId: string): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   await prisma.fantasyLeague.delete({ where: { id: leagueId } });
   refresh();
   return { ok: true };
@@ -117,7 +142,7 @@ export async function deleteLeague(leagueId: string): Promise<FantasyResult> {
 const franchiseSchema = z.object({ name: z.string().trim().min(1, "Name the franchise.").max(40) });
 
 export async function addFranchise(leagueId: string, _prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
-  if (!(await requireAdmin())) return { error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissionerForm();
   const parsed = franchiseSchema.safeParse({ name: formData.get("name") });
   if (!parsed.success) return { error: firstIssueMessage(parsed.error) };
   await prisma.fantasyTeam.create({ data: { leagueId, name: parsed.data.name } });
@@ -126,7 +151,7 @@ export async function addFranchise(leagueId: string, _prev: FantasyFormState, fo
 }
 
 export async function removeFranchise(teamId: string): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const team = await prisma.fantasyTeam.findUnique({ where: { id: teamId }, select: { leagueId: true, _count: { select: { seasons: true } } } });
   if (!team) return { ok: false, error: "Franchise not found." };
   if (team._count.seasons > 0) return { ok: false, error: "That franchise has played a season — its history stays." };
@@ -140,7 +165,7 @@ export async function removeFranchise(teamId: string): Promise<FantasyResult> {
 // ---------------------------------------------------------------------------------------
 
 export async function openLeagueSeason(leagueId: string, year?: number): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const result = await openSeason(leagueId, year ?? seasonYearFor());
   if (!result.ok) return result;
   refresh(leagueId, year ?? seasonYearFor());
@@ -148,14 +173,14 @@ export async function openLeagueSeason(leagueId: string, year?: number): Promise
 }
 
 export async function beginDraft(leagueId: string, year: number, seasonId: string, pickClockSeconds?: number): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const result = await startDraft(seasonId, { pickClockSeconds });
   refresh(leagueId, year);
   return result;
 }
 
 export async function draftNext(leagueId: string, year: number, seasonId: string, count: number): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const result = await autoDraft(seasonId, Math.min(Math.max(1, count), 500));
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
@@ -167,29 +192,29 @@ export async function draftNext(leagueId: string, year: number, seasonId: string
 // ---------------------------------------------------------------------------------------
 
 export async function draftPick(leagueId: string, year: number, seasonId: string, teamSeasonId: string, playerId: string): Promise<FantasyResult> {
-  const user = await requireAdmin();
-  if (!user) return { ok: false, error: "Admin only." };
+  const user = await requireTeamActor(teamSeasonId);
+  if (!user) return { ok: false, error: "That's not your team." };
   const result = await makePick(seasonId, teamSeasonId, playerId);
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
 }
 
 export async function pauseLiveDraft(leagueId: string, year: number, seasonId: string): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const result = await pauseDraft(seasonId);
   refresh(leagueId, year);
   return result;
 }
 
 export async function resumeLiveDraft(leagueId: string, year: number, seasonId: string): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const result = await resumeDraft(seasonId);
   refresh(leagueId, year);
   return result;
 }
 
 export async function toggleAutoPilot(leagueId: string, year: number, teamSeasonId: string, on: boolean): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireTeamActor(teamSeasonId))) return { ok: false, error: "That's not your team." };
   const result = await setAutoPilot(teamSeasonId, on);
   refresh(leagueId, year);
   return result;
@@ -202,7 +227,7 @@ export async function toggleAutoPilot(leagueId: string, year: number, teamSeason
 const assignmentSchema = z.array(z.object({ playerId: z.string().min(1), slot: z.string().refine(isLineupSlot, "Unknown slot.") })).max(40);
 
 export async function saveTeamLineup(leagueId: string, year: number, teamSeasonId: string, week: number, assignments: Assignment[]): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireTeamActor(teamSeasonId))) return { ok: false, error: "That's not your team." };
   const parsed = assignmentSchema.safeParse(assignments);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
   const result = await saveLineup(teamSeasonId, Math.trunc(week), parsed.data as Assignment[]);
@@ -211,14 +236,14 @@ export async function saveTeamLineup(leagueId: string, year: number, teamSeasonI
 }
 
 export async function pickUpFreeAgent(leagueId: string, year: number, teamSeasonId: string, playerId: string, dropPlayerId: string | null): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireTeamActor(teamSeasonId))) return { ok: false, error: "That's not your team." };
   const result = await addFreeAgent(teamSeasonId, playerId, dropPlayerId);
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
 }
 
 export async function releasePlayer(leagueId: string, year: number, teamSeasonId: string, playerId: string): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireTeamActor(teamSeasonId))) return { ok: false, error: "That's not your team." };
   const result = await dropPlayer(teamSeasonId, playerId);
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
@@ -232,7 +257,7 @@ const tradeSchema = z.object({
 });
 
 export async function makeTrade(leagueId: string, year: number, seasonId: string, input: z.input<typeof tradeSchema>): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const parsed = tradeSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
   const { teamA, teamB, giveA, giveB } = parsed.data;
@@ -244,7 +269,7 @@ export async function makeTrade(leagueId: string, year: number, seasonId: string
 const scoreSchema = z.object({ homeScore: z.coerce.number().min(0).max(500), awayScore: z.coerce.number().min(0).max(500) });
 
 export async function enterScore(leagueId: string, year: number, matchupId: string, _prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
-  if (!(await requireAdmin())) return { error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissionerForm();
   const parsed = scoreSchema.safeParse({ homeScore: formData.get("homeScore"), awayScore: formData.get("awayScore") });
   if (!parsed.success) return { error: firstIssueMessage(parsed.error) };
   const result = await setMatchupScore(matchupId, parsed.data.homeScore, parsed.data.awayScore);
@@ -253,21 +278,21 @@ export async function enterScore(leagueId: string, year: number, matchupId: stri
 }
 
 export async function simulateWeekScores(leagueId: string, year: number, seasonId: string, week: number): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const result = await scoreWeek(seasonId, week);
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
 }
 
 export async function beginPlayoffs(leagueId: string, year: number, seasonId: string): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const result = await startPlayoffs(seasonId);
   refresh(leagueId, year);
   return result;
 }
 
 export async function advancePlayoffRound(leagueId: string, year: number, seasonId: string): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const result = await advancePlayoffs(seasonId);
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
@@ -285,7 +310,7 @@ const visibilitySchema = z.object({
 
 /** Who can see the league, who can join it, and how many teams it will take. */
 export async function setLeagueVisibility(leagueId: string, _prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
-  if (!(await requireAdmin())) return { error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissionerForm();
   const parsed = visibilitySchema.safeParse({
     isPublic: flag(formData, "isPublic"),
     openJoin: flag(formData, "openJoin"),
@@ -304,8 +329,8 @@ export async function setLeagueVisibility(leagueId: string, _prev: FantasyFormSt
 
 /** Invite by display name or email. */
 export async function inviteMember(leagueId: string, _prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
-  const user = await requireAdmin();
-  if (!user) return { error: "Admin only." };
+  const user = await requireCommissioner();
+  if (!user) return notCommissionerForm();
   const target = resolveInvitee(String(formData.get("who") ?? ""));
   if (!target) return { error: "Enter a display name or an email address." };
   const result = await invite(leagueId, user.id, target);
@@ -315,7 +340,7 @@ export async function inviteMember(leagueId: string, _prev: FantasyFormState, fo
 }
 
 export async function revokeInvite(inviteId: string): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const inv = await prisma.fantasyInvite.findUnique({ where: { id: inviteId }, select: { leagueId: true } });
   if (!inv) return { ok: false, error: "Invite not found." };
   await prisma.fantasyInvite.delete({ where: { id: inviteId } });
@@ -325,7 +350,7 @@ export async function revokeInvite(inviteId: string): Promise<FantasyResult> {
 
 /** New invite link; old links stop working. */
 export async function regenerateInviteCode(leagueId: string): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   await prisma.fantasyLeague.update({ where: { id: leagueId }, data: { inviteCode: randomBytes(6).toString("base64url") } });
   refresh(leagueId);
   return { ok: true };
@@ -422,7 +447,7 @@ const importSchema = z.object({
 });
 
 export async function importPastSeason(leagueId: string, input: z.input<typeof importSchema>): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const parsed = importSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
   const { year, importedFrom, rows } = parsed.data;
@@ -433,7 +458,7 @@ export async function importPastSeason(leagueId: string, input: z.input<typeof i
 }
 
 export async function removeImportedSeason(leagueId: string, seasonId: string): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const result = await deleteImportedSeason(seasonId);
   refresh(leagueId);
   return result;
@@ -445,8 +470,8 @@ export async function removeImportedSeason(leagueId: string, seasonId: string): 
 
 /** Take an unclaimed franchise yourself (the commissioner's own team, typically). */
 export async function claimFranchise(leagueId: string, teamId: string): Promise<FantasyResult> {
-  const user = await requireAdmin();
-  if (!user) return { ok: false, error: "Admin only." };
+  const user = await requireCommissioner();
+  if (!user) return notCommissioner();
   const team = await prisma.fantasyTeam.findUnique({ where: { id: teamId }, select: { ownerId: true } });
   if (!team) return { ok: false, error: "Franchise not found." };
   if (team.ownerId) return { ok: false, error: "Someone already owns that franchise." };
@@ -458,7 +483,7 @@ export async function claimFranchise(leagueId: string, teamId: string): Promise<
 
 /** Seat a member on a franchise by display name or email. */
 export async function assignFranchise(leagueId: string, teamId: string, _prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
-  if (!(await requireAdmin())) return { error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissionerForm();
   const target = resolveInvitee(String(formData.get("who") ?? ""));
   if (!target) return { error: "Enter a display name or email." };
   const owner = await prisma.user.findUnique({ where: "nameKey" in target ? { nameKey: target.nameKey } : { email: target.email }, select: { id: true } });
@@ -471,7 +496,7 @@ export async function assignFranchise(leagueId: string, teamId: string, _prev: F
 
 /** Free a franchise whose owner left; it goes back to unclaimed. */
 export async function releaseFranchise(leagueId: string, teamId: string): Promise<FantasyResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const result = await setFranchiseOwner(teamId, null);
   refresh(leagueId);
   revalidatePath(`/fantasy/${leagueId}`, "layout");
@@ -486,7 +511,7 @@ export type PullStatsResult = { ok: true; message: string } | { ok: false; error
 
 /** Fetch an NFL week from the stats feed into PlayerWeekStat, ahead of scoring it. */
 export async function pullWeekStats(leagueId: string, year: number, week: number): Promise<PullStatsResult> {
-  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  if (!(await requireCommissioner())) return notCommissioner();
   const result = await importWeekStats(year, Math.trunc(week));
   if (!result.ok) return result;
   refresh(leagueId, year);

@@ -126,6 +126,7 @@ export type SeasonView = {
   status: string;
   imported: boolean;
   importedFrom: string | null;
+  commissionerId: string;
   league: { id: string; name: string; regularSeasonWeeks: number; playoffTeams: number; playoffWeeks: number };
   /** The week lineups are being set for: the first unscored one (null once the season is over). */
   currentWeek: number | null;
@@ -161,7 +162,7 @@ export async function getSeason(leagueId: string, year: number): Promise<SeasonV
       imported: true,
       importedFrom: true,
       league: {
-        select: { id: true, name: true, regularSeasonWeeks: true, playoffTeams: true, playoffWeeks: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true },
+        select: { id: true, name: true, commissionerId: true, regularSeasonWeeks: true, playoffTeams: true, playoffWeeks: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true },
       },
       teamSeasons: { select: teamSeasonSelect, orderBy: [{ draftPosition: "asc" }, { name: "asc" }] },
       matchups: { orderBy: [{ week: "asc" }, { playoffRound: "asc" }], select: { id: true, week: true, homeTeamSeasonId: true, awayTeamSeasonId: true, homeScore: true, awayScore: true, isPlayoff: true, playoffRound: true } },
@@ -182,6 +183,7 @@ export async function getSeason(leagueId: string, year: number): Promise<SeasonV
     status: s.status,
     imported: s.imported,
     importedFrom: s.importedFrom,
+    commissionerId: s.league.commissionerId,
     league: { id: s.league.id, name: s.league.name, regularSeasonWeeks: s.league.regularSeasonWeeks, playoffTeams: s.league.playoffTeams, playoffWeeks: s.league.playoffWeeks },
     currentWeek: s.status === "IN_SEASON" || s.status === "PLAYOFFS" ? (unscored.length ? Math.min(...unscored) : null) : null,
     teams: s.teamSeasons.map(({ team, ...t }) => ({ ...t, owner: team.owner })),
@@ -740,6 +742,9 @@ export type LeagueNavData = {
   id: string;
   name: string;
   commissionerId: string;
+  /** Filled in by the layout: the viewer runs this league (admin or commissioner). */
+  isCommissioner?: boolean;
+  managerView?: boolean;
   /** The season the nav points at: the one under way, else the latest played/imported. */
   season: { year: number; status: string; imported: boolean; hasDraft: boolean } | null;
   /** The viewer's team in that season, if they own one. */

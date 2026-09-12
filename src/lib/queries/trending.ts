@@ -41,20 +41,21 @@ const EMPTY: ActivityCounts = { userThreads: 0, seededThreads: 0, comments: 0, v
 export async function getTrendingPlayers(limit = 8, lookbackHours = 48): Promise<TrendingEntry[]> {
   const since = new Date(Date.now() - lookbackHours * 60 * 60 * 1000);
 
-  const [threadGroups, recentComments, recentVotes] = await Promise.all([
-    prisma.thread.groupBy({
-      by: ["playerId", "isSystemSeeded"],
-      where: { createdAt: { gte: since } },
-      _count: { _all: true },
+  // A thread about several players counts for each of them; a general post for none.
+  const [recentTags, recentComments, recentVotes] = await Promise.all([
+    prisma.threadPlayer.findMany({
+      where: { thread: { createdAt: { gte: since } } },
+      select: { playerId: true, thread: { select: { isSystemSeeded: true } } },
+      take: 5000,
     }),
     prisma.comment.findMany({
       where: { createdAt: { gte: since } },
-      select: { thread: { select: { playerId: true } } },
+      select: { thread: { select: { players: { select: { playerId: true } } } } },
       take: 5000,
     }),
     prisma.vote.findMany({
       where: { createdAt: { gte: since } },
-      select: { thread: { select: { playerId: true } } },
+      select: { thread: { select: { players: { select: { playerId: true } } } } },
       take: 5000,
     }),
   ]);
@@ -69,11 +70,9 @@ export async function getTrendingPlayers(limit = 8, lookbackHours = 48): Promise
       votes: cur.votes + (patch.votes ?? 0),
     });
   };
-  for (const g of threadGroups) {
-    bump(g.playerId, g.isSystemSeeded ? { seededThreads: g._count._all } : { userThreads: g._count._all });
-  }
-  for (const c of recentComments) bump(c.thread.playerId, { comments: 1 });
-  for (const v of recentVotes) bump(v.thread.playerId, { votes: 1 });
+  for (const t of recentTags) bump(t.playerId, t.thread.isSystemSeeded ? { seededThreads: 1 } : { userThreads: 1 });
+  for (const c of recentComments) for (const p of c.thread.players) bump(p.playerId, { comments: 1 });
+  for (const v of recentVotes) for (const p of v.thread.players) bump(p.playerId, { votes: 1 });
 
   const ranked = [...counts.entries()]
     .map(([playerId, activity]) => ({ playerId, activity, activityScore: scoreActivity(activity) }))

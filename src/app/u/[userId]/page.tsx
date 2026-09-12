@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { threadPath } from "@/lib/thread-path";
 import { notFound } from "next/navigation";
 import { FollowButton } from "@/components/FollowButton";
 import { BanToggle, ModeratorToggle, RoleBadge } from "@/components/ModerationControls";
@@ -237,16 +238,17 @@ async function CommentsTab({ userId, name }: { userId: string; name: string }) {
         <li key={c.id} className="px-4 py-3">
           <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-muted">
             <span>on</span>
-            <Link
-              href={`/players/${c.thread.playerId}/threads/${c.thread.id}`}
-              className="truncate font-medium text-fg hover:underline"
-            >
+            <Link href={threadPath(c.thread)} className="truncate font-medium text-fg hover:underline">
               {c.thread.title}
             </Link>
-            <span>in</span>
-            <Link href={`/players/${c.thread.playerId}`} className="font-medium text-fg hover:underline">
-              {c.thread.player.name}
-            </Link>
+            {c.thread.player && (
+              <>
+                <span>in</span>
+                <Link href={`/players/${c.thread.playerId}`} className="font-medium text-fg hover:underline">
+                  {c.thread.player.name}
+                </Link>
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <RelativeTime date={c.createdAt} />
           </div>

@@ -10,12 +10,13 @@ import { POLL_LABEL_MAX, POLL_OPTIONS_MAX, POLL_OPTIONS_MIN, type PollInput } fr
 type Option = { key: number; playerId: string | null; label: string };
 type Suggestion = { id: string; name: string; position: string; team: string | null };
 
-type Props = { player: { id: string; name: string } };
+type Props = { player: { id: string; name: string } | null };
 
 export function PollEditor({ player }: Props) {
   const [enabled, setEnabled] = useState(false);
+  // The page's player leads the poll when there is one; a general post starts blank.
   const [options, setOptions] = useState<Option[]>([
-    { key: 1, playerId: player.id, label: player.name },
+    { key: 1, playerId: player?.id ?? null, label: player?.name ?? "" },
     { key: 2, playerId: null, label: "" },
   ]);
   const nextKey = useRef(3);

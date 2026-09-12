@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DraftRoom } from "@/components/fantasy/DraftRoom";
 import { getDraftRoom, getLeague, getSeason, listDraftPool } from "@/lib/queries/fantasy";
+import { leagueViewer } from "@/lib/fantasy/viewer";
 
 type Props = { params: Promise<{ leagueId: string; year: string }> };
 
@@ -21,6 +22,7 @@ export default async function DraftRoomPage({ params }: Props) {
   if (!season || !league) notFound();
   const [room, pool] = await Promise.all([getDraftRoom(season.id), listDraftPool()]);
   if (!room) notFound();
+  const { canRun } = await leagueViewer(user, { commissionerId: league.commissioner.id });
 
   return (
     <main>
@@ -37,7 +39,7 @@ export default async function DraftRoomPage({ params }: Props) {
           .
         </p>
       ) : (
-        <DraftRoom initial={room} pool={pool} viewer={{ id: user.id, isAdmin: true }} commissionerId={league.commissioner.id} />
+        <DraftRoom initial={room} pool={pool} viewer={{ id: user.id, isAdmin: canRun }} commissionerId={canRun ? league.commissioner.id : ""} />
       )}
     </main>
   );

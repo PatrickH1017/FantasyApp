@@ -65,7 +65,8 @@ default) so the app can render the settings panel without hard-coding it.
 
 Every thread in every list has the same shape (`ThreadSummary` in
 `src/lib/queries/threads.ts`): `id, playerId, player, title, score, createdAt,
-isSystemSeeded, seedKind, sourceUrl, commentCount, author, viewerVote, poll`. `poll` is null or
+isSystemSeeded, seedKind, sourceUrl, commentCount, author, viewerVote, poll, players`. `playerId`/`player`
+are the primary player (null for a general post); `players` lists every tagged player. `poll` is null or
 `{ id, total, options: [{ id, label, playerId, votes }], viewerOptionId }`. `seedKind` is
 `injury | injury-cleared | team | news | trending | intro | null` — the flair; labels and
 colours are in `src/lib/seed-kinds.ts`.
@@ -74,7 +75,8 @@ colours are in `src/lib/seed-kinds.ts`.
 
 | Method & path | Body | Returns |
 | --- | --- | --- |
-| `POST /players/:id/threads` | `{ title, body, poll? }` — `poll` is `{ options: [{ playerId?, label }] }` (2–5) for a start/sit poll | `201 { threadId, playerId }` |
+| `POST /players/:id/threads` | `{ title, body, poll?, playerIds? }` — the route's player is the first tag; `playerIds` adds more; `poll` is `{ options: [{ playerId?, label }] }` (2–5) for a start/sit poll (its players get tagged too) | `201 { threadId, playerId, path }` |
+| `POST /threads` | same body; `playerIds` may be empty for a general post | `201 { threadId, playerId, path }` — `path` is where the thread lives (`/players/:id/threads/:id` or `/threads/:id`) |
 | `POST /threads/:id/comments` | `{ body }` | `201 { commentId, commentCount }` |
 | `PUT /threads/:id/vote` | `{ value: 1 \| -1 }` | `{ score, viewerVote }` — same vote again removes it |
 | `PUT /threads/:id/poll` | `{ optionId }` | `{ poll }` — vote on the start/sit poll; voting again moves it |

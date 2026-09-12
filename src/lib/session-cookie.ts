@@ -29,3 +29,5 @@ export function sessionCookieOptions(expires: Date) {
  * (nothing secret in it).
  */
 export const VIEW_AS_COOKIE = "lw_view_as";
+/** Fantasy: a commissioner (or admin) browsing a league as a plain manager. Value "manager". */
+export const FANTASY_VIEW_COOKIE = "lw_fantasy_view";

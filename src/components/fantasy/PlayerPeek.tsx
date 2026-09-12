@@ -1,9 +1,9 @@
 "use client";
 
 // Tap a player inside a league and his card slides up instead of leaving the page — the
-// ESPN habit: headshot, position/team/injury, this season's game log, and a link to the
-// full page for anyone who wants the threads. A real <a> underneath, so middle-click and
-// "open in new tab" still go to the page.
+// ESPN habit. Top to bottom: headshot and status, the freshest official news, this
+// season's game log, then older news and discussion, each linking to its thread. A real
+// <a> underneath, so middle-click and "open in new tab" still go to the page.
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -11,10 +11,15 @@ import { GameLog } from "@/components/GameLog";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import type { GameLogRow } from "@/lib/fantasy/gamelog";
 import { positionLabel } from "@/lib/fantasy/positions";
+import { RelativeTime } from "@/components/RelativeTime";
+import { SEED_FLAIR, type SeedKind } from "@/lib/seed-kinds";
 
+type CardThread = { id: string; title: string; path: string; createdAt: string; seedKind: SeedKind | null; isSystemSeeded: boolean; sourceUrl: string | null; commentCount: number; score: number; author: string | null; hasPoll: boolean };
 type Card = {
   player: { id: string; name: string; team: string | null; teamName: string; position: string; number: number | null; injuryStatus: string | null; injuryBodyPart: string | null; photoUrl: string | null; searchRank: number | null };
   gameLog: { season: number; rows: GameLogRow[] };
+  news: CardThread[];
+  threads: CardThread[];
 };
 
 type Props = { playerId: string; children: React.ReactNode; className?: string };
@@ -105,10 +110,56 @@ function PlayerCardDialog({ playerId, onClose }: { playerId: string; onClose: ()
             ×
           </button>
         </div>
-        <div className="overflow-y-auto p-4">
-          {card ? <GameLog season={card.gameLog.season} rows={card.gameLog.rows} position={card.player.position} compact /> : !error && <div className="h-40 animate-pulse rounded-xl bg-hover" />}
+        <div className="space-y-5 overflow-y-auto p-4">
+          {card ? (
+            <>
+              {card.news.length > 0 && <ThreadStrip title="Latest news" items={card.news} />}
+              <GameLog season={card.gameLog.season} rows={card.gameLog.rows} position={card.player.position} compact />
+              {card.threads.length > 0 && <ThreadStrip title={`More on ${card.player.name}`} items={card.threads} />}
+              {card.news.length === 0 && card.threads.length === 0 && <p className="text-center text-sm text-muted">No news or threads yet.</p>}
+            </>
+          ) : (
+            !error && <div className="h-40 animate-pulse rounded-xl bg-hover" />
+          )}
         </div>
       </div>
     </dialog>
+  );
+}
+
+function ThreadStrip({ title, items }: { title: string; items: CardThread[] }) {
+  return (
+    <section>
+      <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">{title}</h3>
+      <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
+        {items.map((t) => {
+          const flair = t.seedKind ? SEED_FLAIR[t.seedKind] : null;
+          return (
+            <li key={t.id} className="px-3 py-2">
+              <Link href={t.path} className="block text-sm font-medium leading-snug hover:underline">
+                {t.title}
+              </Link>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+                {t.isSystemSeeded ? (
+                  <span className={`rounded px-1 py-px text-[10px] font-bold uppercase tracking-wide ${flair?.className ?? "bg-accent-soft text-accent"}`}>
+                    {flair ? `${flair.icon} ${flair.label}` : "auto"}
+                  </span>
+                ) : (
+                  <span>{t.author ?? "deleted user"}</span>
+                )}
+                <RelativeTime date={new Date(t.createdAt)} />
+                <span>· {t.commentCount} {t.commentCount === 1 ? "comment" : "comments"}</span>
+                {t.hasPoll && <span>· 📊 poll</span>}
+                {t.sourceUrl && (
+                  <a href={t.sourceUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                    source ↗
+                  </a>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

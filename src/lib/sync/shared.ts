@@ -4,7 +4,7 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import type { PlayerSnapshot, SeedThread } from "@/lib/sync/seeds";
-import { notifyNewThreads } from "@/lib/notifications/dispatch";
+import { notifyNewThreads, threadEventSelect } from "@/lib/notifications/dispatch";
 
 /** Who gets a homepage spot and news threads: skill positions only. */
 export const TRACKED_POSITIONS = new Set(["QB", "RB", "WR", "TE"]);
@@ -75,16 +75,15 @@ export async function insertSeeds(seeds: SeedThread[]): Promise<number> {
   }
 
   if (created > 0) {
+    // createMany can't write the tag rows; add the seed's player as the single tag.
+    const insertedIds = await prisma.thread.findMany({ where: { seedKey: { in: fresh.map((d) => d.seedKey!) } }, select: { id: true, playerId: true } });
+    await prisma.threadPlayer.createMany({
+      data: insertedIds.flatMap((t) => (t.playerId ? [{ threadId: t.id, playerId: t.playerId, order: 0 }] : [])),
+      skipDuplicates: true,
+    });
     const inserted = await prisma.thread.findMany({
-      where: { seedKey: { in: fresh.map((d) => d.seedKey!) } },
-      select: {
-        id: true,
-        playerId: true,
-        title: true,
-        seedKey: true,
-        authorId: true,
-        player: { select: { name: true } },
-      },
+      where: { id: { in: insertedIds.map((t) => t.id) } },
+      select: threadEventSelect,
     });
     await notifyNewThreads(inserted).catch((err) => {
       // Never let notification fan-out fail the sync itself.

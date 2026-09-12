@@ -1,32 +1,38 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useActionState, useState } from "react";
+import { PlayerTagPicker, type TagPlayer } from "@/components/PlayerTagPicker";
 import { PollEditor } from "@/components/PollEditor";
-import { createThread, type ThreadFormState } from "@/lib/actions/threads";
+import { createPost, createThread, type ThreadFormState } from "@/lib/actions/threads";
 import { THREAD_BODY_MAX, THREAD_TITLE_MAX } from "@/lib/validation";
 
 type Props = {
-  playerId: string;
-  playerName: string;
+  /** The page's player — fixed as the post's first tag. Null on the homepage: a general post unless players are tagged. */
+  player: TagPlayer | null;
   isSignedIn: boolean;
+  /** The collapsed prompt. Tiny (a "+ New post" pill) on the homepage. */
+  variant?: "wide" | "pill";
 };
 
-export function NewThreadForm({ playerId, playerName, isSignedIn }: Props) {
+export function NewThreadForm({ player, isSignedIn, variant = "wide" }: Props) {
   const [open, setOpen] = useState(false);
-  const [state, action, pending] = useActionState<ThreadFormState, FormData>(
-    createThread.bind(null, playerId),
-    {},
-  );
+  const pathname = usePathname();
+  const [state, action, pending] = useActionState<ThreadFormState, FormData>(player ? createThread.bind(null, player.id) : createPost, {});
 
   if (!open) {
-    return (
+    return variant === "pill" ? (
+      <button type="button" onClick={() => setOpen(true)} className="rounded-full border border-edge bg-card px-2.5 py-0.5 text-xs font-medium text-muted hover:border-accent hover:text-fg">
+        + New post
+      </button>
+    ) : (
       <button
         type="button"
         onClick={() => setOpen(true)}
         className="mb-4 w-full rounded-xl border border-edge bg-card px-4 py-3 text-left text-sm text-muted transition-colors hover:border-accent hover:text-fg"
       >
-        Start a thread about {playerName}…
+        Start a thread about {player?.name ?? "anything"}…
       </button>
     );
   }
@@ -35,10 +41,7 @@ export function NewThreadForm({ playerId, playerName, isSignedIn }: Props) {
     return (
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-edge bg-card p-4">
         <p className="text-sm text-muted">You need an account to post — reading is always open.</p>
-        <Link
-          href={`/welcome?next=${encodeURIComponent(`/players/${playerId}`)}`}
-          className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg hover:opacity-90"
-        >
+        <Link href={`/welcome?next=${encodeURIComponent(pathname)}`} className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg hover:opacity-90">
           Sign in or sign up
         </Link>
       </div>
@@ -54,7 +57,7 @@ export function NewThreadForm({ playerId, playerName, isSignedIn }: Props) {
         autoFocus
         maxLength={THREAD_TITLE_MAX}
         defaultValue={state.values?.title}
-        placeholder="Title — e.g. Start him over Jacobs this week?"
+        placeholder={player ? "Title — e.g. Start him over Jacobs this week?" : "Title — e.g. Who are you taking #1 overall?"}
         className="w-full rounded-lg border border-edge bg-bg px-3 py-2 text-sm font-medium outline-none placeholder:font-normal placeholder:text-muted focus:border-accent"
       />
       <textarea
@@ -65,25 +68,18 @@ export function NewThreadForm({ playerId, playerName, isSignedIn }: Props) {
         placeholder="Context, links, your take (optional)"
         className="w-full resize-y rounded-lg border border-edge bg-bg px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent"
       />
-      <PollEditor player={{ id: playerId, name: playerName }} />
+      <PlayerTagPicker fixed={player} />
+      <PollEditor player={player} />
       {state.error && (
         <p role="alert" className="text-sm text-danger">
           {state.error}
         </p>
       )}
       <div className="flex items-center justify-end gap-2">
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-hover hover:text-fg"
-        >
+        <button type="button" onClick={() => setOpen(false)} className="rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-hover hover:text-fg">
           Cancel
         </button>
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg hover:opacity-90 disabled:opacity-60"
-        >
+        <button type="submit" disabled={pending} className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg hover:opacity-90 disabled:opacity-60">
           {pending ? "Posting…" : "Post thread"}
         </button>
       </div>

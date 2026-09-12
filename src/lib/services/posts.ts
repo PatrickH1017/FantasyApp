@@ -6,27 +6,39 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import type { SessionUser } from "@/lib/auth";
-import { notifyNewThreads, notifyThreadThreshold } from "@/lib/notifications/dispatch";
+import { notifyNewThreads, notifyThreadThreshold, threadEventSelect } from "@/lib/notifications/dispatch";
+import { threadPath } from "@/lib/thread-path";
 import { commentInputSchema, firstIssueMessage, threadInputSchema } from "@/lib/validation";
 
 /** Minimum gaps between two posts from the same user. Cheap spam brakes, not real rate limiting. */
 const THREAD_COOLDOWN_MS = 20_000;
+/** Enough for a start/sit poll with a few names; more than that is a list, not a post. */
+export const MAX_THREAD_PLAYERS = 6;
 const COMMENT_COOLDOWN_MS = 5_000;
 
 export type CreateThreadResult =
-  | { ok: true; threadId: string; playerId: string }
+  | { ok: true; threadId: string; playerId: string | null; path: string }
   | { ok: false; error: string };
 
+/**
+ * A new post. `playerIds` are the players it's about, primary first — none for a general
+ * post; players named in a poll are tagged too, so a start/sit poll shows up on both
+ * players' pages.
+ */
 export async function createThreadFor(
   user: SessionUser,
-  playerId: string,
+  playerIds: string[],
   input: { title: unknown; body: unknown; poll?: unknown },
 ): Promise<CreateThreadResult> {
   const parsed = threadInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
 
-  const player = await prisma.player.findUnique({ where: { id: playerId }, select: { id: true } });
-  if (!player) return { ok: false, error: "That player no longer exists." };
+  const wanted = [...new Set([...playerIds, ...(parsed.data.poll?.options.flatMap((o) => (o.playerId ? [o.playerId] : [])) ?? [])])];
+  if (wanted.length > MAX_THREAD_PLAYERS) return { ok: false, error: `A post can be about at most ${MAX_THREAD_PLAYERS} players.` };
+  const found = new Set((await prisma.player.findMany({ where: { id: { in: wanted } }, select: { id: true } })).map((p) => p.id));
+  const tags = wanted.filter((id) => found.has(id));
+  if (tags.length !== wanted.length) return { ok: false, error: "One of those players no longer exists." };
+  const playerId = tags[0] ?? null;
 
   const recent = await prisma.thread.findFirst({
     where: { authorId: user.id, createdAt: { gte: new Date(Date.now() - THREAD_COOLDOWN_MS) } },
@@ -41,24 +53,18 @@ export async function createThreadFor(
       authorId: user.id,
       title: parsed.data.title,
       body: parsed.data.body,
+      players: { create: tags.map((id, order) => ({ playerId: id, order })) },
       ...(poll
         ? { poll: { create: { options: { create: poll.options.map((o, order) => ({ playerId: o.playerId ?? null, label: o.label, order })) } } } }
         : {}),
     },
-    select: {
-      id: true,
-      playerId: true,
-      title: true,
-      seedKey: true,
-      authorId: true,
-      player: { select: { name: true } },
-    },
+    select: threadEventSelect,
   });
   await notifyNewThreads([thread]).catch((err) => console.error("[threads] notify failed", err));
 
-  revalidatePath(`/players/${playerId}`);
+  for (const id of tags) revalidatePath(`/players/${id}`);
   revalidatePath("/");
-  return { ok: true, threadId: thread.id, playerId };
+  return { ok: true, threadId: thread.id, playerId, path: threadPath(thread) };
 }
 
 export type CreateCommentResult =
@@ -73,17 +79,7 @@ export async function createCommentFor(
   const parsed = commentInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
 
-  const thread = await prisma.thread.findUnique({
-    where: { id: threadId },
-    select: {
-      id: true,
-      playerId: true,
-      title: true,
-      seedKey: true,
-      authorId: true,
-      player: { select: { name: true } },
-    },
-  });
+  const thread = await prisma.thread.findUnique({ where: { id: threadId }, select: threadEventSelect });
   if (!thread) return { ok: false, error: "That thread no longer exists." };
 
   const recent = await prisma.comment.findFirst({
@@ -101,7 +97,7 @@ export async function createCommentFor(
     console.error("[comments] notify failed", err),
   );
 
-  revalidatePath(`/players/${thread.playerId}/threads/${threadId}`);
-  revalidatePath(`/players/${thread.playerId}`);
+  revalidatePath(threadPath(thread));
+  for (const t of thread.players) revalidatePath(`/players/${t.player.id}`);
   return { ok: true, commentId: comment.id, commentCount };
 }

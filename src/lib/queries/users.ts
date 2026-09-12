@@ -95,7 +95,7 @@ export type UserComment = {
   id: string;
   body: string;
   createdAt: Date;
-  thread: { id: string; title: string; playerId: string; player: { name: string } };
+  thread: { id: string; title: string; playerId: string | null; player: { name: string } | null };
 };
 
 export async function listUserComments(userId: string, limit = 50): Promise<UserComment[]> {

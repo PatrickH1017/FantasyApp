@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ImportSeasonForm } from "@/components/fantasy/ImportSeasonForm";
 import { seasonYearFor } from "@/lib/league-winner";
 import { getImportedSeason, getLeague } from "@/lib/queries/fantasy";
+import { leagueViewer } from "@/lib/fantasy/viewer";
 
 type Props = { params: Promise<{ leagueId: string }>; searchParams: Promise<{ year?: string }> };
 
@@ -19,10 +20,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  * visit: `?year=` opens an already-imported season for editing.
  */
 export default async function ImportSeasonPage({ params, searchParams }: Props) {
-  await requireFantasyAdmin();
+  const user = await requireFantasyAdmin();
   const { leagueId } = await params;
   const league = await getLeague(leagueId);
   if (!league) notFound();
+  if (!(await leagueViewer(user, { commissionerId: league.commissioner.id })).canRun) notFound();
   const requested = Number.parseInt((await searchParams).year ?? "", 10);
   const existing = Number.isInteger(requested) ? await getImportedSeason(leagueId, requested) : null;
   const currentYear = seasonYearFor();

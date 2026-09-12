@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AddFranchiseForm, FranchiseOwnerControls, OpenSeasonButton, RemoveFranchiseButton } from "@/components/fantasy/FantasyControls";
 import { visibilityLabel } from "@/lib/fantasy/membership";
+import { leagueViewer } from "@/lib/fantasy/viewer";
 import { plural } from "@/lib/format";
 import { seasonYearFor } from "@/lib/league-winner";
 import { getLeague, getLeagueHistory } from "@/lib/queries/fantasy";
@@ -29,6 +30,7 @@ export default async function LeaguePage({ params }: Props) {
   const { leagueId } = await params;
   const [league, history] = await Promise.all([getLeague(leagueId), getLeagueHistory(leagueId)]);
   if (!league) notFound();
+  const { canRun } = await leagueViewer(user, { commissionerId: league.commissioner.id });
 
   const nextYear = league.seasons.length > 0 ? Math.max(...league.seasons.map((s) => s.year)) + 1 : seasonYearFor();
   const openSeason = league.seasons.find((s) => s.status !== "COMPLETE");
@@ -55,7 +57,7 @@ export default async function LeaguePage({ params }: Props) {
         <p className="mt-1 text-xs text-muted">
           {visibilityLabel(league)} · up to {league.maxTeams} teams ·{" "}
           <Link href={`/fantasy/${league.id}/settings`} className="text-accent hover:underline">
-            settings, invites &amp; scoring
+            {canRun ? "settings, invites & scoring" : "settings & scoring"}
           </Link>
         </p>
       </header>
@@ -76,18 +78,18 @@ export default async function LeaguePage({ params }: Props) {
           </ul>
         )}
         <div className="flex flex-wrap items-center gap-3">
-          {!openSeason && league.teams.length >= 2 && <OpenSeasonButton leagueId={league.id} year={nextYear} />}
-          {league.teams.length >= 2 && (
+          {canRun && !openSeason && league.teams.length >= 2 && <OpenSeasonButton leagueId={league.id} year={nextYear} />}
+          {canRun && league.teams.length >= 2 && (
             <Link href={`/fantasy/${league.id}/import`} className="rounded-lg border border-edge bg-card px-3 py-1.5 text-sm font-medium hover:border-accent">
               Add a past season
             </Link>
           )}
         </div>
-        {league.teams.length < 2 ? (
+        {canRun && (league.teams.length < 2 ? (
           <p className="mt-2 text-sm text-muted">Add at least two franchises to open a season or enter past ones.</p>
         ) : (
           <p className="mt-2 text-xs text-muted">Coming over from ESPN, Sleeper or elsewhere? Enter the seasons you played there and the history carries on here.</p>
-        )}
+        ))}
       </section>
 
       {history.franchises.some((f) => f.seasons > 0) && (
@@ -228,14 +230,14 @@ export default async function LeaguePage({ params }: Props) {
                   </div>
                   <div className="text-xs text-muted">{t.owner ? `owned by ${t.owner.displayName}` : "unclaimed — claim it, assign a member, or let them join by invite"}</div>
                 </div>
-                <FranchiseOwnerControls leagueId={league.id} teamId={t.id} owned={t.owner !== null} viewerHasTeam={viewerHasTeam} />
-                {!openSeason && <RemoveFranchiseButton teamId={t.id} />}
+                {canRun && <FranchiseOwnerControls leagueId={league.id} teamId={t.id} owned={t.owner !== null} viewerHasTeam={viewerHasTeam} />}
+                {canRun && !openSeason && <RemoveFranchiseButton teamId={t.id} />}
               </li>
             ))}
           </ul>
         )}
-        {!openSeason && <AddFranchiseForm leagueId={league.id} />}
-        {openSeason && <p className="text-xs text-muted">Franchises are locked while a season is under way.</p>}
+        {canRun && !openSeason && <AddFranchiseForm leagueId={league.id} />}
+        {canRun && openSeason && <p className="text-xs text-muted">Franchises are locked while a season is under way.</p>}
       </section>
     </main>
   );

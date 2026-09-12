@@ -28,11 +28,12 @@ export type SessionUser = Pick<User, "id" | "displayName" | "email"> & {
 };
 
 /**
- * Effective role: the account whose email matches ADMIN_EMAIL is the admin (exactly one,
- * by construction); otherwise whatever is stored (USER or MODERATOR).
+ * Effective role: accounts whose email is in ADMIN_EMAIL (one or more, comma-separated)
+ * are admins — by construction, never stored; otherwise whatever is stored (USER or
+ * MODERATOR).
  */
 export function resolveRole(user: { email: string | null; role: UserRole }): Role {
-  if (env.adminEmail && user.email === env.adminEmail) return "ADMIN";
+  if (user.email && env.adminEmails.includes(user.email)) return "ADMIN";
   return user.role;
 }
 

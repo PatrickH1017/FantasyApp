@@ -39,6 +39,8 @@ model User {
   comments    Comment[]
   votes       Vote[]
   pollVotes   PollVote[]
+  modTickets  ModTicket[]
+  modTicketComments ModTicketComment[]
   // Social graph: `following` = rows where this user is the follower.
   following   Follow[]  @relation("Following")
   followers   Follow[]  @relation("Followers")
@@ -307,6 +309,7 @@ model Player {
   leagueWinnerEligible Boolean?
   lastSyncedAt    DateTime  @default(now())
   threads         Thread[]
+  threadTags      ThreadPlayer[]
   rosterEntries   RosterEntry[]
   leagueWinnerPicks LeagueWinnerPick[]
   seasonsWon        Season[] @relation("SeasonWinner")
@@ -331,8 +334,12 @@ model Player {
 
 model Thread {
   id             String    @id @default(cuid())
-  playerId       String
-  player         Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  // The primary player, if any — first tag, and what the /players/{id}/threads/{id} URL
+  // uses. Null for a general post. Every tagged player (this one included) is in
+  // `players`; a post can be about several (a start/sit poll), or none.
+  playerId       String?
+  player         Player?   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  players        ThreadPlayer[]
   authorId       String?
   author         User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
   title          String
@@ -352,6 +359,19 @@ model Thread {
   @@index([playerId, score])
   @@index([playerId, createdAt])
   @@index([createdAt])
+}
+
+// Which players a thread is about. Backfilled from Thread.playerId, so every player's
+// list reads from here; order 0 is the primary.
+model ThreadPlayer {
+  threadId String
+  thread   Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  playerId String
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  order    Int    @default(0)
+
+  @@id([threadId, playerId])
+  @@index([playerId])
 }
 
 model Vote {
@@ -731,6 +751,40 @@ model PlayerWeekStat {
   updatedAt           DateTime @updatedAt
 
   @@id([playerId, season, week])
+}
+
+// The moderators' room: a private ticket board for mods and admins — how to handle a
+// situation, an idea for the site, a request for an admin's help. Invisible to everyone
+// else (page gate + every action checks canModerate).
+enum ModTicketStatus {
+  OPEN
+  RESOLVED
+}
+
+model ModTicket {
+  id        String             @id @default(cuid())
+  authorId  String?
+  author    User?              @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  title     String
+  body      String
+  status    ModTicketStatus    @default(OPEN)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+  comments  ModTicketComment[]
+
+  @@index([status, updatedAt])
+}
+
+model ModTicketComment {
+  id        String    @id @default(cuid())
+  ticketId  String
+  ticket    ModTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId  String?
+  author    User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  body      String
+  createdAt DateTime  @default(now())
+
+  @@index([ticketId, createdAt])
 }
 
 // The NFL schedule, one row per game, from ESPN's public scoreboard (synced daily with the

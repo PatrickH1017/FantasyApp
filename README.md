@@ -63,9 +63,12 @@ Documented inline in [.env.example](.env.example). Only `DATABASE_URL` is requir
 prisma/schema.prisma          data model (comments explain each field)
 prisma/migrations/            committed SQL migrations — never edit an applied one
 src/app/                      routes (App Router)
-  page.tsx                    homepage: trending strip, Top posts | News & Injury tabs, searchable player list
+  page.tsx                    homepage: trending strip, Top posts | Recent | News & Injury (| Top matches) tabs, "+ New post", searchable player list
   players/[playerId]/         player page: header, new-thread form, Top/Recent tabs
-  players/[playerId]/threads/[threadId]/   thread + flat comments
+  players/[playerId]/threads/[threadId]/   thread + flat comments (a thread can be about several players; one with none lives at /threads/[id])
+  threads/[threadId]/         general posts (no player)
+  search/                     players, people and posts matching the header search
+  mods/                       the moderators' room — private ticket board for mods and admins
   welcome/                    sign in / create account (email + password)
   notifications/              in-app inbox
   league-winner/              the League Winner award: your pick, standings, bracket voting, past winners, admin panel
@@ -143,7 +146,7 @@ Rules of thumb that keep this easy to extend:
    | --- | --- | --- |
    | `DATABASE_URL`, `DIRECT_URL` | yes | Supabase pooler / direct connections |
    | `CRON_SECRET` | yes | protects `/api/sync/*`; Vercel Cron sends it automatically |
-   | `ADMIN_EMAIL` | yes | the one admin account (opens seasons, makes mods) |
+   | `ADMIN_EMAIL` | yes | the admin account(s), comma-separated (open seasons, make mods) |
    | `APP_URL` | yes | `https://your-domain` — used in emailed links and Open Graph tags |
    | `RESEND_API_KEY`, `EMAIL_FROM` | for password reset | without them "forgot password" says it isn't available yet |
    | `NEXT_PUBLIC_CONTACT_EMAIL` | recommended | shown on the contact page |

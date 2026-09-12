@@ -6,6 +6,7 @@ import { plural } from "@/lib/format";
 import { canDelete, type Actor } from "@/lib/permissions";
 import type { ThreadSummary } from "@/lib/queries/threads";
 import { SEED_FLAIR, type SeedKind } from "@/lib/seed-kinds";
+import { threadPath } from "@/lib/thread-path";
 
 type Props = {
   thread: ThreadSummary;
@@ -26,10 +27,7 @@ export function ThreadRow({ thread, isSignedIn, showPlayer = false, viewer = nul
         isSignedIn={isSignedIn}
       />
       <div className="min-w-0 flex-1 pt-1">
-        <Link
-          href={`/players/${thread.playerId}/threads/${thread.id}`}
-          className="block font-medium leading-snug hover:underline"
-        >
+        <Link href={threadPath(thread)} className="block font-medium leading-snug hover:underline">
           {thread.title}
         </Link>
         <ThreadMeta thread={thread} showPlayer={showPlayer}>
@@ -58,27 +56,33 @@ export function ThreadMeta({
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
       <AuthorLabel thread={thread} />
-      {showPlayer && (
+      {showPlayer && thread.players.length > 0 && (
         <>
           <span>in</span>
-          <Link href={`/players/${thread.playerId}`} className="font-medium text-fg hover:underline">
-            {thread.player.name}
-          </Link>
+          <span className="inline-flex flex-wrap gap-x-1">
+            {thread.players.slice(0, 3).map((p, i) => (
+              <span key={p.id}>
+                <Link href={`/players/${p.id}`} className="font-medium text-fg hover:underline">
+                  {p.name}
+                </Link>
+                {i < Math.min(thread.players.length, 3) - 1 && ","}
+              </span>
+            ))}
+            {thread.players.length > 3 && <span>+{thread.players.length - 3} more</span>}
+          </span>
         </>
       )}
+      {showPlayer && thread.players.length === 0 && !thread.isSystemSeeded && <span className="rounded bg-hover px-1 py-px text-[10px] font-bold uppercase tracking-wide">General</span>}
       <span aria-hidden="true">·</span>
       <RelativeTime date={thread.createdAt} />
       <span aria-hidden="true">·</span>
-      <Link
-        href={`/players/${thread.playerId}/threads/${thread.id}`}
-        className="hover:underline"
-      >
+      <Link href={threadPath(thread)} className="hover:underline">
         {plural(thread.commentCount, "comment")}
       </Link>
       {thread.poll && (
         <>
           <span aria-hidden="true">·</span>
-          <Link href={`/players/${thread.playerId}/threads/${thread.id}`} className="hover:underline">
+          <Link href={threadPath(thread)} className="hover:underline">
             📊 poll · {plural(thread.poll.total, "vote")}
           </Link>
         </>

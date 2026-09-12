@@ -32,10 +32,20 @@ export function UserMenu({ user, unreadCount }: Props) {
   return (
     <div className="flex items-center gap-3 text-sm">
       <ViewAsSwitch actual={user.actualRole} current={user.role} />
-      {user.role === "ADMIN" && (
+      {(user.role === "ADMIN" || user.role === "MODERATOR") && (
+        <Link
+          href="/mods"
+          title="The moderators' room — tickets between mods and admins"
+          aria-current={pathname.startsWith("/mods") ? "page" : undefined}
+          className={`rounded-md px-2 py-1 text-xs font-medium hover:bg-hover ${pathname.startsWith("/mods") ? "text-accent" : "text-muted hover:text-fg"}`}
+        >
+          🛠 Mods
+        </Link>
+      )}
+      {(user.role === "ADMIN" || user.role === "MODERATOR") && (
         <Link
           href="/fantasy"
-          title="Fantasy league hosting — admin preview, not visible to anyone else"
+          title="Fantasy league hosting — preview for admins and moderators, not visible to anyone else"
           aria-current={pathname.startsWith("/fantasy") ? "page" : undefined}
           className={`rounded-md px-2 py-1 text-xs font-medium hover:bg-hover ${
             pathname.startsWith("/fantasy") ? "text-accent" : "text-muted hover:text-fg"

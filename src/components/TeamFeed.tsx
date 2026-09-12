@@ -26,7 +26,7 @@ export function TeamFeed({ roster, threads, limit = 8, viewer = null }: Props) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
 
   const visible = useMemo(() => {
-    const filtered = selected.size === 0 ? threads : threads.filter((t) => selected.has(t.playerId));
+    const filtered = selected.size === 0 ? threads : threads.filter((t) => t.players.some((p) => selected.has(p.id)));
     return filtered.slice(0, limit);
   }, [threads, selected, limit]);
 

@@ -7,6 +7,7 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
 import { FANTASY_POSITIONS, positionLabel } from "@/lib/fantasy/positions";
 import { getLeague, getTeamRoster, listFreeAgents, listSeasonTeams } from "@/lib/queries/fantasy";
+import { leagueViewer } from "@/lib/fantasy/viewer";
 
 type Props = {
   params: Promise<{ leagueId: string; year: string }>;
@@ -33,7 +34,7 @@ export default async function FreeAgentsPage({ params, searchParams }: Props) {
   if (!season || !league) notFound();
 
   const underway = season.status === "IN_SEASON" || season.status === "PLAYOFFS";
-  const canRunAny = user.id === league.commissioner.id || user.role === "ADMIN";
+  const { canRun: canRunAny } = await leagueViewer(user, { commissionerId: league.commissioner.id });
   const mine = season.teams.find((t) => t.owner?.id === user.id);
   const requested = sp.team ? season.teams.find((t) => t.id === sp.team) : undefined;
   const acting = requested && canRunAny ? requested : mine;

@@ -32,7 +32,7 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
 - Display names are unique via `User.nameKey` = `toNameKey(displayName)`; passwords are
   scrypt hashes (`password.ts`); emails are stored lower-cased.
 - Reading never requires a session. Only Server Actions call `getCurrentUser()`.
-- Roles: `ADMIN` is derived from `ADMIN_EMAIL` (never stored); `MODERATOR` is stored.
+- Roles: `ADMIN` is derived from `ADMIN_EMAIL` (comma-separated list, never stored); `MODERATOR` is stored.
   Check permissions with `src/lib/permissions.ts` inside the action, not just in the UI.
 - Footer links, contact email and site name come from `src/lib/site.ts` / `NEXT_PUBLIC_*`.
 - Anything that creates a thread, comment, or vote must call the notification dispatcher

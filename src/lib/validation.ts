@@ -120,7 +120,7 @@ export const topWindowSchema = z.enum(["day", "week", "all"]).catch("week");
 export type TopWindow = z.infer<typeof topWindowSchema>;
 
 /** Which list the homepage posts section shows: vote-ranked Top posts, or the News & Injury feed. */
-export const homePostsTabSchema = z.enum(["top", "news", "matches"]).catch("top");
+export const homePostsTabSchema = z.enum(["top", "recent", "news", "matches"]).catch("top");
 export type HomePostsTab = z.infer<typeof homePostsTabSchema>;
 
 /** Only allow same-site relative redirects (prevents open-redirect via ?next=). */
