@@ -445,6 +445,11 @@ model FantasyLeagueSeason {
   league      FantasyLeague       @relation(fields: [leagueId], references: [id], onDelete: Cascade)
   year        Int
   status      FantasySeasonStatus @default(SETUP)
+  // A season the league played somewhere else (ESPN, Sleeper…) and the commissioner typed
+  // in so the history moves with them: just the table — no draft, rosters or matchups.
+  // Anything they didn't have is null and shows as N/A.
+  imported     Boolean            @default(false)
+  importedFrom String?
   createdAt   DateTime            @default(now())
   teamSeasons FantasyTeamSeason[]
   draft       FantasyDraft?
@@ -479,14 +484,15 @@ model FantasyTeamSeason {
   leagueSeason   FantasyLeagueSeason @relation(fields: [leagueSeasonId], references: [id], onDelete: Cascade)
   // Team names change year to year, so the name of record lives here.
   name           String
-  wins           Int                 @default(0)
-  losses         Int                 @default(0)
-  ties           Int                 @default(0)
-  pointsFor      Float               @default(0)
-  pointsAgainst  Float               @default(0)
+  // Nullable only for imported seasons (N/A); a played season always has them.
+  wins           Int?                @default(0)
+  losses         Int?                @default(0)
+  ties           Int?                @default(0)
+  pointsFor      Float?              @default(0)
+  pointsAgainst  Float?              @default(0)
   draftPosition  Int?
   finalRank      Int?
-  madePlayoffs   Boolean             @default(false)
+  madePlayoffs   Boolean?            @default(false)
   isChampion     Boolean             @default(false)
   // Draft room: pick for this team the moment it's on the clock (an absent owner, or an
   // unclaimed franchise the commissioner doesn't want to babysit).

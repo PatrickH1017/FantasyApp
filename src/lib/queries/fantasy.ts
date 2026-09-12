@@ -5,6 +5,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { rosterSize, snakeOrder, type DraftSlot } from "@/lib/fantasy/draft";
+import type { ImportedTeamRow } from "@/lib/fantasy/history";
 import { lineupTotals, sortLineup, type LineupSlot, type LineupSlots } from "@/lib/fantasy/lineup";
 import { headToHead, notableMatchups, type ScoredMatchup } from "@/lib/fantasy/standings";
 import { rulesFromRows, type ScoringRules } from "@/lib/fantasy/scoring";
@@ -20,7 +21,7 @@ export type LeagueSummary = {
   openJoin: boolean;
   maxTeams: number;
   teamCount: number;
-  seasons: { id: string; year: number; status: string }[];
+  seasons: { id: string; year: number; status: string; imported: boolean }[];
   createdAt: Date;
 };
 
@@ -36,7 +37,7 @@ export async function listLeagues(): Promise<LeagueSummary[]> {
       maxTeams: true,
       createdAt: true,
       _count: { select: { teams: true } },
-      seasons: { select: { id: true, year: true, status: true }, orderBy: { year: "desc" } },
+      seasons: { select: { id: true, year: true, status: true, imported: true }, orderBy: { year: "desc" } },
     },
   });
   return leagues.map((l) => ({ id: l.id, name: l.name, inviteCode: l.inviteCode, isPublic: l.isPublic, openJoin: l.openJoin, maxTeams: l.maxTeams, teamCount: l._count.teams, seasons: l.seasons, createdAt: l.createdAt }));
@@ -56,7 +57,7 @@ export type LeagueView = {
   playoffWeeks: number;
   rules: ScoringRules;
   teams: { id: string; name: string; owner: { id: string; displayName: string } | null }[];
-  seasons: { id: string; year: number; status: string }[];
+  seasons: { id: string; year: number; status: string; imported: boolean; importedFrom: string | null }[];
 };
 
 export async function getLeague(leagueId: string): Promise<LeagueView | null> {
@@ -66,7 +67,7 @@ export async function getLeague(leagueId: string): Promise<LeagueView | null> {
       commissioner: { select: { id: true, displayName: true } },
       scoringRules: true,
       teams: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, owner: { select: { id: true, displayName: true } } } },
-      seasons: { orderBy: { year: "desc" }, select: { id: true, year: true, status: true } },
+      seasons: { orderBy: { year: "desc" }, select: { id: true, year: true, status: true, imported: true, importedFrom: true } },
     },
   });
   if (!l) return null;
@@ -93,14 +94,15 @@ export type TeamSeasonView = {
   teamId: string;
   name: string;
   owner: { id: string; displayName: string } | null;
-  wins: number;
-  losses: number;
-  ties: number;
-  pointsFor: number;
-  pointsAgainst: number;
+  /** Null only in imported seasons: N/A. */
+  wins: number | null;
+  losses: number | null;
+  ties: number | null;
+  pointsFor: number | null;
+  pointsAgainst: number | null;
   draftPosition: number | null;
   finalRank: number | null;
-  madePlayoffs: boolean;
+  madePlayoffs: boolean | null;
   isChampion: boolean;
   autoPilot: boolean;
 };
@@ -122,6 +124,8 @@ export type SeasonView = {
   id: string;
   year: number;
   status: string;
+  imported: boolean;
+  importedFrom: string | null;
   league: { id: string; name: string; regularSeasonWeeks: number; playoffTeams: number; playoffWeeks: number };
   /** The week lineups are being set for: the first unscored one (null once the season is over). */
   currentWeek: number | null;
@@ -154,6 +158,8 @@ export async function getSeason(leagueId: string, year: number): Promise<SeasonV
       id: true,
       year: true,
       status: true,
+      imported: true,
+      importedFrom: true,
       league: {
         select: { id: true, name: true, regularSeasonWeeks: true, playoffTeams: true, playoffWeeks: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true },
       },
@@ -174,6 +180,8 @@ export async function getSeason(leagueId: string, year: number): Promise<SeasonV
     id: s.id,
     year: s.year,
     status: s.status,
+    imported: s.imported,
+    importedFrom: s.importedFrom,
     league: { id: s.league.id, name: s.league.name, regularSeasonWeeks: s.league.regularSeasonWeeks, playoffTeams: s.league.playoffTeams, playoffWeeks: s.league.playoffWeeks },
     currentWeek: s.status === "IN_SEASON" || s.status === "PLAYOFFS" ? (unscored.length ? Math.min(...unscored) : null) : null,
     teams: s.teamSeasons.map(({ team, ...t }) => ({ ...t, owner: team.owner })),
@@ -184,7 +192,7 @@ export async function getSeason(leagueId: string, year: number): Promise<SeasonV
 
 export type TeamRoster = {
   teamSeason: TeamSeasonView;
-  season: { id: string; year: number; status: string; leagueId: string; commissionerId: string; regularSeasonWeeks: number; playoffWeeks: number; rosterMax: number };
+  season: { id: string; year: number; status: string; imported: boolean; leagueId: string; commissionerId: string; regularSeasonWeeks: number; playoffWeeks: number; rosterMax: number };
   /** Weeks this team has a scored lineup for. */
   scoredWeeks: number[];
   roster: { player: PlayerSummary; acquiredVia: string; pick: { round: number; pickNumber: number } | null }[];
@@ -200,6 +208,7 @@ export async function getTeamRoster(teamSeasonId: string): Promise<TeamRoster | 
           id: true,
           year: true,
           status: true,
+          imported: true,
           league: { select: { id: true, commissionerId: true, regularSeasonWeeks: true, playoffWeeks: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true } },
         },
       },
@@ -217,6 +226,7 @@ export async function getTeamRoster(teamSeasonId: string): Promise<TeamRoster | 
       id: leagueSeason.id,
       year: leagueSeason.year,
       status: leagueSeason.status,
+      imported: leagueSeason.imported,
       leagueId: leagueSeason.league.id,
       commissionerId: leagueSeason.league.commissionerId,
       regularSeasonWeeks: leagueSeason.league.regularSeasonWeeks,
@@ -235,6 +245,7 @@ export type FranchiseHistory = {
   name: string;
   owner: { id: string; displayName: string } | null;
   seasons: number;
+  /** Sums over the seasons where the figure is known. */
   wins: number;
   losses: number;
   ties: number;
@@ -242,12 +253,17 @@ export type FranchiseHistory = {
   playoffs: number;
   titles: number;
   bestSeason: { year: number; pointsFor: number } | null;
+  /** Imported seasons that were entered without a record / without points — the sums above skip them. */
+  unknownRecords: number;
+  unknownPoints: number;
 };
 
 export type LeagueHistory = {
   franchises: FranchiseHistory[];
-  /** franchises[i] vs franchises[j] all-time record, keyed "teamIdA|teamIdB". */
+  /** franchises[i] vs franchises[j] all-time record, keyed "teamIdA|teamIdB". Played seasons only. */
   headToHead: Record<string, { wins: number; losses: number; ties: number }>;
+  /** Seasons entered by hand from another platform, oldest first. */
+  imported: { year: number; from: string | null }[];
   champions: { year: number; name: string; teamId: string }[];
   pointsRecord: { year: number; name: string; teamId: string; pointsFor: number } | null;
   notable: ReturnType<typeof notableMatchups>;
@@ -265,6 +281,8 @@ export async function getLeagueHistory(leagueId: string): Promise<LeagueHistory>
       select: {
         year: true,
         status: true,
+        imported: true,
+        importedFrom: true,
         teamSeasons: { select: { id: true, teamId: true, name: true, wins: true, losses: true, ties: true, pointsFor: true, madePlayoffs: true, isChampion: true } },
         matchups: { select: { week: true, homeTeamSeasonId: true, awayTeamSeasonId: true, homeScore: true, awayScore: true, isPlayoff: true } },
       },
@@ -274,7 +292,7 @@ export async function getLeagueHistory(leagueId: string): Promise<LeagueHistory>
   const teamOf = new Map<string, string>(); // teamSeasonId → teamId
   const teamSeasonNames: LeagueHistory["teamSeasonNames"] = {};
   const franchises = new Map<string, FranchiseHistory>(
-    teams.map((t) => [t.id, { teamId: t.id, name: t.name, owner: t.owner, seasons: 0, wins: 0, losses: 0, ties: 0, pointsFor: 0, playoffs: 0, titles: 0, bestSeason: null }]),
+    teams.map((t) => [t.id, { teamId: t.id, name: t.name, owner: t.owner, seasons: 0, wins: 0, losses: 0, ties: 0, pointsFor: 0, playoffs: 0, titles: 0, bestSeason: null, unknownRecords: 0, unknownPoints: 0 }]),
   );
   const champions: LeagueHistory["champions"] = [];
   let pointsRecord: LeagueHistory["pointsRecord"] = null;
@@ -287,18 +305,25 @@ export async function getLeagueHistory(leagueId: string): Promise<LeagueHistory>
       const f = franchises.get(ts.teamId);
       if (!f) continue;
       f.seasons++;
-      f.wins += ts.wins;
-      f.losses += ts.losses;
-      f.ties += ts.ties;
-      f.pointsFor += ts.pointsFor;
+      // Imported seasons can be missing any figure; sums count what's known and remember the gaps.
+      if (ts.wins === null || ts.losses === null) f.unknownRecords++;
+      else {
+        f.wins += ts.wins;
+        f.losses += ts.losses;
+        f.ties += ts.ties ?? 0;
+      }
       if (ts.madePlayoffs) f.playoffs++;
       if (ts.isChampion) {
         f.titles++;
         champions.push({ year: s.year, name: ts.name, teamId: ts.teamId });
       }
-      if (!f.bestSeason || ts.pointsFor > f.bestSeason.pointsFor) f.bestSeason = { year: s.year, pointsFor: ts.pointsFor };
-      if (s.status === "COMPLETE" && (!pointsRecord || ts.pointsFor > pointsRecord.pointsFor)) {
-        pointsRecord = { year: s.year, name: ts.name, teamId: ts.teamId, pointsFor: ts.pointsFor };
+      if (ts.pointsFor === null) f.unknownPoints++;
+      else {
+        f.pointsFor += ts.pointsFor;
+        if (!f.bestSeason || ts.pointsFor > f.bestSeason.pointsFor) f.bestSeason = { year: s.year, pointsFor: ts.pointsFor };
+        if (s.status === "COMPLETE" && (!pointsRecord || ts.pointsFor > pointsRecord.pointsFor)) {
+          pointsRecord = { year: s.year, name: ts.name, teamId: ts.teamId, pointsFor: ts.pointsFor };
+        }
       }
     }
     // Re-key matchups by franchise so head-to-head spans seasons.
@@ -325,6 +350,7 @@ export async function getLeagueHistory(leagueId: string): Promise<LeagueHistory>
     headToHead: headToHeadMap,
     champions: champions.reverse(),
     pointsRecord,
+    imported: seasons.filter((s) => s.imported).map((s) => ({ year: s.year, from: s.importedFrom })),
     notable: notableMatchups(seasonGames, 3),
     teamSeasonNames,
   };
@@ -418,7 +444,7 @@ export async function listMyLeagues(viewerId: string): Promise<LeagueSummary[]> 
       maxTeams: true,
       createdAt: true,
       _count: { select: { teams: true } },
-      seasons: { select: { id: true, year: true, status: true }, orderBy: { year: "desc" } },
+      seasons: { select: { id: true, year: true, status: true, imported: true }, orderBy: { year: "desc" } },
     },
   });
   return leagues.map((l) => ({ id: l.id, name: l.name, inviteCode: l.inviteCode, isPublic: l.isPublic, openJoin: l.openJoin, maxTeams: l.maxTeams, teamCount: l._count.teams, seasons: l.seasons, createdAt: l.createdAt }));
@@ -693,4 +719,19 @@ export async function listSeasonRosters(seasonId: string): Promise<SeasonRoster[
     name: t.name,
     players: t.roster.map((r) => r.player).sort((a, b) => (a.searchRank ?? 9999) - (b.searchRank ?? 9999)).map(({ id, name, position }) => ({ id, name, position })),
   }));
+}
+
+/** The rows a commissioner typed in for one imported season, for the edit form. Null if none. */
+export async function getImportedSeason(leagueId: string, year: number): Promise<{ id: string; importedFrom: string | null; rows: ImportedTeamRow[] } | null> {
+  const season = await prisma.fantasyLeagueSeason.findUnique({
+    where: { leagueId_year: { leagueId, year } },
+    select: {
+      id: true,
+      imported: true,
+      importedFrom: true,
+      teamSeasons: { select: { teamId: true, name: true, wins: true, losses: true, ties: true, pointsFor: true, pointsAgainst: true, finalRank: true, madePlayoffs: true, isChampion: true } },
+    },
+  });
+  if (!season?.imported) return null;
+  return { id: season.id, importedFrom: season.importedFrom, rows: season.teamSeasons };
 }

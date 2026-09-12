@@ -4,6 +4,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ScoreForm, SeasonControls } from "@/components/fantasy/FantasyControls";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { ImportedSeasonTable } from "@/components/fantasy/ImportedSeasonTable";
+import { pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { computeStandings, effectivePlayoffTeams } from "@/lib/fantasy/standings";
 import { getSeason, type MatchupView, type SeasonView, type TeamSeasonView } from "@/lib/queries/fantasy";
 
@@ -30,6 +32,7 @@ export default async function SeasonPage({ params }: Props) {
   const { leagueId, year } = await params;
   const season = await getSeason(leagueId, Number(year));
   if (!season) notFound();
+  if (season.imported) return <ImportedSeasonPage season={season} leagueId={leagueId} />;
 
   const teamById = new Map(season.teams.map((t) => [t.id, t]));
   const regular = season.matchups.filter((m) => !m.isPlayoff);
@@ -74,8 +77,7 @@ export default async function SeasonPage({ params }: Props) {
           <div className="text-xs font-semibold uppercase tracking-wide text-accent">{season.year} champion</div>
           <div className="text-xl font-bold">🏆 {champion.name}</div>
           <div className="text-sm text-muted">
-            {champion.wins}-{champion.losses}
-            {champion.ties ? `-${champion.ties}` : ""} · {champion.pointsFor.toFixed(1)} points for
+            {recordLabel(champion)} · {pointsLabel(champion.pointsFor)} points for
           </div>
         </section>
       )}
@@ -215,6 +217,43 @@ export default async function SeasonPage({ params }: Props) {
           )}
         </section>
       )}
+    </main>
+  );
+}
+
+/** A season the league played elsewhere: the table the commissioner typed in, nothing to run. */
+function ImportedSeasonPage({ season, leagueId }: { season: SeasonView; leagueId: string }) {
+  const champion = season.teams.find((t) => t.isChampion);
+  return (
+    <main>
+      <header className="mb-5">
+        <Link href={`/fantasy/${leagueId}`} className="text-sm text-muted hover:underline">
+          ← {season.league.name}
+        </Link>
+        <h1 className="mt-1 text-2xl font-bold">
+          {season.league.name} · {season.year}
+        </h1>
+        <p className="mt-1 text-sm text-muted">
+          Played {season.importedFrom ? `on ${season.importedFrom}` : "elsewhere"} — entered by the commissioner.{" "}
+          <Link href={`/fantasy/${leagueId}/import?year=${season.year}`} className="text-accent hover:underline">
+            Edit
+          </Link>
+        </p>
+      </header>
+      {champion && (
+        <section className="mb-6 rounded-xl border border-accent bg-accent-soft/40 p-4">
+          <div className="text-xs font-semibold uppercase tracking-wide text-accent">{season.year} champion</div>
+          <div className="text-xl font-bold">🏆 {champion.name}</div>
+          <div className="text-sm text-muted">
+            {recordLabel(champion)} · {pointsLabel(champion.pointsFor)} points for
+          </div>
+        </section>
+      )}
+      <section className="mb-8">
+        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Final standings</h2>
+        <ImportedSeasonTable teams={season.teams} leagueId={leagueId} year={season.year} />
+        <p className="mt-1 text-xs text-muted">N/A = not entered. No games, rosters or draft are on record for this season.</p>
+      </section>
     </main>
   );
 }

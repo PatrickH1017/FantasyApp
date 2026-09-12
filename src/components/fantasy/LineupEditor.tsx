@@ -1,114 +1,162 @@
 "use client";
 
-// One week's lineup: each rostered player with a slot picker. Validation runs as you
-// change things (the same rules the server enforces) and Save writes the week. Once a
-// week is scored the lineup is frozen and this just shows the box score for one side.
+// One week's lineup, laid out by slot the way ESPN does it: starting slots on top (empty
+// ones shown as open), bench below, IR last. Tap "Move" on a player and every place he
+// can legally go lights up — a swap with the player there, or an open slot; tap one and
+// the move saves straight away. The same rules as the server (lineup.ts) decide what
+// lights up, so nothing illegal is ever offered. Once a week is scored the lineup is
+// frozen and this is just the box score for one side.
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { saveTeamLineup } from "@/lib/actions/fantasy";
-import {
-  LINEUP_SLOTS,
-  SLOT_LABELS,
-  isStarterSlot,
-  lineupTotals,
-  slotAccepts,
-  slotCounts,
-  sortLineup,
-  validateLineup,
-  type LineupSlot,
-} from "@/lib/fantasy/lineup";
+import { SLOT_LABELS, isStarterSlot, lineupTotals, slotAccepts, slotCounts, validateLineup, type LineupSlot } from "@/lib/fantasy/lineup";
 import type { LineupView } from "@/lib/queries/fantasy";
 
 type Props = { lineup: LineupView; leagueId: string; year: number; canEdit: boolean };
+type Player = LineupView["entries"][number]["player"];
+type Row = { key: string; slot: LineupSlot; player: Player | null; points: number | null };
+
+const STARTING: LineupSlot[] = ["QB", "RB", "WR", "TE", "FLEX"];
+const byRank = (a: Player, b: Player) => (a.searchRank ?? 9999) - (b.searchRank ?? 9999);
 
 export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
   const [slots, setSlots] = useState<Record<string, LineupSlot>>(() => Object.fromEntries(lineup.entries.map((e) => [e.player.id, e.slot])));
-  const [dirty, setDirty] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [moving, setMoving] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ kind: "idle" | "saving" | "saved" | "error"; message?: string }>({ kind: "idle" });
   const [pending, startTransition] = useTransition();
-  const router = useRouter();
 
-  const roster = useMemo(() => lineup.entries.map((e) => ({ ...e.player, entry: e })), [lineup.entries]);
-  const assignments = useMemo(() => roster.map((p) => ({ playerId: p.id, slot: slots[p.id] ?? "BN" })), [roster, slots]);
-  const problem = useMemo(() => validateLineup(assignments, roster, lineup.slots), [assignments, roster, lineup.slots]);
-  const counts = slotCounts(lineup.slots);
-  const used: Partial<Record<LineupSlot, number>> = {};
-  for (const a of assignments) used[a.slot] = (used[a.slot] ?? 0) + 1;
-
-  const rows = sortLineup(roster.map((p) => ({ slot: slots[p.id] ?? "BN", player: p, points: p.entry.points })));
   const editable = canEdit && !lineup.locked;
-  const totals = lineup.locked ? lineupTotals(rows) : null;
+  const players = useMemo(() => new Map(lineup.entries.map((e) => [e.player.id, e])), [lineup.entries]);
+  const roster = useMemo(() => lineup.entries.map((e) => e.player), [lineup.entries]);
+  const counts = slotCounts(lineup.slots);
+  const mover = moving ? (players.get(moving)?.player ?? null) : null;
+  const moverSlot = moving ? slots[moving] : null;
 
-  function save() {
-    setMessage(null);
+  // Rows by slot: assigned players (best first), then the open spots that slot still has.
+  const rows: Row[] = [];
+  const inSlot = (slot: LineupSlot) =>
+    roster
+      .filter((p) => slots[p.id] === slot)
+      .sort(byRank)
+      .map((p): Row => ({ key: p.id, slot, player: p, points: players.get(p.id)?.points ?? null }));
+  for (const slot of STARTING) {
+    const filled = inSlot(slot);
+    rows.push(...filled);
+    for (let i = filled.length; i < counts[slot]; i++) rows.push({ key: `${slot}-open-${i}`, slot, player: null, points: null });
+  }
+  const bench = inSlot("BN");
+  rows.push(...bench);
+  // An open bench spot only matters while moving a starter down; the bench has no cap.
+  if (mover && moverSlot !== "BN") rows.push({ key: "BN-open", slot: "BN", player: null, points: null });
+  if (lineup.slots.irSlots > 0) {
+    const ir = inSlot("IR");
+    rows.push(...ir);
+    if (editable) for (let i = ir.length; i < counts.IR; i++) rows.push({ key: `IR-open-${i}`, slot: "IR", player: null, points: null });
+  }
+
+  /** Could the moving player land on this row (swapping with whoever is there)? */
+  function canLand(row: Row): boolean {
+    if (!mover || moverSlot === null || row.player?.id === mover.id) return false;
+    if (row.slot === moverSlot) return false; // same kind of slot: nothing would change
+    if (!slotAccepts(row.slot, mover)) return false;
+    return row.player ? slotAccepts(moverSlot, row.player) : true;
+  }
+
+  function land(row: Row) {
+    if (!mover || moverSlot === null) return;
+    const next = { ...slots, [mover.id]: row.slot };
+    if (row.player) next[row.player.id] = moverSlot;
+    const assignments = roster.map((p) => ({ playerId: p.id, slot: next[p.id] ?? "BN" }));
+    const problem = validateLineup(assignments, roster, lineup.slots);
+    if (problem) {
+      setStatus({ kind: "error", message: problem });
+      setMoving(null);
+      return;
+    }
+    const previous = slots;
+    setSlots(next);
+    setMoving(null);
+    setStatus({ kind: "saving" });
     startTransition(async () => {
       const result = await saveTeamLineup(leagueId, year, lineup.teamSeasonId, lineup.week, assignments);
-      if (!result.ok) setMessage(result.error);
+      if (result.ok) setStatus({ kind: "saved" });
       else {
-        setDirty(false);
-        setMessage("Lineup saved.");
-        router.refresh();
+        setSlots(previous);
+        setStatus({ kind: "error", message: result.error });
       }
     });
   }
 
+  const totals = lineup.locked ? lineupTotals(rows.filter((r) => r.player).map((r) => ({ slot: r.slot, points: r.points }))) : null;
+
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-        {(["QB", "RB", "WR", "TE", "FLEX"] as const).map((slot) => (
-          <span key={slot} className={(used[slot] ?? 0) > counts[slot] ? "text-danger" : ""}>
-            {slot} {used[slot] ?? 0}/{counts[slot]}
+        {mover ? (
+          <span className="text-fg">
+            Moving <span className="font-semibold">{mover.name}</span> — tap where he goes, or{" "}
+            <button type="button" onClick={() => setMoving(null)} className="text-accent underline-offset-2 hover:underline">
+              cancel
+            </button>
           </span>
-        ))}
-        {lineup.slots.irSlots > 0 && (
-          <span>
-            IR {used.IR ?? 0}/{counts.IR}
-          </span>
-        )}
-        {lineup.locked ? <span className="ml-auto">Scored — final</span> : lineup.saved ? <span className="ml-auto">Saved</span> : <span className="ml-auto">Default lineup (not saved yet)</span>}
+        ) : editable ? (
+          <span>Tap Move on a player, then the spot he goes to. Changes save as you make them.</span>
+        ) : null}
+        <span className="ml-auto">
+          {lineup.locked ? "Scored — final" : status.kind === "saving" ? "Saving…" : status.kind === "saved" ? "Saved ✓" : lineup.saved ? "Saved" : "Default lineup"}
+        </span>
       </div>
 
       <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
         {rows.map((row, i) => {
-          const p = row.player;
           const starter = isStarterSlot(row.slot);
-          const firstBench = !starter && (i === 0 || isStarterSlot(rows[i - 1].slot));
+          const firstBench = row.slot === "BN" && (i === 0 || rows[i - 1].slot !== "BN");
+          const firstIr = row.slot === "IR" && (i === 0 || rows[i - 1].slot !== "IR");
+          const target = canLand(row);
+          const isMover = row.player?.id === moving;
+          const dimmed = mover !== null && !target && !isMover;
           return (
-            <li key={p.id} className={`flex items-center gap-3 px-3 py-2 ${starter ? "" : "bg-hover/40"} ${firstBench ? "border-t-2 border-edge" : ""}`}>
-              {editable ? (
-                <select
-                  value={row.slot}
-                  aria-label={`Slot for ${p.name}`}
-                  onChange={(e) => {
-                    setSlots({ ...slots, [p.id]: e.target.value as LineupSlot });
-                    setDirty(true);
-                    setMessage(null);
-                  }}
-                  className="w-20 shrink-0 rounded-lg border border-edge bg-card px-2 py-1 text-xs font-semibold outline-none focus:border-accent"
-                >
-                  {LINEUP_SLOTS.filter((slot) => slotAccepts(slot, p) && (slot !== "IR" || lineup.slots.irSlots > 0)).map((slot) => (
-                    <option key={slot} value={slot}>
-                      {SLOT_LABELS[slot]}
-                    </option>
-                  ))}
-                </select>
+            <li
+              key={row.key}
+              className={`flex items-center gap-3 px-3 py-2 transition-colors ${starter ? "" : "bg-hover/40"} ${firstBench || firstIr ? "border-t-2 border-edge" : ""} ${
+                target ? "bg-accent-soft/40" : ""
+              } ${dimmed ? "opacity-40" : ""}`}
+            >
+              <span className={`w-12 shrink-0 text-xs font-semibold ${starter ? "" : "text-muted"}`}>{SLOT_LABELS[row.slot]}</span>
+              {row.player ? (
+                <>
+                  <PlayerAvatar name={row.player.name} photoUrl={row.player.photoUrl} size={32} injuryStatus={row.player.injuryStatus} />
+                  <div className="min-w-0 flex-1">
+                    <Link href={`/players/${row.player.id}`} className={`block truncate text-sm font-medium hover:underline ${starter ? "" : "text-muted"}`}>
+                      {row.player.name}
+                    </Link>
+                    <div className="text-xs text-muted">
+                      {row.player.position} · {row.player.team ?? "FA"}
+                      {row.player.injuryStatus && ` · ${row.player.injuryStatus}`}
+                    </div>
+                  </div>
+                </>
               ) : (
-                <span className={`w-14 shrink-0 text-xs font-semibold ${starter ? "" : "text-muted"}`}>{SLOT_LABELS[row.slot]}</span>
+                <span className="flex-1 text-sm italic text-muted">Open</span>
               )}
-              <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} injuryStatus={p.injuryStatus} />
-              <div className="min-w-0 flex-1">
-                <Link href={`/players/${p.id}`} className={`block truncate text-sm font-medium hover:underline ${starter ? "" : "text-muted"}`}>
-                  {p.name}
-                </Link>
-                <div className="text-xs text-muted">
-                  {p.position} · {p.team ?? "FA"}
-                  {p.injuryStatus && ` · ${p.injuryStatus}`}
-                </div>
-              </div>
-              {lineup.locked && <span className={`w-12 text-right text-sm tabular-nums ${starter ? "font-semibold" : "text-muted"}`}>{(row.points ?? 0).toFixed(1)}</span>}
+              {lineup.locked && row.player && <span className={`w-12 text-right text-sm tabular-nums ${starter ? "font-semibold" : "text-muted"}`}>{(row.points ?? 0).toFixed(1)}</span>}
+              {editable && !mover && row.player && (
+                <button type="button" disabled={pending} onClick={() => setMoving(row.player!.id)} className={quiet}>
+                  Move
+                </button>
+              )}
+              {editable && mover && isMover && (
+                <button type="button" onClick={() => setMoving(null)} className={quiet}>
+                  Cancel
+                </button>
+              )}
+              {editable && mover && target && (
+                <button type="button" disabled={pending} onClick={() => land(row)} className={primary}>
+                  {row.player ? "Swap" : "Here"}
+                </button>
+              )}
             </li>
           );
         })}
@@ -121,26 +169,14 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
           <span className="ml-3 text-muted tabular-nums">{totals.bench.toFixed(1)} on the bench</span>
         </p>
       )}
-
-      {editable && (
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            disabled={pending || problem !== null || (!dirty && lineup.saved)}
-            onClick={save}
-            className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
-          >
-            {pending ? "Saving…" : `Save week ${lineup.week} lineup`}
-          </button>
-          {problem ? (
-            <span role="alert" className="text-sm text-danger">
-              {problem}
-            </span>
-          ) : (
-            message && <span className={`text-sm ${message.endsWith("saved.") ? "text-accent" : "text-danger"}`}>{message}</span>
-          )}
-        </div>
+      {status.kind === "error" && (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {status.message}
+        </p>
       )}
     </div>
   );
 }
+
+const quiet = "shrink-0 rounded-lg border border-edge bg-card px-3 py-1.5 text-xs font-medium hover:border-accent disabled:opacity-60";
+const primary = "shrink-0 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 disabled:opacity-60";

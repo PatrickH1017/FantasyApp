@@ -14,6 +14,8 @@ import { isScoringPreset, rulesToRows, SCORING_PRESETS } from "@/lib/fantasy/sco
 import { isLineupSlot, type Assignment } from "@/lib/fantasy/lineup";
 import {
   addFreeAgent,
+  deleteImportedSeason,
+  importSeason,
   advancePlayoffs,
   autoDraft,
   dropPlayer,
@@ -389,4 +391,46 @@ export async function toggleMatchupUpvote(matchupId: string): Promise<MatchupVot
   const upvotes = await prisma.fantasyMatchupVote.count({ where: { matchupId } });
   revalidatePath("/");
   return { ok: true, upvotes, viewerUpvoted: !existing };
+}
+
+// ---------------------------------------------------------------------------------------
+// History from another platform (commissioner enters past seasons by hand)
+// ---------------------------------------------------------------------------------------
+
+const optionalInt = z.number().int().nullable();
+const optionalNum = z.number().nullable();
+const importedRowSchema = z.object({
+  teamId: z.string().min(1),
+  name: z.string().trim().min(1, "Every team needs a name.").max(40),
+  wins: optionalInt,
+  losses: optionalInt,
+  ties: optionalInt,
+  pointsFor: optionalNum,
+  pointsAgainst: optionalNum,
+  finalRank: optionalInt,
+  madePlayoffs: z.boolean().nullable(),
+  isChampion: z.boolean(),
+});
+const importSchema = z.object({
+  year: z.number().int(),
+  importedFrom: z.string().trim().max(40).nullable(),
+  rows: z.array(importedRowSchema).min(2, "A season needs at least two teams.").max(20),
+});
+
+export async function importPastSeason(leagueId: string, input: z.input<typeof importSchema>): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const parsed = importSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+  const { year, importedFrom, rows } = parsed.data;
+  const result = await importSeason(leagueId, year, importedFrom || null, rows);
+  if (!result.ok) return result;
+  refresh(leagueId, year);
+  return { ok: true };
+}
+
+export async function removeImportedSeason(leagueId: string, seasonId: string): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const result = await deleteImportedSeason(seasonId);
+  refresh(leagueId);
+  return result;
 }

@@ -68,7 +68,7 @@ src/app/                      routes (App Router)
   welcome/                    sign in / create account (email + password)
   notifications/              in-app inbox
   league-winner/              the League Winner award: your pick, standings, bracket voting, past winners, admin panel
-  fantasy/                    fantasy league hosting — ADMIN-ONLY preview until next season (gate: src/lib/fantasy/gate.ts); join tabs, draft room, team lineups, box scores
+  fantasy/                    fantasy league hosting — ADMIN-ONLY preview until next season (gate: src/lib/fantasy/gate.ts); join tabs, draft room, team lineups, box scores, past-season import
   forgot/, reset/             password reset: request an emailed link, set a new password
   (info)/                     about, contact, privacy, terms — plain content, styled by the group layout
   u/[userId]/                 profile: post history, team (roster editor), followers/following
@@ -96,7 +96,7 @@ src/lib/
   permissions.ts              who may delete / moderate / change roles (pure)
   league-winner.ts            League Winner rules: eligibility, seed order, tiebreaks, round names, labels (pure, client-safe, tested)
   bracket.ts                  League Winner bracket engine: start / advance / crown (server; called by actions and the hourly job)
-  fantasy/                    league hosting: scoring, draft, schedule, standings, membership, lineup, simulate (pure, tested) + service.ts (lifecycle, draft room, lineups, scoring, roster moves) + gate.ts
+  fantasy/                    league hosting: scoring, draft, schedule, standings, membership, lineup, simulate, history (pure, tested) + service.ts (lifecycle, draft room, lineups, scoring, roster moves, imported seasons) + gate.ts
   site.ts                     site name, contact email, footer links
   roster.ts                   ROSTER_MAX + lineup ordering (client-safe)
   sync/                       the jobs: players.ts, trending.ts, news.ts + pure seeds.ts

@@ -45,7 +45,11 @@ export default async function LeaguePage({ params }: Props) {
   const nextYear = league.seasons.length > 0 ? Math.max(...league.seasons.map((s) => s.year)) + 1 : seasonYearFor();
   const openSeason = league.seasons.find((s) => s.status !== "COMPLETE");
   const s = league.slots;
-  const record = (f: (typeof history.franchises)[number]) => `${f.wins}-${f.losses}${f.ties ? `-${f.ties}` : ""}`;
+  // All-time sums skip imported seasons entered without the figure; an asterisk says so.
+  const record = (f: (typeof history.franchises)[number]) =>
+    f.unknownRecords === f.seasons ? "N/A" : `${f.wins}-${f.losses}${f.ties ? `-${f.ties}` : ""}${f.unknownRecords ? "*" : ""}`;
+  const points = (f: (typeof history.franchises)[number]) => (f.unknownPoints === f.seasons ? "N/A" : `${f.pointsFor.toFixed(1)}${f.unknownPoints ? "*" : ""}`);
+  const partial = history.franchises.some((f) => f.unknownRecords || f.unknownPoints);
   const inviteLink = `${env.baseUrl}/fantasy/join/${league.id}?code=${league.inviteCode}`;
 
   return (
@@ -112,15 +116,26 @@ export default async function LeaguePage({ params }: Props) {
               <li key={season.id}>
                 <Link href={`/fantasy/${league.id}/${season.year}`} className="flex items-center gap-3 px-3 py-2.5 hover:bg-hover">
                   <span className="font-medium">{season.year}</span>
-                  <span className="text-xs text-muted">{STATUS_LABEL[season.status] ?? season.status}</span>
+                  <span className="text-xs text-muted">{season.imported ? `imported${season.importedFrom ? ` from ${season.importedFrom}` : ""}` : (STATUS_LABEL[season.status] ?? season.status)}</span>
                   <span className="ml-auto text-sm text-accent">open →</span>
                 </Link>
               </li>
             ))}
           </ul>
         )}
-        {!openSeason && league.teams.length >= 2 && <OpenSeasonButton leagueId={league.id} year={nextYear} />}
-        {league.teams.length < 2 && <p className="text-sm text-muted">Add at least two franchises to open a season.</p>}
+        <div className="flex flex-wrap items-center gap-3">
+          {!openSeason && league.teams.length >= 2 && <OpenSeasonButton leagueId={league.id} year={nextYear} />}
+          {league.teams.length >= 2 && (
+            <Link href={`/fantasy/${league.id}/import`} className="rounded-lg border border-edge bg-card px-3 py-1.5 text-sm font-medium hover:border-accent">
+              Add a past season
+            </Link>
+          )}
+        </div>
+        {league.teams.length < 2 ? (
+          <p className="mt-2 text-sm text-muted">Add at least two franchises to open a season or enter past ones.</p>
+        ) : (
+          <p className="mt-2 text-xs text-muted">Coming over from ESPN, Sleeper or elsewhere? Enter the seasons you played there and the history carries on here.</p>
+        )}
       </section>
 
       {history.franchises.some((f) => f.seasons > 0) && (
@@ -147,7 +162,7 @@ export default async function LeaguePage({ params }: Props) {
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums">{f.seasons}</td>
                     <td className="px-2 py-2 text-right tabular-nums">{record(f)}</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{f.pointsFor.toFixed(1)}</td>
+                    <td className="px-2 py-2 text-right tabular-nums">{points(f)}</td>
                     <td className="px-2 py-2 text-right tabular-nums">{f.playoffs}</td>
                     <td className="px-2 py-2 text-right tabular-nums">{f.titles}</td>
                     <td className="px-3 py-2 text-right text-xs text-muted">{f.bestSeason ? `${f.bestSeason.pointsFor.toFixed(1)} (${f.bestSeason.year})` : "—"}</td>
@@ -157,6 +172,7 @@ export default async function LeaguePage({ params }: Props) {
             </table>
           </div>
 
+          {partial && <p className="mt-1 text-xs text-muted">* some seasons were entered without this figure; the total covers the seasons that have it.</p>}
           {history.champions.length > 0 && (
             <p className="mt-3 text-sm">
               <span className="font-medium">Champions:</span>{" "}
@@ -173,7 +189,9 @@ export default async function LeaguePage({ params }: Props) {
             </p>
           )}
 
-          <h3 className="mt-5 mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Head-to-head (all time, row vs column)</h3>
+          <h3 className="mt-5 mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+            Head-to-head (row vs column{history.imported.length ? " · seasons played here only" : ", all time"})
+          </h3>
           <div className="overflow-x-auto rounded-xl border border-edge bg-card">
             <table className="text-xs">
               <thead>

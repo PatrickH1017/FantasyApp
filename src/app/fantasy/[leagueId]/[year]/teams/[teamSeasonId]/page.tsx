@@ -6,6 +6,7 @@ import { LineupEditor } from "@/components/fantasy/LineupEditor";
 import { AddFreeAgentButton, ReleaseButton, TradePanel } from "@/components/fantasy/RosterMoves";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { getLineupView, getTeamRoster, listFreeAgents, listSeasonRosters } from "@/lib/queries/fantasy";
+import { ordinal, pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { sortRoster } from "@/lib/roster";
 
 type Props = {
@@ -42,7 +43,7 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
   const q = sp.q?.trim() || undefined;
 
   const [lineup, freeAgents, rosters] = await Promise.all([
-    underway || season.status === "COMPLETE" ? getLineupView(teamSeasonId, week) : null,
+    underway || (season.status === "COMPLETE" && !season.imported) ? getLineupView(teamSeasonId, week) : null,
     underway ? listFreeAgents(season.id, { q, position, limit: 25 }) : [],
     underway ? listSeasonRosters(season.id) : [],
   ]);
@@ -61,12 +62,18 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
           {t.name}
         </h1>
         <p className="mt-1 text-sm text-muted">
-          {t.owner ? `Owned by ${t.owner.displayName}` : "Unclaimed franchise"} · {t.wins}-{t.losses}
-          {t.ties ? `-${t.ties}` : ""} · {t.pointsFor.toFixed(1)} PF / {t.pointsAgainst.toFixed(1)} PA
+          {t.owner ? `Owned by ${t.owner.displayName}` : "Unclaimed franchise"} · {recordLabel(t)} · {pointsLabel(t.pointsFor)} PF / {pointsLabel(t.pointsAgainst)} PA
           {t.draftPosition && ` · drafted #${t.draftPosition}`}
           {t.finalRank && ` · finished ${ordinal(t.finalRank)}`}
         </p>
       </header>
+
+      {season.imported && (
+        <p className="rounded-xl border border-dashed border-edge px-4 py-6 text-center text-sm text-muted">
+          This season was played elsewhere and entered by hand — only the record is on file.{" "}
+          {t.madePlayoffs === null ? "Playoffs: N/A." : t.madePlayoffs ? "Made the playoffs." : "Missed the playoffs."}
+        </p>
+      )}
 
       {lineup && (
         <section className="mb-8">
@@ -92,38 +99,40 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
         </section>
       )}
 
-      <section className="mb-8">
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">
-          Roster
-          <span className="ml-2 font-normal normal-case tracking-normal">
-            {roster.length} of {season.rosterMax}
-          </span>
-        </h2>
-        {roster.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">Nobody yet — the draft fills this in.</p>
-        ) : (
-          <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
-            {byLineup.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 px-3 py-2">
-                <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} injuryStatus={p.injuryStatus} />
-                <div className="min-w-0 flex-1">
-                  <Link href={`/players/${p.id}`} className="font-medium hover:underline">
-                    {p.name}
-                  </Link>
-                  <div className="text-xs text-muted">
-                    {p.position} · {p.team ?? "FA"}
-                    {p.searchRank != null && ` · Sleeper #${p.searchRank}`}
+      {!season.imported && (
+        <section className="mb-8">
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">
+            Roster
+            <span className="ml-2 font-normal normal-case tracking-normal">
+              {roster.length} of {season.rosterMax}
+            </span>
+          </h2>
+          {roster.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">Nobody yet — the draft fills this in.</p>
+          ) : (
+            <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
+              {byLineup.map((p) => (
+                <li key={p.id} className="flex items-center gap-3 px-3 py-2">
+                  <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} injuryStatus={p.injuryStatus} />
+                  <div className="min-w-0 flex-1">
+                    <Link href={`/players/${p.id}`} className="font-medium hover:underline">
+                      {p.name}
+                    </Link>
+                    <div className="text-xs text-muted">
+                      {p.position} · {p.team ?? "FA"}
+                      {p.searchRank != null && ` · Sleeper #${p.searchRank}`}
+                    </div>
                   </div>
-                </div>
-                <div className="text-right text-xs text-muted">
-                  <div>{p.entry.pick ? `Rd ${p.entry.pick.round}, pick ${p.entry.pick.pickNumber}` : p.entry.acquiredVia.toLowerCase().replace("_", " ")}</div>
-                  {underway && <ReleaseButton leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} player={{ id: p.id, name: p.name, position: p.position }} />}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                  <div className="text-right text-xs text-muted">
+                    <div>{p.entry.pick ? `Rd ${p.entry.pick.round}, pick ${p.entry.pick.pickNumber}` : p.entry.acquiredVia.toLowerCase().replace("_", " ")}</div>
+                    {underway && <ReleaseButton leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} player={{ id: p.id, name: p.name, position: p.position }} />}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {underway && (
         <section className="mb-8">
@@ -187,10 +196,4 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
       )}
     </main>
   );
-}
-
-function ordinal(n: number): string {
-  const s = ["th", "st", "nd", "rd"];
-  const v = n % 100;
-  return `${n}${s[(v - 20) % 10] ?? s[v] ?? s[0]}`;
 }

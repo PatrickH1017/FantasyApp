@@ -484,7 +484,10 @@ missing the real live data"):**
   week with a slot (QB/RB/WR/TE/FLEX/BN/IR). No rows = the default lineup (best by rank per
   slot, ruled-out players benched) — an owner who never touches it still fields a team.
   `validateLineup()` is the whole rulebook (eligibility, slot counts, IR only for players
-  ruled out); the editor runs it live and the action runs it again. When a week is scored
+  ruled out); the editor runs it live and the action runs it again. The editor works the
+  way ESPN's does (owner's request — no slot dropdowns): rows are laid out by slot with
+  open spots shown, "Move" on a player lights up every legal landing spot (a swap or an
+  open slot) and tapping one saves the move immediately. When a week is scored
   the rows are frozen with each player's points, so a box score is permanent however the
   roster changes later. Roster moves after a save leave it stale; `loadLineup()` heals
   that (newcomers to the bench, departures dropped) rather than refusing.
@@ -502,6 +505,21 @@ missing the real live data"):**
   first served, drop-to-make-room when full) and trades executed on the spot by the
   commissioner (both rosters must fit). Waiver priority and a propose/accept trade flow are
   what member permissions bring.
+
+**History from another platform (built 2026-09-12, owner: leagues switching from ESPN /
+Sleeper shouldn't lose their history — an incentive to move):** `/fantasy/{league}/import`.
+The commissioner types in a past season — one row per franchise: name that year, W-L-T,
+PF/PA, final rank, playoffs, champion — and it becomes a real `FantasyLeagueSeason`
+(`imported = true`, `importedFrom = "ESPN"`, status COMPLETE) with team rows and nothing
+else (no draft, rosters or matchups). Anything they don't have stays blank: the record
+and points columns on `FantasyTeamSeason` are nullable for exactly this (played seasons
+always fill them), `madePlayoffs` too, and the UI shows N/A. Rules in `history.ts`
+(`validateImportedSeason`: one champion, unique ranks, sane numbers; champion ⇒ rank 1
+and playoffs). All-time sums count the seasons that have the figure and mark the rest
+with an asterisk; head-to-head is seasons played here only (nothing to derive it from).
+Imported seasons can be re-entered or removed; a season actually played here can't be
+overwritten by hand. A departed owner's team is entered as a franchise first, then given
+its past seasons.
 
 **Not built yet, deliberately:** a real stats feed (`PlayerWeekStat.simulated = false`),
 waiver priority, trade proposals between members, and commissioner/member permissions

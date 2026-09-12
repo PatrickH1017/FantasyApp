@@ -10,8 +10,10 @@
 import { Prisma, type FantasyDraftStatus } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { autoPick, rosterSize, shuffle, snakeOrder, type Draftable, type DraftSlot, type RosterSlots } from "@/lib/fantasy/draft";
+import { normalizeImportedRows, validateImportedSeason, type ImportedTeamRow } from "@/lib/fantasy/history";
 import { defaultLineup, lineupTotals, validateLineup, type Assignment, type LineupSlot } from "@/lib/fantasy/lineup";
 import { roundRobin } from "@/lib/fantasy/schedule";
+import { seasonYearFor } from "@/lib/league-winner";
 import { rulesFromRows, scoreStatLine, statLineFromRow, statRowFromLine, type ScoringRules } from "@/lib/fantasy/scoring";
 import { seedFrom, simulateStatLine } from "@/lib/fantasy/simulate";
 import { computeStandings, effectivePlayoffTeams, nextPlayoffRound, seedPlayoffs, type ScoredMatchup } from "@/lib/fantasy/standings";
@@ -846,4 +848,65 @@ export async function invite(
 
   await prisma.fantasyInvite.create({ data: { leagueId, invitedById, userId, email } });
   return { ok: true, label };
+}
+
+// ---------------------------------------------------------------------------------------
+// History brought from another platform
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Create or replace a hand-entered past season: one FantasyTeamSeason per row, nothing
+ * else (no draft, rosters or matchups). Replacing means the commissioner can come back
+ * and fill in more later. A season the league actually played here can't be overwritten.
+ */
+export async function importSeason(
+  leagueId: string,
+  year: number,
+  importedFrom: string | null,
+  rows: ImportedTeamRow[],
+): Promise<ServiceResult<{ seasonId: string }>> {
+  const league = await prisma.fantasyLeague.findUnique({
+    where: { id: leagueId },
+    select: { teams: { select: { id: true } }, seasons: { where: { year }, select: { id: true, imported: true } } },
+  });
+  if (!league) return { ok: false, error: "League not found." };
+  const existing = league.seasons[0];
+  if (existing && !existing.imported) return { ok: false, error: `${year} was played here — its history is already on record.` };
+  const problem = validateImportedSeason(year, rows, { currentYear: seasonYearFor(), leagueTeamIds: league.teams.map((t) => t.id) });
+  if (problem) return { ok: false, error: problem };
+  const clean = normalizeImportedRows(rows);
+  const data = clean.map((r) => ({
+    teamId: r.teamId,
+    name: r.name,
+    wins: r.wins,
+    losses: r.losses,
+    ties: r.ties,
+    pointsFor: r.pointsFor,
+    pointsAgainst: r.pointsAgainst,
+    finalRank: r.finalRank,
+    madePlayoffs: r.madePlayoffs,
+    isChampion: r.isChampion,
+  }));
+
+  if (existing) {
+    await prisma.$transaction([
+      prisma.fantasyTeamSeason.deleteMany({ where: { leagueSeasonId: existing.id } }),
+      prisma.fantasyLeagueSeason.update({ where: { id: existing.id }, data: { importedFrom, teamSeasons: { create: data } } }),
+    ]);
+    return { ok: true, seasonId: existing.id };
+  }
+  const season = await prisma.fantasyLeagueSeason.create({
+    data: { leagueId, year, status: "COMPLETE", imported: true, importedFrom, teamSeasons: { create: data } },
+    select: { id: true },
+  });
+  return { ok: true, seasonId: season.id };
+}
+
+/** Remove a hand-entered season. Played seasons can't be deleted this way. */
+export async function deleteImportedSeason(seasonId: string): Promise<ServiceResult> {
+  const season = await prisma.fantasyLeagueSeason.findUnique({ where: { id: seasonId }, select: { imported: true } });
+  if (!season) return { ok: false, error: "Season not found." };
+  if (!season.imported) return { ok: false, error: "Only imported seasons can be removed." };
+  await prisma.fantasyLeagueSeason.delete({ where: { id: seasonId } });
+  return { ok: true };
 }
