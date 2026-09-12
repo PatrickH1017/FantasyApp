@@ -7,7 +7,7 @@ scheduled job turns Sleeper injury changes, Sleeper "most added" data, and ESPN 
 into starter threads.
 
 See [DESIGN_NOTES.md](DESIGN_NOTES.md) for the product thinking and the decisions behind
-auth, scheduling, and scoring.
+auth, scheduling, and scoring, and [API.md](API.md) for the JSON API the mobile app uses.
 
 ## Stack
 
@@ -73,7 +73,8 @@ src/app/                      routes (App Router)
   u/[userId]/                 profile: post history, team (roster editor), followers/following
   api/sync/players            daily job (cron-protected)
   api/sync/news               hourly job (cron-protected); also advances League Winner bracket rounds that have run out of time
-  api/players[/id]            read-only JSON — same queries the pages use
+  api/players[/id]            read-only JSON (legacy; the app uses /api/v1)
+  api/v1/**                   the mobile app's JSON API — bearer-token auth, one route per screen/action; see API.md
 src/proxy.ts                  renews the session cookie on every visit (sliding expiry)
 src/components/               UI. Client components are marked "use client"; the rest are server
   MobileTabBar.tsx            fixed bottom tabs on phones (Players / Winner / Alerts / You); hidden from `sm` up
@@ -89,6 +90,8 @@ src/lib/
   validation.ts               zod schemas shared by actions and the API
   queries/                    read side (players, threads, trending, users, roster, notifications, league-winner)
   actions/                    write side (Server Actions): auth, password-reset, threads, comments, votes, follows, roster, notifications, moderation, league-winner
+  services/                   accounts.ts (sign-up/sign-in checks) + posts.ts (new thread/comment) — shared by the actions and /api/v1; take an already-authenticated user
+  api.ts, bearer.ts           /api/v1 plumbing: api() wrapper, readJson, requireApiUser, unwrap; Bearer header parsing (pure)
   permissions.ts              who may delete / moderate / change roles (pure)
   league-winner.ts            League Winner rules: eligibility, seed order, tiebreaks, round names, labels (pure, client-safe, tested)
   bracket.ts                  League Winner bracket engine: start / advance / crown (server; called by actions and the hourly job)

@@ -1,13 +1,14 @@
-// Session-based identity. v1 uses "pick a display name" sign-in with no password or email
-// (see DESIGN_NOTES.md → Decisions → Auth). Everything else in the app only ever calls
-// getCurrentUser() / requireUser(), so swapping the sign-in method for Supabase Auth or
-// magic links later means changing the actions in src/lib/actions/auth.ts — not the
-// pages, forms, or other actions.
+// Session-based identity for both clients. The website carries the session token in an
+// HTTP-only cookie; the mobile app sends the same kind of token as `Authorization: Bearer`.
+// Everything else in the app only ever calls getCurrentUser() / requireUser(), so how
+// someone signs in (src/lib/services/accounts.ts + the auth actions / API routes) can
+// change without touching pages, forms, or other actions.
 import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
 import { cache } from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { parseBearer } from "@/lib/bearer";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
 import { SESSION_COOKIE, sessionCookieOptions, sessionExpiry } from "@/lib/session-cookie";
@@ -44,12 +45,22 @@ function hashToken(token: string): string {
 }
 
 /**
+ * The session token presented by this request: a bearer token (the mobile app, /api/v1)
+ * wins over the cookie (the website). Both are the same random token hashed into the
+ * same `Session` table, so one identity model serves both clients.
+ */
+async function requestToken(): Promise<string | null> {
+  const bearer = parseBearer((await headers()).get("authorization"));
+  if (bearer) return bearer;
+  return (await cookies()).get(SESSION_COOKIE)?.value ?? null;
+}
+
+/**
  * The signed-in user for the current request, or null. Wrapped in React `cache` so
  * layouts, pages and actions in the same request share one database lookup.
  */
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
-  const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
+  const token = await requestToken();
   if (!token) return null;
 
   const tokenHash = hashToken(token);
@@ -85,21 +96,49 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   };
 });
 
+/** The same shape getCurrentUser() returns, for a user we already know (e.g. right after sign-in). */
+export async function loadSessionUser(userId: string): Promise<SessionUser | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, displayName: true, email: true, passwordHash: true, role: true, bannedAt: true },
+  });
+  if (!user || user.bannedAt) return null;
+  return {
+    id: user.id,
+    displayName: user.displayName,
+    email: user.email,
+    hasPassword: user.passwordHash !== null,
+    role: resolveRole(user),
+  };
+}
+
 export async function requireUser(): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) throw new UnauthorizedError();
   return user;
 }
 
-/** Creates a session row and sets the cookie. Only callable from a Server Action or Route Handler. */
-export async function createSession(userId: string): Promise<void> {
+/**
+ * Creates a session row and returns the raw token — the one and only time it exists in
+ * plain text. The mobile app stores it and sends it as `Authorization: Bearer`.
+ */
+export async function issueToken(userId: string): Promise<{ token: string; expiresAt: Date }> {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = sessionExpiry();
-
   await prisma.session.create({
     data: { tokenHash: hashToken(token), userId, expiresAt },
   });
+  return { token, expiresAt };
+}
 
+/** Deletes the session behind a token. No-op if it's already gone. */
+export async function revokeToken(token: string): Promise<void> {
+  await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } });
+}
+
+/** Creates a session row and sets the cookie. Only callable from a Server Action or Route Handler. */
+export async function createSession(userId: string): Promise<void> {
+  const { token, expiresAt } = await issueToken(userId);
   const store = await cookies();
   store.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
 }
@@ -108,8 +147,6 @@ export async function createSession(userId: string): Promise<void> {
 export async function destroySession(): Promise<void> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
-  if (token) {
-    await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } });
-  }
+  if (token) await revokeToken(token);
   store.delete(SESSION_COOKIE);
 }

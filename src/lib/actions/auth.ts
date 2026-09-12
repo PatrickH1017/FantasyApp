@@ -9,16 +9,8 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createSession, destroySession, getCurrentUser } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
-import { LIMITS, rateLimit } from "@/lib/rate-limit";
-import { getClientIp } from "@/lib/request";
-import {
-  firstIssueMessage,
-  safeNextPath,
-  signInSchema,
-  signUpSchema,
-  toNameKey,
-  updateAccountSchema,
-} from "@/lib/validation";
+import { authenticate, registerAccount } from "@/lib/services/accounts";
+import { firstIssueMessage, safeNextPath, updateAccountSchema } from "@/lib/validation";
 
 export type AuthFormState = {
   error?: string;
@@ -39,68 +31,19 @@ export async function signUp(_prev: AuthFormState, formData: FormData): Promise<
     displayName: String(formData.get("displayName") ?? ""),
     email: String(formData.get("email") ?? ""),
   };
-  const parsed = signUpSchema.safeParse({ ...values, password: formData.get("password") });
-  if (!parsed.success) return { error: firstIssueMessage(parsed.error), values };
+  const result = await registerAccount({ ...values, password: formData.get("password") });
+  if (!result.ok) return { error: result.error, values };
 
-  const { displayName, email, password } = parsed.data;
-
-  const ip = await getClientIp();
-  if (!(await rateLimit(`signup:ip:${ip}`, LIMITS.signUpPerIp.limit, LIMITS.signUpPerIp.windowMs))) {
-    return { error: "Too many accounts created from this connection. Try again later.", values };
-  }
-
-  let userId: string;
-  try {
-    const user = await prisma.user.create({
-      data: {
-        displayName,
-        nameKey: toNameKey(displayName),
-        email,
-        passwordHash: await hashPassword(password),
-      },
-      select: { id: true },
-    });
-    userId = user.id;
-  } catch (err) {
-    const target = uniqueViolationTarget(err);
-    if (target?.includes("email")) {
-      return { error: "There's already an account with that email — sign in below.", values };
-    }
-    if (target?.includes("nameKey")) {
-      return { error: `"${displayName}" is taken. Try another name.`, values };
-    }
-    throw err;
-  }
-
-  await createSession(userId);
+  await createSession(result.userId);
   redirect(safeNextPath(formData.get("next")));
 }
 
 export async function signIn(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
   const values = { email: String(formData.get("email") ?? "") };
-  const parsed = signInSchema.safeParse({ ...values, password: formData.get("password") });
-  if (!parsed.success) return { error: firstIssueMessage(parsed.error), values };
+  const result = await authenticate({ ...values, password: formData.get("password") });
+  if (!result.ok) return { error: result.error, values };
 
-  const ip = await getClientIp();
-  const [emailOk, ipOk] = await Promise.all([
-    rateLimit(`signin:email:${parsed.data.email}`, LIMITS.signInPerEmail.limit, LIMITS.signInPerEmail.windowMs),
-    rateLimit(`signin:ip:${ip}`, LIMITS.signInPerIp.limit, LIMITS.signInPerIp.windowMs),
-  ]);
-  if (!emailOk || !ipOk) {
-    return { error: "Too many sign-in attempts. Wait 15 minutes and try again.", values };
-  }
-
-  const user = await prisma.user.findUnique({
-    where: { email: parsed.data.email },
-    select: { id: true, passwordHash: true, bannedAt: true },
-  });
-  // Same message for "no such email" and "wrong password" so the form doesn't reveal
-  // which emails have accounts.
-  const ok = user?.passwordHash ? await verifyPassword(parsed.data.password, user.passwordHash) : false;
-  if (!user || !ok) return { error: "Email or password didn't match.", values };
-  if (user.bannedAt) return { error: "This account has been suspended.", values };
-
-  await createSession(user.id);
+  await createSession(result.userId);
   redirect(safeNextPath(formData.get("next")));
 }
 

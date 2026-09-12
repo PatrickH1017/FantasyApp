@@ -1,0 +1,76 @@
+// Sign-up and sign-in, shared by the website's Server Actions and the mobile app's
+// /api/v1/auth routes. Validates, rate-limits, and checks credentials — but issues no
+// session: the caller decides between a cookie (web) and a bearer token (app).
+import "server-only";
+
+import { Prisma } from "@/generated/prisma/client";
+import { prisma } from "@/lib/prisma";
+import { hashPassword, verifyPassword } from "@/lib/password";
+import { LIMITS, rateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request";
+import { firstIssueMessage, signInSchema, signUpSchema, toNameKey } from "@/lib/validation";
+
+export type AccountResult = { ok: true; userId: string } | { ok: false; error: string };
+
+function uniqueViolationTarget(err: unknown): string | null {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    const target = err.meta?.target;
+    return Array.isArray(target) ? target.join(",") : String(target ?? "");
+  }
+  return null;
+}
+
+/** Creates an account. `input` is raw (form or JSON) — validation happens here. */
+export async function registerAccount(input: {
+  displayName: unknown;
+  email: unknown;
+  password: unknown;
+}): Promise<AccountResult> {
+  const parsed = signUpSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+  const { displayName, email, password } = parsed.data;
+
+  const ip = await getClientIp();
+  if (!(await rateLimit(`signup:ip:${ip}`, LIMITS.signUpPerIp.limit, LIMITS.signUpPerIp.windowMs))) {
+    return { ok: false, error: "Too many accounts created from this connection. Try again later." };
+  }
+
+  try {
+    const user = await prisma.user.create({
+      data: { displayName, nameKey: toNameKey(displayName), email, passwordHash: await hashPassword(password) },
+      select: { id: true },
+    });
+    return { ok: true, userId: user.id };
+  } catch (err) {
+    const target = uniqueViolationTarget(err);
+    if (target?.includes("email")) {
+      return { ok: false, error: "There's already an account with that email — sign in instead." };
+    }
+    if (target?.includes("nameKey")) {
+      return { ok: false, error: `"${displayName}" is taken. Try another name.` };
+    }
+    throw err;
+  }
+}
+
+/** Checks email + password. One message for "no such email" and "wrong password" on purpose. */
+export async function authenticate(input: { email: unknown; password: unknown }): Promise<AccountResult> {
+  const parsed = signInSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+
+  const ip = await getClientIp();
+  const [emailOk, ipOk] = await Promise.all([
+    rateLimit(`signin:email:${parsed.data.email}`, LIMITS.signInPerEmail.limit, LIMITS.signInPerEmail.windowMs),
+    rateLimit(`signin:ip:${ip}`, LIMITS.signInPerIp.limit, LIMITS.signInPerIp.windowMs),
+  ]);
+  if (!emailOk || !ipOk) return { ok: false, error: "Too many sign-in attempts. Wait 15 minutes and try again." };
+
+  const user = await prisma.user.findUnique({
+    where: { email: parsed.data.email },
+    select: { id: true, passwordHash: true, bannedAt: true },
+  });
+  const ok = user?.passwordHash ? await verifyPassword(parsed.data.password, user.passwordHash) : false;
+  if (!user || !ok) return { ok: false, error: "Email or password didn't match." };
+  if (user.bannedAt) return { ok: false, error: "This account has been suspended." };
+  return { ok: true, userId: user.id };
+}

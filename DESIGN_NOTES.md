@@ -447,18 +447,24 @@ Practical checklist for that Sunday:
    tab bar on phones (`MobileTabBar`: Players / Winner / Alerts / You) so the main
    surfaces are one thumb away. Every new screen is designed phone-first.
 
+   **JSON API + token auth — done (Sept 2026), see [API.md](API.md).** `getCurrentUser()`
+   accepts `Authorization: Bearer <token>` ahead of the cookie; tokens are ordinary
+   `Session` rows, so one identity model serves both clients and "sign out everywhere"
+   covers the app. `/api/v1/*` exposes one route per screen (home, player, thread, profile,
+   League Winner — each a single call) and one per action, reusing the website's queries
+   and actions. The four actions that redirected or only took `FormData` (sign-in, sign-up,
+   new thread, new comment) were split into `src/lib/services/*`, which the actions and the
+   API both call; everything else was already plain-args-in / result-out. Admin and
+   moderation stay website-only.
+
    Remaining path, in order:
-   1. **Polish the installed experience** — a "Install LeagueWinner" hint for iOS Safari
-      (no install prompt there), pull-to-refresh feel via `router.refresh()`, and moving
-      the desktop header's sign-in/user menu into the "You" tab on phones.
-   2. **JSON write API + token auth** — the seam a native client needs. Every Server
-      Action already lives in `src/lib/actions/*` with its own `getCurrentUser()` check;
-      expose the same functions under `/api/v1/*` with a bearer token (`Session.tokenHash`
-      already stores hashed random tokens — a native client just keeps the token instead of
-      a cookie). `getCurrentUser()` grows an "or Authorization header" branch.
-   3. **React Native / Expo app** sharing `src/lib/validation.ts`, the API types, and the
-      design tokens. Push notifications land here (`web-push` on the web, Expo push on
-      native), reading the same `Notification` rows.
+   1. **React Native / Expo app** against API.md, sharing `src/lib/validation.ts`, the
+      response types, and the design tokens. Expo push notifications read the same
+      `Notification` rows (a `PushToken` table + a sender in the hourly job).
+   2. **Polish the installed web experience** meanwhile — an "Install LeagueWinner" hint
+      for iOS Safari (no install prompt there) and moving the header's sign-in/user menu
+      into the "You" tab on phones.
+   3. **CORS** only if the app is ever served as a website from another origin (Expo web).
 5. **League Winner tiebreak.** Ties in a bracket match go to the better seed. The owner's
    preferred tiebreak is average PPG; that needs a stats feed — see §7.
 6. **"News & Injury" homepage tab.** Built — see §8. Possible follow-up: the same tab on
