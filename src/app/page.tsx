@@ -104,8 +104,8 @@ export default async function HomePage({ searchParams }: Props) {
       <section className="mb-8">
         {/* Two views of one list: vote-ranked Top posts, or the official News & Injury feed
             (newest first, so it needs no time window). Plain links — works without JS. */}
-        <div className="mb-2 flex items-end justify-between gap-3 border-b border-edge">
-          <nav className="flex gap-4" aria-label="Posts">
+        <div className="mb-2 flex items-end justify-between gap-2 border-b border-edge">
+          <nav className="flex gap-3 sm:gap-4" aria-label="Posts">
             {(
               [
                 { value: "top", label: "Top posts", href: topWindow === "week" ? "/" : `/?top=${topWindow}` },
@@ -116,7 +116,7 @@ export default async function HomePage({ searchParams }: Props) {
                 key={t.value}
                 href={t.href}
                 aria-current={postsTab === t.value ? "page" : undefined}
-                className={`-mb-px border-b-2 px-1 pb-2 text-sm font-semibold uppercase tracking-wide ${
+                className={`-mb-px whitespace-nowrap border-b-2 px-0.5 pb-2 text-xs font-semibold uppercase tracking-wide sm:px-1 sm:text-sm ${
                   postsTab === t.value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
                 }`}
               >
@@ -125,17 +125,25 @@ export default async function HomePage({ searchParams }: Props) {
             ))}
           </nav>
           {postsTab === "top" ? (
-            <div className="mb-2 flex gap-1" role="group" aria-label="Time window">
+            <div className="mb-2 flex shrink-0 gap-0.5 sm:gap-1" role="group" aria-label="Time window">
               {TOP_WINDOWS.map((w) => (
                 <Link
                   key={w.value}
                   href={w.value === "week" ? "/" : `/?top=${w.value}`}
                   aria-pressed={topWindow === w.value}
-                  className={`rounded-full px-2.5 py-0.5 text-xs ${
+                  className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs sm:px-2.5 ${
                     topWindow === w.value ? "bg-accent text-accent-fg" : "text-muted hover:bg-hover hover:text-fg"
                   }`}
                 >
-                  {w.label}
+                  {/* "All time" is the one label that doesn't fit beside two tabs on a phone. */}
+                  {w.value === "all" ? (
+                    <>
+                      <span className="sm:hidden">All</span>
+                      <span className="hidden sm:inline">All time</span>
+                    </>
+                  ) : (
+                    w.label
+                  )}
                 </Link>
               ))}
             </div>

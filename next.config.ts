@@ -17,6 +17,10 @@ const nextConfig: NextConfig = {
     remotePatterns: [{ protocol: "https", hostname: "sleepercdn.com" }],
   },
 
+  // Next's floating dev-mode badge would sit on top of the phone tab bar; the error overlay
+  // still appears when something breaks, so nothing useful is lost.
+  devIndicators: false,
+
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },
