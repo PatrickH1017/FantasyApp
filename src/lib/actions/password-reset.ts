@@ -59,20 +59,26 @@ export async function requestPasswordReset(
     });
 
     const link = `${await getAppUrl()}/reset?token=${token}`;
-    await sendEmail({
-      to: email,
-      subject: `Reset your ${SITE.name} password`,
-      text: [
-        `Hi ${user.displayName},`,
-        ``,
-        `Someone (hopefully you) asked to reset the password for your ${SITE.name} account.`,
-        `Open this link within ${env.passwordResetMinutes} minutes to choose a new one:`,
-        ``,
-        link,
-        ``,
-        `If you didn't ask for this, you can ignore this email — your password won't change.`,
-      ].join("\n"),
-    });
+    try {
+      await sendEmail({
+        to: email,
+        subject: `Reset your ${SITE.name} password`,
+        text: [
+          `Hi ${user.displayName},`,
+          ``,
+          `Someone (hopefully you) asked to reset the password for your ${SITE.name} account.`,
+          `Open this link within ${env.passwordResetMinutes} minutes to choose a new one:`,
+          ``,
+          link,
+          ``,
+          `If you didn't ask for this, you can ignore this email — your password won't change.`,
+        ].join("\n"),
+      });
+    } catch (err) {
+      // A provider hiccup shouldn't be a crash page. The unused token simply expires.
+      console.error("[password-reset] email failed", err);
+      return { error: "We couldn't send the email just now. Try again in a minute, or contact us." };
+    }
   }
 
   return { sent: true };
