@@ -133,7 +133,9 @@ export async function listThreadsForPlayer(
   const windowMs = sort === "top" ? WINDOW_MS[window] : null;
   const rows = await prisma.thread.findMany({
     where: {
-      players: { some: { playerId } },
+      // Tags are the source of truth; the primary column is a belt-and-braces fallback for
+      // any post written before tags existed on the build that wrote it.
+      OR: [{ players: { some: { playerId } } }, { playerId }],
       ...(windowMs ? { createdAt: { gte: new Date(Date.now() - windowMs) } } : {}),
     },
     orderBy:
