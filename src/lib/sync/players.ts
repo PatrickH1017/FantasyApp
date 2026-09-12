@@ -35,6 +35,8 @@ export type SyncPlayersResult = {
   fetched: number;
   tracked: number;
   upserted: number;
+  /** Draft-pool rows written (untracked, draftable). */
+  pooled: number;
   untracked: number;
   seeded: number;
   durationMs: number;
@@ -62,6 +64,7 @@ function toPlayerRow(
   p: SleeperPlayer,
   trendingAdds: number | null,
   now: Date,
+  isTracked = true,
 ): Prisma.PlayerUncheckedCreateInput {
   const snap = snapshotFromSleeper(p);
   return {
@@ -82,7 +85,7 @@ function toPlayerRow(
     injuryNotes: snap.injuryNotes,
     newsUpdatedAt: snap.newsUpdatedAt,
     photoUrl: sleeperPhotoUrl(snap.id),
-    isTracked: true,
+    isTracked,
     trendingAdds,
     trendingUpdatedAt: trendingAdds != null ? now : undefined,
     lastSyncedAt: now,
@@ -144,6 +147,23 @@ export async function syncPlayers(now: Date = new Date()): Promise<SyncPlayersRe
     upserted += batch.length;
   }
 
+  // 3b. The fantasy draft pool: the next tier by rank, stored but untracked — no homepage
+  //     spot, no seed threads. Keeps drafts from running out of players.
+  const pool = ranked
+    .slice(env.trackedPlayerLimit, env.draftPoolLimit)
+    .map((r) => r.p)
+    .filter((p) => !trackedIds.has(p.player_id));
+  let pooled = 0;
+  for (const batch of chunk(pool, 50)) {
+    await prisma.$transaction(
+      batch.map((p) => {
+        const data = toPlayerRow(p, null, now, false);
+        return prisma.player.upsert({ where: { id: data.id }, create: data, update: data });
+      }),
+    );
+    pooled += batch.length;
+  }
+
   // 4. Hide everyone else from the homepage list (rows and pages are kept).
   const { count: untracked } = await prisma.player.updateMany({
     where: { id: { notIn: [...trackedIds] }, isTracked: true },
@@ -168,6 +188,7 @@ export async function syncPlayers(now: Date = new Date()): Promise<SyncPlayersRe
     fetched: Object.keys(all).length,
     tracked: tracked.length,
     upserted,
+    pooled,
     untracked,
     seeded,
     durationMs: Date.now() - started,

@@ -30,6 +30,18 @@ export function UserMenu({ user, unreadCount }: Props) {
 
   return (
     <div className="flex items-center gap-3 text-sm">
+      {user.role === "ADMIN" && (
+        <Link
+          href="/fantasy"
+          title="Fantasy league hosting — admin preview, not visible to anyone else"
+          aria-current={pathname.startsWith("/fantasy") ? "page" : undefined}
+          className={`rounded-md px-2 py-1 text-xs font-medium hover:bg-hover ${
+            pathname.startsWith("/fantasy") ? "text-accent" : "text-muted hover:text-fg"
+          }`}
+        >
+          🏈 Fantasy mode
+        </Link>
+      )}
       <Link
         href="/notifications"
         aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications"}

@@ -1,0 +1,198 @@
+import { describe, expect, it } from "vitest";
+import { autoPick, positionCap, rosterSize, shuffle, snakeOrder } from "./draft";
+import { roundRobin } from "./schedule";
+import { SCORING_PRESETS, rulesFromRows, rulesToRows, scoreStatLine } from "./scoring";
+import {
+  computeStandings,
+  headToHead,
+  nextPlayoffRound,
+  notableMatchups,
+  seedPlayoffs,
+  streakOf,
+  type ScoredMatchup,
+} from "./standings";
+
+describe("scoring", () => {
+  it("scores a stat line under each preset", () => {
+    // 300 pass yds, 2 pass TD, 1 INT, 40 rush yds, 5 rec, 60 rec yds, 1 rec TD
+    const line = { passingYards: 300, passingTd: 2, interception: 1, rushingYards: 40, reception: 5, receivingYards: 60, receivingTd: 1 };
+    expect(scoreStatLine(line, SCORING_PRESETS.standard.rules)).toBe(12 + 8 - 2 + 4 + 0 + 6 + 6);
+    expect(scoreStatLine(line, SCORING_PRESETS.halfPpr.rules)).toBe(34 + 2.5);
+    expect(scoreStatLine(line, SCORING_PRESETS.ppr.rules)).toBe(34 + 5);
+  });
+
+  it("ignores stats the league doesn't score and rounds to cents", () => {
+    expect(scoreStatLine({ passingYards: 333 }, { passingYards: 0.04 })).toBe(13.32);
+    expect(scoreStatLine({ reception: 9 }, { passingTd: 4 })).toBe(0);
+  });
+
+  it("round-trips rules through database rows", () => {
+    const rows = rulesToRows(SCORING_PRESETS.ppr.rules);
+    expect(rows.find((r) => r.statKey === "reception")?.points).toBe(1);
+    expect(rulesFromRows([...rows, { statKey: "notAStat", points: 99 }])).toEqual(SCORING_PRESETS.ppr.rules);
+  });
+});
+
+describe("draft", () => {
+  it("snakes the order", () => {
+    const slots = snakeOrder(["a", "b", "c"], 3);
+    expect(slots.map((s) => s.teamSeasonId).join("")).toBe("abccbaabc");
+    expect(slots[3]).toEqual({ round: 2, pickNumber: 4, teamSeasonId: "c" });
+    expect(slots).toHaveLength(9);
+  });
+
+  it("roster size is the number of rounds", () => {
+    expect(rosterSize({ qbSlots: 1, rbSlots: 2, wrSlots: 2, teSlots: 1, flexSlots: 1, benchSlots: 6 })).toBe(13);
+  });
+
+  it("shuffle is a permutation and deterministic under a fixed rng", () => {
+    const out = shuffle(["a", "b", "c", "d"], () => 0.5);
+    expect([...out].sort()).toEqual(["a", "b", "c", "d"]);
+    expect(shuffle(["a", "b", "c", "d"], () => 0.5)).toEqual(out);
+  });
+
+  it("auto-pick fills starters before taking a luxury pick", () => {
+    const slots = { qbSlots: 1, rbSlots: 2, wrSlots: 2, teSlots: 1, flexSlots: 1, benchSlots: 6 };
+    const board = [
+      { id: "qb2", position: "QB" },
+      { id: "rb1", position: "RB" },
+      { id: "wr1", position: "WR" },
+    ];
+    // Already has a QB → skips the higher-ranked QB, takes the RB (an unfilled starter).
+    expect(autoPick(board, { QB: 1 }, slots)?.id).toBe("rb1");
+    // Starters full everywhere → best available under the cap; QB cap is 2 so qb2 is fine.
+    expect(autoPick(board, { QB: 1, RB: 2, WR: 2, TE: 1 }, slots)?.id).toBe("qb2");
+    // At the QB cap → skips to the RB.
+    expect(autoPick(board, { QB: 2, RB: 2, WR: 2, TE: 1 }, slots)?.id).toBe("rb1");
+    expect(positionCap("RB", slots)).toBe(2 + 1 + 1);
+    expect(positionCap("K", slots)).toBe(0);
+    expect(autoPick([], {}, slots)).toBeNull();
+  });
+});
+
+describe("schedule", () => {
+  it("every team plays exactly once a week, and everyone once per cycle", () => {
+    const teams = ["a", "b", "c", "d", "e", "f"];
+    const games = roundRobin(teams, 5); // one full cycle for 6 teams
+    for (let week = 1; week <= 5; week++) {
+      const inWeek = games.filter((g) => g.week === week).flatMap((g) => [g.homeId, g.awayId]);
+      expect([...inWeek].sort()).toEqual([...teams].sort());
+    }
+    const pairs = new Set(games.map((g) => [g.homeId, g.awayId].sort().join("-")));
+    expect(pairs.size).toBe(15); // C(6,2)
+  });
+
+  it("gives an odd league one bye per week and cycles past one round-robin", () => {
+    const games = roundRobin(["a", "b", "c"], 4);
+    expect(games.filter((g) => g.week === 1)).toHaveLength(1);
+    expect(games).toHaveLength(4);
+    // week 4 repeats week 1's pairing with home/away flipped
+    const w1 = games.find((g) => g.week === 1)!;
+    const w4 = games.find((g) => g.week === 4)!;
+    expect([w4.homeId, w4.awayId]).toEqual([w1.awayId, w1.homeId]);
+  });
+
+  it("needs two teams", () => {
+    expect(roundRobin(["a"], 3)).toEqual([]);
+  });
+});
+
+describe("standings", () => {
+  const m = (week: number, homeId: string, awayId: string, homeScore: number | null, awayScore: number | null): ScoredMatchup => ({
+    week,
+    homeId,
+    awayId,
+    homeScore,
+    awayScore,
+  });
+  const games = [
+    m(1, "a", "b", 120, 100),
+    m(1, "c", "d", 90, 95),
+    m(2, "a", "c", 110, 130),
+    m(2, "b", "d", 100, 100),
+    m(3, "a", "d", null, null), // not played yet
+  ];
+
+  it("computes records, points and streaks; unplayed games don't count", () => {
+    const table = computeStandings(["a", "b", "c", "d"], games);
+    const byId = Object.fromEntries(table.map((s) => [s.teamId, s]));
+    expect(byId.a).toMatchObject({ wins: 1, losses: 1, ties: 0, pointsFor: 230, pointsAgainst: 230, streak: "L1" });
+    expect(byId.d).toMatchObject({ wins: 1, losses: 0, ties: 1, pointsFor: 195, streak: "T1" });
+    expect(byId.c).toMatchObject({ wins: 1, losses: 1, streak: "W1" });
+  });
+
+  it("orders by win percentage, then head-to-head, then points for", () => {
+    const table = computeStandings(["a", "b", "c", "d"], games);
+    expect(table.map((s) => s.teamId)).toEqual(["d", "c", "a", "b"]);
+    // c and a are both 1-1: c beat a head-to-head, so c ranks above a despite fewer points.
+    expect(headToHead(games, "c", "a")).toMatchObject({ wins: 1, losses: 0 });
+  });
+
+  it("streaks", () => {
+    expect(streakOf([])).toBe("—");
+    expect(streakOf(["W", "W", "L", "W", "W", "W"])).toBe("W3");
+    expect(streakOf(["W", "L"])).toBe("L1");
+  });
+
+  it("playoff seeding with byes", () => {
+    expect(seedPlayoffs(6)).toEqual([
+      { round: 1, homeSeed: 1, awaySeed: null },
+      { round: 1, homeSeed: 2, awaySeed: null },
+      { round: 1, homeSeed: 3, awaySeed: 6 },
+      { round: 1, homeSeed: 4, awaySeed: 5 },
+    ]);
+    expect(seedPlayoffs(4)).toHaveLength(2);
+    expect(() => seedPlayoffs(5)).toThrow();
+    // After round 1 of a 6-team bracket: 1, 2 (byes) + winners 3 and 5 → 1v5, 2v3.
+    expect(nextPlayoffRound(1, [5, 1, 3, 2])).toEqual([
+      { round: 2, homeSeed: 1, awaySeed: 5 },
+      { round: 2, homeSeed: 2, awaySeed: 3 },
+    ]);
+  });
+
+  it("finds the notable games", () => {
+    const { highestScoring, closest, biggestBlowouts } = notableMatchups(games, 1);
+    expect(highestScoring[0]).toMatchObject({ week: 2, homeId: "a", awayId: "c" });
+    expect(closest[0]).toMatchObject({ week: 2, homeId: "b", awayId: "d" });
+    expect(biggestBlowouts[0]).toMatchObject({ week: 1, homeId: "a", awayId: "b" });
+  });
+});
+
+describe("standings tiebreak is deterministic under circular head-to-head", () => {
+  const m = (week: number, homeId: string, awayId: string, homeScore: number, awayScore: number): ScoredMatchup => ({ week, homeId, awayId, homeScore, awayScore });
+  // a beat b, b beat c, c beat a — all 1-1 among themselves. d is 0-3, e is 3-0.
+  const games = [
+    m(1, "a", "b", 100, 90),
+    m(2, "b", "c", 100, 90),
+    m(3, "c", "a", 100, 90),
+    m(4, "e", "d", 100, 90),
+    m(5, "e", "d", 100, 90),
+    m(6, "e", "d", 100, 90),
+  ];
+  // Points for: a 190, b 190, c 190 → all equal too; fall through to id.
+  it("gives the same order for any input order", () => {
+    const orders = [
+      ["a", "b", "c", "d", "e"],
+      ["c", "b", "a", "e", "d"],
+      ["e", "d", "c", "a", "b"],
+    ].map((ids) => computeStandings(ids, games).map((s) => s.teamId));
+    expect(orders[1]).toEqual(orders[0]);
+    expect(orders[2]).toEqual(orders[0]);
+    expect(orders[0]).toEqual(["e", "a", "b", "c", "d"]);
+  });
+
+  it("uses record against the tied group, then points for", () => {
+    // x, y, z all 2-1 overall; x beat both y and z (2-0 vs group) → x first; y beat z → y second.
+    const g2 = [
+      m(1, "x", "y", 100, 90),
+      m(2, "x", "z", 100, 90),
+      m(3, "y", "z", 120, 90),
+      m(4, "w", "x", 100, 90), // x loses to w
+      m(5, "w", "y", 100, 90),
+      m(6, "w", "z", 90, 100), // z beats w
+    ];
+    const table = computeStandings(["w", "x", "y", "z"], g2).map((s) => s.teamId);
+    // w: 2-1, x: 2-1, y: 1-2, z: 1-2.  w vs x: x lost to w → w ahead of x. y vs z: y beat z → y ahead.
+    expect(table).toEqual(["w", "x", "y", "z"]);
+  });
+});

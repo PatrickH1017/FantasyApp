@@ -23,6 +23,13 @@ export const env = {
   /** How many skill-position players (by Sleeper search rank) show on the homepage. */
   trackedPlayerLimit: int("TRACKED_PLAYER_LIMIT", 100),
 
+  /**
+   * How deep the stored player list goes (by Sleeper search rank). Players between the
+   * tracked limit and this are the fantasy draft pool: stored, draftable, but not on the
+   * homepage and never seeded. 12 teams × 16 rounds needs 192; 400 leaves headroom.
+   */
+  draftPoolLimit: int("DRAFT_POOL_LIMIT", 400),
+
   /** Post a pinned "season discussion" thread for every newly tracked player. */
   seedIntroThreads: bool("SEED_INTRO_THREADS", true),
 

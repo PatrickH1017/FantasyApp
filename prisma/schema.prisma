@@ -49,6 +49,9 @@ model User {
   passwordResets    PasswordReset[]
   leagueWinnerPicks LeagueWinnerPick[]
   bracketVotes      BracketVote[]
+  // Fantasy hosting (Decision §9): leagues this user runs, franchises this user owns.
+  commissionedLeagues FantasyLeague[]
+  fantasyTeams        FantasyTeam[]
   badges            UserBadge[]
 }
 
@@ -305,6 +308,9 @@ model Player {
   bracketHome       BracketMatch[] @relation("BracketHome")
   bracketAway       BracketMatch[] @relation("BracketAway")
   bracketWins       BracketMatch[] @relation("BracketWinner")
+  fantasyDraftPicks    FantasyDraftPick[]
+  fantasyRosterEntries FantasyRosterEntry[]
+  seasonStats          PlayerSeasonStat[]
   notificationRules NotificationRule[]
   notifications     Notification[]
 
@@ -363,4 +369,215 @@ model Comment {
 
   @@index([threadId, createdAt])
   @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------------------
+// Fantasy league hosting (Decision §9). LeagueWinner as an actual host: private leagues
+// that draft, set lineups, get scored, and keep franchise history across years. Nothing
+// here is user-facing yet — the admin-only /fantasy preview is the only entry point, and
+// PlayerSeasonStat stays empty until a real stats feed is paid for. Every model carries
+// the `Fantasy` prefix so nothing collides with the site-wide League Winner award.
+// ---------------------------------------------------------------------------------------
+
+model FantasyLeague {
+  id             String   @id @default(cuid())
+  name           String
+  commissionerId String
+  commissioner   User     @relation(fields: [commissionerId], references: [id])
+  // Members join with this; regenerating it invalidates old invites.
+  inviteCode     String   @unique
+  // Roster construction. Plain columns: standard lineups don't need infinite flexibility.
+  qbSlots        Int      @default(1)
+  rbSlots        Int      @default(2)
+  wrSlots        Int      @default(2)
+  teSlots        Int      @default(1)
+  flexSlots      Int      @default(1)
+  benchSlots     Int      @default(6)
+  irSlots        Int      @default(1)
+  regularSeasonWeeks Int  @default(14)
+  playoffTeams   Int      @default(6)
+  playoffWeeks   Int      @default(3)
+  createdAt      DateTime @default(now())
+  scoringRules   FantasyScoringRule[]
+  seasons        FantasyLeagueSeason[]
+  teams          FantasyTeam[]
+}
+
+// One row per stat the league scores: ("passingTd", 4), ("reception", 1) … Standard /
+// half-PPR / PPR / custom are all just different sets of rows. Keys are catalogued in
+// src/lib/fantasy/scoring.ts.
+model FantasyScoringRule {
+  leagueId String
+  league   FantasyLeague @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  statKey  String
+  points   Float
+
+  @@id([leagueId, statKey])
+}
+
+enum FantasySeasonStatus {
+  SETUP
+  DRAFTING
+  IN_SEASON
+  PLAYOFFS
+  COMPLETE
+}
+
+// A league re-runs this every year; it's what lets a franchise accumulate history.
+model FantasyLeagueSeason {
+  id          String              @id @default(cuid())
+  leagueId    String
+  league      FantasyLeague       @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  year        Int
+  status      FantasySeasonStatus @default(SETUP)
+  createdAt   DateTime            @default(now())
+  teamSeasons FantasyTeamSeason[]
+  draft       FantasyDraft?
+  matchups    FantasyMatchup[]
+
+  @@unique([leagueId, year])
+}
+
+// The persistent franchise — stable across years so career stats attach to one row. The
+// owner is optional so a commissioner can create every franchise up front and members
+// claim theirs by invite.
+model FantasyTeam {
+  id        String        @id @default(cuid())
+  leagueId  String
+  league    FantasyLeague @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  ownerId   String?
+  owner     User?         @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  name      String
+  createdAt DateTime      @default(now())
+  seasons   FantasyTeamSeason[]
+
+  @@unique([leagueId, ownerId])
+}
+
+// A franchise's entry in one season. Record and points are denormalized the same way as
+// Thread.score — recomputed from FantasyMatchup, never incremented (Decision §3).
+model FantasyTeamSeason {
+  id             String              @id @default(cuid())
+  teamId         String
+  team           FantasyTeam         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  leagueSeasonId String
+  leagueSeason   FantasyLeagueSeason @relation(fields: [leagueSeasonId], references: [id], onDelete: Cascade)
+  // Team names change year to year, so the name of record lives here.
+  name           String
+  wins           Int                 @default(0)
+  losses         Int                 @default(0)
+  ties           Int                 @default(0)
+  pointsFor      Float               @default(0)
+  pointsAgainst  Float               @default(0)
+  draftPosition  Int?
+  finalRank      Int?
+  madePlayoffs   Boolean             @default(false)
+  isChampion     Boolean             @default(false)
+  draftPicks     FantasyDraftPick[]
+  roster         FantasyRosterEntry[]
+  homeMatchups   FantasyMatchup[]    @relation("MatchupHome")
+  awayMatchups   FantasyMatchup[]    @relation("MatchupAway")
+
+  @@unique([teamId, leagueSeasonId])
+}
+
+enum FantasyDraftType {
+  SNAKE
+  AUCTION
+}
+
+enum FantasyDraftStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETE
+}
+
+model FantasyDraft {
+  id               String              @id @default(cuid())
+  leagueSeasonId   String              @unique
+  leagueSeason     FantasyLeagueSeason @relation(fields: [leagueSeasonId], references: [id], onDelete: Cascade)
+  type             FantasyDraftType    @default(SNAKE)
+  status           FantasyDraftStatus  @default(SCHEDULED)
+  scheduledAt      DateTime?
+  pickClockSeconds Int                 @default(90)
+  picks            FantasyDraftPick[]
+}
+
+// Where every player was selected — the answer survives whatever the roster becomes later.
+model FantasyDraftPick {
+  id           String            @id @default(cuid())
+  draftId      String
+  draft        FantasyDraft      @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  round        Int
+  pickNumber   Int
+  teamSeasonId String
+  teamSeason   FantasyTeamSeason @relation(fields: [teamSeasonId], references: [id], onDelete: Cascade)
+  playerId     String
+  player       Player            @relation(fields: [playerId], references: [id])
+  pickedAt     DateTime          @default(now())
+
+  @@unique([draftId, pickNumber])
+  @@unique([draftId, playerId])
+}
+
+enum FantasyAcquisition {
+  DRAFT
+  WAIVER
+  TRADE
+  FREE_AGENT
+}
+
+// Current roster membership; becomes "last known roster" once the season ends. A full
+// waiver/trade transaction log is future scope.
+model FantasyRosterEntry {
+  teamSeasonId String
+  teamSeason   FantasyTeamSeason  @relation(fields: [teamSeasonId], references: [id], onDelete: Cascade)
+  playerId     String
+  player       Player             @relation(fields: [playerId], references: [id])
+  acquiredVia  FantasyAcquisition @default(DRAFT)
+  acquiredAt   DateTime           @default(now())
+
+  @@id([teamSeasonId, playerId])
+}
+
+// One head-to-head. Scores are null until the week is scored.
+model FantasyMatchup {
+  id               String              @id @default(cuid())
+  leagueSeasonId   String
+  leagueSeason     FantasyLeagueSeason @relation(fields: [leagueSeasonId], references: [id], onDelete: Cascade)
+  week             Int
+  homeTeamSeasonId String
+  homeTeamSeason   FantasyTeamSeason   @relation("MatchupHome", fields: [homeTeamSeasonId], references: [id], onDelete: Cascade)
+  awayTeamSeasonId String
+  awayTeamSeason   FantasyTeamSeason   @relation("MatchupAway", fields: [awayTeamSeasonId], references: [id], onDelete: Cascade)
+  homeScore        Float?
+  awayScore        Float?
+  isPlayoff        Boolean             @default(false)
+  playoffRound     Int?
+
+  @@unique([leagueSeasonId, week, homeTeamSeasonId])
+  @@index([leagueSeasonId, week])
+}
+
+// Global, one row per player per year, shared by every league that rostered them. Stays
+// empty until a real stats feed exists — the only thing "no money spent" actually blocks.
+model PlayerSeasonStat {
+  playerId         String
+  player           Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  season           Int
+  gamesPlayed      Int      @default(0)
+  fantasyPointsStd Float    @default(0)
+  fantasyPointsPpr Float    @default(0)
+  passingYards     Int      @default(0)
+  passingTds       Int      @default(0)
+  interceptions    Int      @default(0)
+  rushingYards     Int      @default(0)
+  rushingTds       Int      @default(0)
+  receptions       Int      @default(0)
+  receivingYards   Int      @default(0)
+  receivingTds     Int      @default(0)
+  fumblesLost      Int      @default(0)
+  updatedAt        DateTime @updatedAt
+
+  @@id([playerId, season])
 }

@@ -297,6 +297,144 @@ official posts are recognisable in every list, not just on this tab.
   bot author label) and shows the "source ↗" link when `sourceUrl` is set, so News &
   Injury needs no new row component.
 
+### 9. Fantasy league hosting — full hosting, planned now, built for real next season
+
+**Decision:** LeagueWinner becomes an actual fantasy football host — leagues draft, set
+lineups, and get scored here, not on Sleeper/ESPN/Yahoo. This is a deliberate reversal of
+Decision §4 ("rosters are a watchlist, not league management"). The scope is the real
+thing: draft rooms, weekly lineups, live scoring, waivers/trades, standings/playoffs —
+not a stats-only layer over an imported Sleeper league (that lighter option was on the
+table and explicitly turned down in favor of this).
+
+**Status (2026-09-12): foundation built, still admin-only.** The schema below exists as
+migration `20260912050000_fantasy_hosting` (with one tweak: `FantasyTeam.ownerId` is
+optional, so a commissioner can create every franchise up front and members claim theirs by
+invite). On top of it:
+- **Pure engine, tested** (`src/lib/fantasy/`): scoring rules × stats → points with
+  Standard / Half-PPR / PPR presets; snake draft order and an auto-drafter that fills
+  starters first; round-robin schedule generation (odd leagues get byes); standings with a
+  *deterministic* tiebreak (win pct → record against the whole tied group → points for —
+  pairwise head-to-head was tried first and produced different orders from different input
+  orders when three teams beat each other in a circle); playoff seeding with byes for 4/6/8
+  teams and re-seeding each round; streaks; notable-game finders.
+- **Season lifecycle** (`src/lib/fantasy/service.ts`): open season → lottery + draft →
+  rosters + schedule → scoring (typed in, or *simulated* from roster strength until a stats
+  feed exists) → playoffs → champion, with `FantasyTeamSeason` records recomputed from
+  matchups, never incremented (Decision §3).
+- **Admin preview at `/fantasy`** (gated per page by `requireFantasyAdmin()` — a
+  layout-only gate leaked page data through streaming): create a league, add franchises,
+  run a season end to end, franchise history with all-time table, champions, points
+  record, head-to-head grid, notable games. Reached from "🏈 Fantasy mode" in the admin's
+  user menu. Verified end to end with a 10-team demo league ("The Boys League", 2026).
+- **Draft pool**: the daily player sync now also stores players ranked between
+  `TRACKED_PLAYER_LIMIT` and `DRAFT_POOL_LIMIT` (default 400) as untracked rows — no pages
+  promoted, no seed threads — so a 12-team, 16-round draft has enough players. A draft
+  that exhausts the pool finalizes with short rosters rather than stalling.
+
+The two hard constraints from the owner still hold:
+- **No money spent.** Live scoring needs a real paid stats feed (SportsDataIO, Sportradar,
+  Genius Sports — free/unofficial sources like Sleeper's or ESPN's aren't reliable enough
+  to be the source of truth for someone's league). Don't integrate one. Build everything
+  around an empty `PlayerSeasonStat` table (below) that a real feed fills in later.
+- **Nothing user-facing before next season, at the earliest.** No public route creates or
+  joins a league. The one exception, added on request: an **admin-only preview view**
+  (gate with `isAdmin()` from `src/lib/permissions.ts`, `notFound()` for everyone else —
+  same pattern as other admin-gated surfaces) so the owner can see the schema/data taking
+  shape without it being reachable by anyone else. Build the page at its real future URL
+  (e.g. `/fantasy`) rather than under an `/admin/*` prefix, so launching later is just
+  deleting the gate, not moving routes.
+
+**Why full hosting instead of importing Sleeper data:** the owner's call, made with the
+tradeoffs on the table — existing leagues are sticky (nobody re-drafts an established
+league onto a new platform lightly) and live scoring is the hardest, least forgiving part
+to get right (wrong during the Sunday 1pm slate is a trust-ending bug, not a patch-later
+one). Building the real thing is a multi-month effort with a real recurring data-feed
+cost once it's time to turn scoring on — accepted knowingly, not an oversight.
+
+**Why build the schema now instead of waiting:** the stats the owner actually wants —
+head-to-head history, best/worst matchups, championships, points-forward records — are
+only interesting once there's *history*. A league that starts hosting with zero past
+seasons launches with an empty stats page no matter how good the stats engine is. Standing
+up the schema now means a league's first hosted season already has somewhere to land, and
+nothing about the "don't spend money, don't launch yet" constraint is violated by having
+empty tables exist.
+
+**Naming note:** every model below is prefixed `Fantasy` specifically to avoid confusion
+with the *existing*, unrelated "League Winner" feature (§7) — that's a site-wide annual
+pick-the-winner bracket game with its own `Season`/`BracketMatch` models; this is real,
+private, per-group fantasy leagues. Don't reuse `Season`, `Team`, `Draft`, `League`, or
+`Match` unprefixed — those names are taken or too ambiguous.
+
+**Schema sketch (all new, nothing existing changes shape):**
+```
+FantasyLeague        id, name, commissionerId (User), inviteCode (unique),
+                      roster slot counts (qbSlots/rbSlots/wrSlots/teSlots/flexSlots/
+                      benchSlots/irSlots — plain columns; standard construction doesn't
+                      need to be infinitely flexible on day one), regularSeasonWeeks,
+                      playoffTeams, playoffWeeks, createdAt
+FantasyScoringRule    fantasyLeagueId, statKey (String, e.g. "passingTd"), points (Float)
+                      — @@id([fantasyLeagueId, statKey]). Normalized rather than fixed
+                      columns so standard/PPR/half-PPR/custom scoring is just rows, no
+                      schema change. Empty until someone configures a league.
+FantasyLeagueSeason   fantasyLeagueId, year, status (SETUP|DRAFTING|IN_SEASON|PLAYOFFS|
+                      COMPLETE) — @@unique([fantasyLeagueId, year]). One league re-runs
+                      this every year; it's what lets a franchise accumulate career stats.
+FantasyTeam           fantasyLeagueId, ownerId (User), createdAt —
+                      @@unique([fantasyLeagueId, ownerId]). The persistent "franchise" —
+                      stable across years so career/all-time stats attach to one row.
+FantasyTeamSeason     fantasyTeamId, fantasyLeagueSeasonId, name (team name — this
+                      changes yearly, so it lives here not on FantasyTeam), wins/losses/
+                      ties, pointsFor/pointsAgainst (denormalized like Thread.score —
+                      recomputed from FantasyMatchup, never incremented, per Decision §3),
+                      finalRank, madePlayoffs, isChampion, draftPosition
+FantasyDraft          fantasyLeagueSeasonId (unique, 1:1), type (SNAKE|AUCTION),
+                      status (SCHEDULED|IN_PROGRESS|COMPLETE), scheduledAt,
+                      pickClockSeconds
+FantasyDraftPick      fantasyDraftId, round, pickNumber, fantasyTeamSeasonId,
+                      playerId (Player), pickedAt — @@unique([fantasyDraftId,
+                      pickNumber]). This is what answers "where was each player selected,"
+                      independent of what the roster looks like later.
+FantasyRosterEntry    fantasyTeamSeasonId, playerId (Player), acquiredVia
+                      (DRAFT|WAIVER|TRADE|FREE_AGENT), acquiredAt —
+                      @@id([fantasyTeamSeasonId, playerId]). Current membership; becomes
+                      "last known roster" once a season ends and nothing else moves. A
+                      full waiver/trade transaction log is future scope, not this pass.
+FantasyMatchup        fantasyLeagueSeasonId, week, homeTeamSeasonId/awayTeamSeasonId
+                      (both FantasyTeamSeason — needs named relations, e.g. "MatchupHome"/
+                      "MatchupAway", same pattern as BracketMatch's home/away/winner),
+                      homeScore, awayScore, isPlayoff, playoffRound
+PlayerSeasonStat      playerId (Player), season (year), gamesPlayed,
+                      fantasyPointsStd/fantasyPointsPpr, and a handful of base counting
+                      stats (passingYards/Tds, rushingYards/Tds, receptions,
+                      receivingYards/Tds) — @@id([playerId, season]). Global, one row per
+                      player per year, shared by every league that rostered them — not
+                      duplicated per league. Stays empty until a real stats feed exists;
+                      that's the only piece "no money spent" actually blocks.
+```
+
+**How the requested stats derive from this — nothing extra to store:**
+- **Previous rosters, where each player was picked:** `FantasyDraftPick` for draft slot,
+  `FantasyRosterEntry` for who ended up on the roster.
+- **A player's stats that season:** `PlayerSeasonStat` joined on player + year — reusable
+  everywhere (player pages could show it too, not just fantasy).
+- **Team record, record against each specific opponent:** both computed from
+  `FantasyMatchup` rows — overall record is a simple aggregate; per-opponent record is the
+  same aggregate grouped by the other `FantasyTeamSeason`'s parent `FantasyTeam`. Nothing
+  needs to be stored per opponent-pair.
+- **Best/worst matches:** `FantasyMatchup` ordered by combined score or by margin.
+- **Playoff appearances, championships:** `FantasyTeamSeason.madePlayoffs` /
+  `.isChampion` counted across every season under one `FantasyTeam`.
+- **Most-points-forward-in-a-season award:** `FantasyTeamSeason.pointsFor` ordered
+  descending, scoped to the league (or to one franchise for a personal-best version).
+  No separate "Award" table — matches the project's existing recompute-over-store
+  philosophy (Decision §3) rather than inventing redundant stored state.
+
+**Not built yet, deliberately:** real scoring (`PlayerSeasonStat` × `FantasyScoringRule`
+per week — `scoreStatLine()` is ready, the stats feed is not), a live draft room (the
+engine has `autoPick`; the room needs human picks on a clock), lineups (starters vs bench
+each week), waivers/trades, and members joining by invite code with commissioner/member
+permissions replacing the admin gate. Going public = those, in roughly that order.
+
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
 **Decision:** `Thread.score` stays as a column so "Top" is an index scan
@@ -469,3 +607,6 @@ Practical checklist for that Sunday:
    preferred tiebreak is average PPG; that needs a stats feed — see §7.
 6. **"News & Injury" homepage tab.** Built — see §8. Possible follow-up: the same tab on
    player pages (a "News" filter next to Top/Recent), if people want it there too.
+7. **Fantasy league hosting.** Foundation built — schema, tested engine, season lifecycle,
+   and the admin-only `/fantasy` preview (see §9 for the status list and what going public
+   still needs). Constraints unchanged: no paid stats feed, nothing user-facing this season.

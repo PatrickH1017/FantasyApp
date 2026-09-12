@@ -65,6 +65,11 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   Phones get a fixed bottom tab bar (`MobileTabBar`); pages need no extra bottom padding
   (the layout adds it). The manifest/icons come from `src/app/manifest.ts` + `npm run icons`.
   Stacked cards, big tap targets, no hover-only affordances. Check layouts at 375px.
+- Fantasy hosting (`/fantasy`, DESIGN_NOTES §9) is admin-only until next season: every page
+  under it calls `requireFantasyAdmin()` *before fetching anything* (a layout-only gate
+  leaks page data through streaming). Rules are pure in `src/lib/fantasy/*` with tests;
+  `service.ts` is the lifecycle and must stay free of `server-only` (it runs from tsx).
+  Standings tiebreaks must be deterministic — never a pairwise head-to-head comparator.
 
 ## Environment
 
