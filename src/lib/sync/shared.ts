@@ -6,7 +6,15 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { PlayerSnapshot, SeedThread } from "@/lib/sync/seeds";
 import { notifyNewThreads } from "@/lib/notifications/dispatch";
 
+/** Who gets a homepage spot and news threads: skill positions only. */
 export const TRACKED_POSITIONS = new Set(["QB", "RB", "WR", "TE"]);
+/** Who a hosted fantasy league can draft: the above plus kickers and team defenses. */
+export const POOL_POSITIONS = new Set(["QB", "RB", "WR", "TE", "K", "DEF"]);
+/**
+ * Sleeper gives defenses no search_rank. They get a synthetic block after every real
+ * player, alphabetical by team, so they're orderable and draftable (and drafted last).
+ */
+export const DEF_RANK_BASE = 1000;
 
 export const playerSnapshotSelect = {
   id: true,

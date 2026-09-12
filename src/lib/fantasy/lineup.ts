@@ -3,7 +3,7 @@
 
 import type { RosterSlots } from "@/lib/fantasy/draft";
 
-export const LINEUP_SLOTS = ["QB", "RB", "WR", "TE", "FLEX", "BN", "IR"] as const;
+export const LINEUP_SLOTS = ["QB", "RB", "WR", "TE", "FLEX", "K", "DEF", "BN", "IR"] as const;
 export type LineupSlot = (typeof LINEUP_SLOTS)[number];
 
 export const SLOT_LABELS: Record<LineupSlot, string> = {
@@ -12,6 +12,8 @@ export const SLOT_LABELS: Record<LineupSlot, string> = {
   WR: "WR",
   TE: "TE",
   FLEX: "FLEX",
+  K: "K",
+  DEF: "D/ST",
   BN: "Bench",
   IR: "IR",
 };
@@ -36,7 +38,7 @@ const IR_ELIGIBLE = new Set(["IR", "PUP", "Out", "Sus", "NA", "DNR"]);
 
 /** How many of each slot the league starts. */
 export function slotCounts(slots: LineupSlots): Record<LineupSlot, number> {
-  return { QB: slots.qbSlots, RB: slots.rbSlots, WR: slots.wrSlots, TE: slots.teSlots, FLEX: slots.flexSlots, BN: Number.POSITIVE_INFINITY, IR: slots.irSlots };
+  return { QB: slots.qbSlots, RB: slots.rbSlots, WR: slots.wrSlots, TE: slots.teSlots, FLEX: slots.flexSlots, K: slots.kSlots, DEF: slots.defSlots, BN: Number.POSITIVE_INFINITY, IR: slots.irSlots };
 }
 
 /** Can this player sit in this slot at all (ignoring how many are already there)? */
@@ -64,7 +66,7 @@ export function defaultLineup(roster: LineupPlayer[], slots: LineupSlots): Assig
   const counts = slotCounts(slots);
   const healthy = roster.filter((p) => !(p.injuryStatus && IR_ELIGIBLE.has(p.injuryStatus))).sort(byRank);
   const placed = new Map<string, LineupSlot>();
-  for (const slot of ["QB", "RB", "WR", "TE"] as const) {
+  for (const slot of ["QB", "RB", "WR", "TE", "K", "DEF"] as const) {
     for (const p of healthy.filter((p) => p.position === slot).slice(0, counts[slot])) placed.set(p.id, slot);
   }
   const flexPool = healthy.filter((p) => !placed.has(p.id) && FLEX_ELIGIBLE.has(p.position));

@@ -11,9 +11,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { draftNext, draftPick, pauseLiveDraft, resumeLiveDraft, toggleAutoPilot } from "@/lib/actions/fantasy";
 import { positionCap } from "@/lib/fantasy/draft";
+import { positionLabel } from "@/lib/fantasy/positions";
 import type { DraftPoolPlayer, DraftRoomPick, DraftRoomState } from "@/lib/queries/fantasy";
 
-const POSITIONS = ["ALL", "QB", "RB", "WR", "TE"] as const;
+const POSITIONS = ["ALL", "QB", "RB", "WR", "TE", "K", "DEF"] as const;
 const POLL_MS = 3000;
 
 type Props = {
@@ -237,7 +238,7 @@ export function DraftRoom({ initial, pool, viewer, commissionerId }: Props) {
                   aria-pressed={position === pos}
                   className={`rounded-full px-2.5 py-1 text-xs font-medium ${position === pos ? "bg-accent text-accent-fg" : "border border-edge text-muted hover:text-fg"}`}
                 >
-                  {pos === "ALL" ? "All" : pos}
+                  {pos === "ALL" ? "All" : positionLabel(pos)}
                 </button>
               ))}
             </div>
@@ -260,7 +261,7 @@ export function DraftRoom({ initial, pool, viewer, commissionerId }: Props) {
                       {p.name}
                     </Link>
                     <div className="text-xs text-muted">
-                      {p.position} · {p.team ?? "FA"}
+                      {positionLabel(p.position)} · {p.team ?? "FA"}
                       {overCap && " · roster full at this spot"}
                     </div>
                   </div>
@@ -337,7 +338,7 @@ function PickRow({ pick, label, teamName }: { pick: DraftRoomPick; label: string
       <span className="min-w-0 flex-1 truncate">
         <span className="font-medium">{pick.player.name}</span>{" "}
         <span className="text-xs text-muted">
-          {pick.player.position} · {pick.player.team ?? "FA"}
+          {positionLabel(pick.player.position)} · {pick.player.team ?? "FA"}
         </span>
       </span>
       <span className="max-w-28 truncate text-xs text-muted">{teamName}</span>
@@ -347,7 +348,7 @@ function PickRow({ pick, label, teamName }: { pick: DraftRoomPick; label: string
 
 /** "1 QB · 2 RB · 1 WR" */
 function describeCounts(counts: Record<string, number>): string {
-  const parts = ["QB", "RB", "WR", "TE"].filter((pos) => counts[pos]).map((pos) => `${counts[pos]} ${pos}`);
+  const parts = ["QB", "RB", "WR", "TE", "K", "DEF"].filter((pos) => counts[pos]).map((pos) => `${counts[pos]} ${positionLabel(pos)}`);
   return parts.length ? parts.join(" · ") : "no picks yet";
 }
 

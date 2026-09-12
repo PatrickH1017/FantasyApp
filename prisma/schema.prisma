@@ -406,6 +406,8 @@ model FantasyLeague {
   wrSlots        Int      @default(2)
   teSlots        Int      @default(1)
   flexSlots      Int      @default(1)
+  kSlots         Int      @default(1)
+  defSlots       Int      @default(1)
   benchSlots     Int      @default(6)
   irSlots        Int      @default(1)
   regularSeasonWeeks Int  @default(14)
@@ -576,6 +578,8 @@ enum FantasyLineupSlot {
   WR
   TE
   FLEX
+  K
+  DEF
   BN
   IR
 }
@@ -660,6 +664,21 @@ model PlayerWeekStat {
   receivingTds        Int      @default(0)
   fumblesLost         Int      @default(0)
   twoPointConversions Int      @default(0)
+  // Kicking
+  fgMadeShort         Int      @default(0) // 0–39 yards
+  fgMadeMid           Int      @default(0) // 40–49
+  fgMadeLong          Int      @default(0) // 50+
+  fgMissed            Int      @default(0)
+  xpMade              Int      @default(0)
+  // Team defense / special teams. pointsAllowed is null for anyone who isn't a DEF; the
+  // scoring tiers (shutout, 1–6, …) are derived from it, not stored.
+  sacks               Int      @default(0)
+  defInterceptions    Int      @default(0)
+  fumbleRecoveries    Int      @default(0)
+  defTds              Int      @default(0)
+  safeties            Int      @default(0)
+  blockedKicks        Int      @default(0)
+  pointsAllowed       Int?
   simulated           Boolean  @default(true)
   updatedAt           DateTime @updatedAt
 

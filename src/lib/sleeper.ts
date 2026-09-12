@@ -11,7 +11,10 @@ const CDN_URL = "https://sleepercdn.com/content/nfl/players/thumb";
 /** The subset of Sleeper's player record that LeagueWinner reads. */
 export type SleeperPlayer = {
   player_id: string;
+  /** Null for team defenses, which only carry first_name ("Houston") + last_name ("Texans"). */
   full_name: string | null;
+  first_name: string | null;
+  last_name: string | null;
   search_full_name: string | null;
   team: string | null;
   position: string | null;
@@ -66,6 +69,11 @@ export async function fetchTrending(
 /** Headshot thumbnail. Returns 403 for players without one — render a fallback on error. */
 export function sleeperPhotoUrl(playerId: string): string {
   return `${CDN_URL}/${playerId}.jpg`;
+}
+
+/** Team logo, for defenses (their player_id is the team abbreviation). */
+export function sleeperTeamLogoUrl(team: string): string {
+  return `https://sleepercdn.com/images/team_logos/nfl/${team.toLowerCase()}.png`;
 }
 
 /** Sleeper's search_rank uses a huge sentinel for "unranked"; treat those as unranked. */

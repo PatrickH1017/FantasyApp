@@ -3,7 +3,7 @@
 /** Most players a team can hold. Real rosters are ~15–17; the extra room is for people in two leagues. */
 export const ROSTER_MAX = 30;
 
-const POSITION_ORDER: Record<string, number> = { QB: 0, RB: 1, WR: 2, TE: 3 };
+import { POSITION_ORDER } from "@/lib/fantasy/positions";
 
 type Sortable = { position: string; searchRank: number | null; name: string };
 

@@ -51,7 +51,7 @@ export type LeagueView = {
   openJoin: boolean;
   maxTeams: number;
   commissioner: { id: string; displayName: string };
-  slots: { qbSlots: number; rbSlots: number; wrSlots: number; teSlots: number; flexSlots: number; benchSlots: number; irSlots: number };
+  slots: { qbSlots: number; rbSlots: number; wrSlots: number; teSlots: number; flexSlots: number; kSlots: number; defSlots: number; benchSlots: number; irSlots: number };
   regularSeasonWeeks: number;
   playoffTeams: number;
   playoffWeeks: number;
@@ -79,7 +79,7 @@ export async function getLeague(leagueId: string): Promise<LeagueView | null> {
     openJoin: l.openJoin,
     maxTeams: l.maxTeams,
     commissioner: l.commissioner,
-    slots: { qbSlots: l.qbSlots, rbSlots: l.rbSlots, wrSlots: l.wrSlots, teSlots: l.teSlots, flexSlots: l.flexSlots, benchSlots: l.benchSlots, irSlots: l.irSlots },
+    slots: { qbSlots: l.qbSlots, rbSlots: l.rbSlots, wrSlots: l.wrSlots, teSlots: l.teSlots, flexSlots: l.flexSlots, kSlots: l.kSlots, defSlots: l.defSlots, benchSlots: l.benchSlots, irSlots: l.irSlots },
     regularSeasonWeeks: l.regularSeasonWeeks,
     playoffTeams: l.playoffTeams,
     playoffWeeks: l.playoffWeeks,
@@ -161,7 +161,7 @@ export async function getSeason(leagueId: string, year: number): Promise<SeasonV
       imported: true,
       importedFrom: true,
       league: {
-        select: { id: true, name: true, regularSeasonWeeks: true, playoffTeams: true, playoffWeeks: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true },
+        select: { id: true, name: true, regularSeasonWeeks: true, playoffTeams: true, playoffWeeks: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true },
       },
       teamSeasons: { select: teamSeasonSelect, orderBy: [{ draftPosition: "asc" }, { name: "asc" }] },
       matchups: { orderBy: [{ week: "asc" }, { playoffRound: "asc" }], select: { id: true, week: true, homeTeamSeasonId: true, awayTeamSeasonId: true, homeScore: true, awayScore: true, isPlayoff: true, playoffRound: true } },
@@ -209,7 +209,7 @@ export async function getTeamRoster(teamSeasonId: string): Promise<TeamRoster | 
           year: true,
           status: true,
           imported: true,
-          league: { select: { id: true, commissionerId: true, regularSeasonWeeks: true, playoffWeeks: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true } },
+          league: { select: { id: true, commissionerId: true, regularSeasonWeeks: true, playoffWeeks: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true } },
         },
       },
       roster: { select: { acquiredVia: true, player: { select: playerSummarySelect } } },
@@ -541,7 +541,7 @@ export type DraftRoomState = {
   serverNow: string;
   rounds: number;
   totalPicks: number;
-  slots: { qbSlots: number; rbSlots: number; wrSlots: number; teSlots: number; flexSlots: number; benchSlots: number };
+  slots: { qbSlots: number; rbSlots: number; wrSlots: number; teSlots: number; flexSlots: number; kSlots: number; defSlots: number; benchSlots: number };
   teams: DraftRoomTeam[];
   picks: DraftRoomPick[];
   onTheClock: DraftSlot | null;
@@ -556,7 +556,7 @@ export async function getDraftRoom(seasonId: string): Promise<DraftRoomState | n
     select: {
       id: true,
       year: true,
-      league: { select: { id: true, name: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true } },
+      league: { select: { id: true, name: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true } },
       teamSeasons: {
         select: { id: true, name: true, draftPosition: true, autoPilot: true, team: { select: { owner: { select: { id: true, displayName: true } } } } },
         orderBy: [{ draftPosition: "asc" }, { name: "asc" }],
@@ -626,7 +626,7 @@ export async function getLineupView(teamSeasonId: string, week: number): Promise
     loadLineup(teamSeasonId, week),
     prisma.fantasyTeamSeason.findUnique({
       where: { id: teamSeasonId },
-      select: { leagueSeason: { select: { league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true, irSlots: true } } } } },
+      select: { leagueSeason: { select: { league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true, irSlots: true } } } } },
     }),
   ]);
   if (!lineup || !team) return null;

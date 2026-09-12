@@ -28,7 +28,7 @@ export const env = {
    * tracked limit and this are the fantasy draft pool: stored, draftable, but not on the
    * homepage and never seeded. 12 teams × 16 rounds needs 192; 400 leaves headroom.
    */
-  draftPoolLimit: int("DRAFT_POOL_LIMIT", 400),
+  draftPoolLimit: int("DRAFT_POOL_LIMIT", 500),
 
   /** Post a pinned "season discussion" thread for every newly tracked player. */
   seedIntroThreads: bool("SEED_INTRO_THREADS", true),

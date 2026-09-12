@@ -7,6 +7,7 @@ import { ReleaseButton, TradePanel } from "@/components/fantasy/RosterMoves";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { getLineupView, getTeamRoster, listSeasonRosters } from "@/lib/queries/fantasy";
 import { ordinal, pointsLabel, recordLabel } from "@/lib/fantasy/history";
+import { positionLabel } from "@/lib/fantasy/positions";
 import { sortRoster } from "@/lib/roster";
 
 type Props = {
@@ -119,8 +120,8 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
                       {p.name}
                     </Link>
                     <div className="text-xs text-muted">
-                      {p.position} · {p.team ?? "FA"}
-                      {p.searchRank != null && ` · Sleeper #${p.searchRank}`}
+                      {positionLabel(p.position)} · {p.team ?? "FA"}
+                      {p.searchRank != null && p.position !== "DEF" && ` · Sleeper #${p.searchRank}`}
                     </div>
                   </div>
                   <div className="text-right text-xs text-muted">

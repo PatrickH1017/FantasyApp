@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AddFreeAgentButton } from "@/components/fantasy/RosterMoves";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { FANTASY_POSITIONS, positionLabel } from "@/lib/fantasy/positions";
 import { getLeague, getTeamRoster, listFreeAgents, listSeasonTeams } from "@/lib/queries/fantasy";
 
 type Props = {
@@ -17,7 +18,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: `Free agents · ${year}` };
 }
 
-const POSITIONS = ["QB", "RB", "WR", "TE"];
+const POSITIONS: string[] = [...FANTASY_POSITIONS];
 
 /**
  * The free-agent pool. Pickups land on the viewer's team; the commissioner (and the admin
@@ -76,7 +77,7 @@ export default async function FreeAgentsPage({ params, searchParams }: Props) {
           <option value="">All</option>
           {POSITIONS.map((pos) => (
             <option key={pos} value={pos}>
-              {pos}
+              {positionLabel(pos)}
             </option>
           ))}
         </select>
@@ -107,7 +108,7 @@ export default async function FreeAgentsPage({ params, searchParams }: Props) {
                 {p.name}
               </Link>
               <div className="text-xs text-muted">
-                {p.position} · {p.team ?? "FA"}
+                {positionLabel(p.position)} · {p.team ?? "FA"}
                 {p.injuryStatus && ` · ${p.injuryStatus}`}
               </div>
             </div>

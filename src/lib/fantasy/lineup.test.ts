@@ -3,7 +3,7 @@ import { defaultLineup, lineupTotals, slotAccepts, sortLineup, validateLineup, t
 import { SCORING_PRESETS, scoreStatLine, statLineFromRow, statRowFromLine } from "./scoring";
 import { seedFrom, seededRandom, simulateStatLine, strengthOf } from "./simulate";
 
-const slots = { qbSlots: 1, rbSlots: 2, wrSlots: 2, teSlots: 1, flexSlots: 1, benchSlots: 6, irSlots: 1 };
+const slots = { qbSlots: 1, rbSlots: 2, wrSlots: 2, teSlots: 1, flexSlots: 1, kSlots: 1, defSlots: 1, benchSlots: 6, irSlots: 1 };
 const p = (id: string, position: string, searchRank: number | null, injuryStatus: string | null = null): LineupPlayer => ({ id, position, searchRank, injuryStatus });
 const roster = [
   p("qb1", "QB", 10),
@@ -16,6 +16,8 @@ const roster = [
   p("wr3", "WR", 20, "Out"),
   p("te1", "TE", 50),
   p("te2", "TE", 150),
+  p("k1", "K", 120),
+  p("def1", "DEF", 1005),
 ];
 
 describe("defaultLineup", () => {
@@ -32,6 +34,8 @@ describe("defaultLineup", () => {
     expect(lineup.get("rb3")).toBe("FLEX");
     expect(lineup.get("te2")).toBe("BN");
     expect(lineup.get("wr3")).toBe("BN");
+    expect(lineup.get("k1")).toBe("K");
+    expect(lineup.get("def1")).toBe("DEF");
     expect(lineup.size).toBe(roster.length);
   });
 
@@ -69,9 +73,14 @@ describe("validateLineup", () => {
     expect(validateLineup([...good, { playerId: "qb1", slot: "BN" }], roster, slots)).toMatch(/twice/);
     expect(validateLineup([...good, { playerId: "ghost", slot: "BN" }], roster, slots)).toMatch(/isn't on this roster/);
   });
-  it("a QB can flex nowhere; RB/WR/TE can", () => {
+  it("a QB can flex nowhere; RB/WR/TE can; K and D/ST only fit their own slot", () => {
     expect(slotAccepts("FLEX", { position: "QB", injuryStatus: null })).toBe(false);
     expect(slotAccepts("FLEX", { position: "TE", injuryStatus: null })).toBe(true);
+    expect(slotAccepts("FLEX", { position: "DEF", injuryStatus: null })).toBe(false);
+    expect(slotAccepts("K", { position: "K", injuryStatus: null })).toBe(true);
+    expect(slotAccepts("DEF", { position: "K", injuryStatus: null })).toBe(false);
+    const bad = good.map((a) => (a.playerId === "def1" ? { ...a, slot: "FLEX" as const } : a));
+    expect(validateLineup(bad, roster, slots)).toMatch(/can't start at FLEX/);
   });
 });
 
@@ -105,7 +114,16 @@ describe("stat rows ↔ stat lines", () => {
     expect(row.passingTds).toBe(2);
     expect(row.receptions).toBe(4);
     expect(row.rushingTds).toBe(0);
+    expect(row.pointsAllowed).toBeNull();
     expect(statLineFromRow(row)).toMatchObject(line);
+  });
+  it("stores a defense's raw points allowed and derives the tier when read back", () => {
+    const row = statRowFromLine({ sack: 2, pointsAllowed: 17 });
+    expect(row.sacks).toBe(2);
+    expect(row.pointsAllowed).toBe(17);
+    const line = statLineFromRow(row);
+    expect(line.pointsAllowed14to20).toBe(1);
+    expect(line.pointsAllowed7to13).toBeUndefined();
   });
 });
 
@@ -139,6 +157,12 @@ describe("simulateStatLine", () => {
     expect(te1).toBeGreaterThan(7);
     expect(avg("RB", 300)).toBeLessThan(7);
     expect(avg("WR", 30)).toBeGreaterThan(avg("WR", 200));
+    const k = avg("K", 120);
+    const def = avg("DEF", 1010);
+    expect(k).toBeGreaterThan(5);
+    expect(k).toBeLessThan(11);
+    expect(def).toBeGreaterThan(4);
+    expect(def).toBeLessThan(10);
   });
   it("strength shrinks with rank and bottoms out", () => {
     expect(strengthOf(1)).toBeGreaterThan(strengthOf(100));

@@ -4,7 +4,9 @@
 // Who gets tracked: the top TRACKED_PLAYER_LIMIT skill-position players by Sleeper's
 // search_rank (a good proxy for "who fantasy managers care about"), plus anyone currently
 // on Sleeper's most-added list. Everyone else keeps their row and page but is hidden
-// from the homepage list (isTracked = false).
+// from the homepage list (isTracked = false). Below the tracked set sits the fantasy draft
+// pool: the next DRAFT_POOL_LIMIT players by rank (kickers included) plus all 32 team
+// defenses — the same dump, so no extra source.
 
 import { env } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
@@ -14,6 +16,7 @@ import {
   fetchTrending,
   normalizeSearchRank,
   sleeperPhotoUrl,
+  sleeperTeamLogoUrl,
   type SleeperPlayer,
 } from "@/lib/sleeper";
 import {
@@ -24,6 +27,8 @@ import {
   type SeedThread,
 } from "@/lib/sync/seeds";
 import {
+  DEF_RANK_BASE,
+  POOL_POSITIONS,
   TRACKED_POSITIONS,
   chunk,
   insertSeeds,
@@ -46,10 +51,20 @@ function isCandidate(p: SleeperPlayer): boolean {
   return Boolean(p.position && TRACKED_POSITIONS.has(p.position) && p.full_name && p.team);
 }
 
+/** Draftable but not tracked: kickers on a roster, and every team defense. */
+function isPoolOnly(p: SleeperPlayer): boolean {
+  if (!p.position || !POOL_POSITIONS.has(p.position) || TRACKED_POSITIONS.has(p.position) || !p.team) return false;
+  return p.position === "DEF" ? Boolean(p.active) : Boolean(p.full_name && p.active);
+}
+
+function nameOf(p: SleeperPlayer): string {
+  return p.full_name ?? [p.first_name, p.last_name].filter(Boolean).join(" ") ?? p.player_id;
+}
+
 function snapshotFromSleeper(p: SleeperPlayer): PlayerSnapshot {
   return {
     id: p.player_id,
-    name: p.full_name!,
+    name: nameOf(p),
     team: p.team,
     position: p.position!,
     injuryStatus: p.injury_status || null,
@@ -65,8 +80,10 @@ function toPlayerRow(
   trendingAdds: number | null,
   now: Date,
   isTracked = true,
+  rankOverride: number | null = null,
 ): Prisma.PlayerUncheckedCreateInput {
   const snap = snapshotFromSleeper(p);
+  const isDefense = p.position === "DEF";
   return {
     id: snap.id,
     name: snap.name,
@@ -77,14 +94,14 @@ function toPlayerRow(
     age: p.age ?? null,
     yearsExp: p.years_exp ?? null,
     depthChartOrder: snap.depthChartOrder,
-    searchRank: normalizeSearchRank(p.search_rank),
+    searchRank: rankOverride ?? normalizeSearchRank(p.search_rank),
     espnId: p.espn_id != null ? String(p.espn_id) : null,
     status: p.status ?? null,
     injuryStatus: snap.injuryStatus,
     injuryBodyPart: snap.injuryBodyPart,
     injuryNotes: snap.injuryNotes,
     newsUpdatedAt: snap.newsUpdatedAt,
-    photoUrl: sleeperPhotoUrl(snap.id),
+    photoUrl: isDefense && p.team ? sleeperTeamLogoUrl(p.team) : sleeperPhotoUrl(snap.id),
     isTracked,
     trendingAdds,
     trendingUpdatedAt: trendingAdds != null ? now : undefined,
@@ -147,17 +164,28 @@ export async function syncPlayers(now: Date = new Date()): Promise<SyncPlayersRe
     upserted += batch.length;
   }
 
-  // 3b. The fantasy draft pool: the next tier by rank, stored but untracked — no homepage
-  //     spot, no seed threads. Keeps drafts from running out of players.
-  const pool = ranked
-    .slice(env.trackedPlayerLimit, env.draftPoolLimit)
-    .map((r) => r.p)
-    .filter((p) => !trackedIds.has(p.player_id));
+  // 3b. The fantasy draft pool: the next tier by rank (skill positions and kickers
+  //     together), stored but untracked — no homepage spot, no seed threads — plus every
+  //     team defense with a synthetic rank. Keeps drafts from running out of players.
+  const poolRanked = Object.values(all)
+    .filter((p) => isCandidate(p) || isPoolOnly(p))
+    .filter((p) => p.position !== "DEF")
+    .map((p) => ({ p, rank: normalizeSearchRank(p.search_rank) }))
+    .filter((r): r is { p: SleeperPlayer; rank: number } => r.rank !== null)
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, env.draftPoolLimit)
+    .map((r) => ({ p: r.p, rank: null as number | null }))
+    .filter((r) => !trackedIds.has(r.p.player_id));
+  const defenses = Object.values(all)
+    .filter((p) => p.position === "DEF" && isPoolOnly(p))
+    .sort((a, b) => a.team!.localeCompare(b.team!))
+    .map((p, i) => ({ p, rank: DEF_RANK_BASE + i + 1 }));
+  const pool = [...poolRanked, ...defenses];
   let pooled = 0;
   for (const batch of chunk(pool, 50)) {
     await prisma.$transaction(
-      batch.map((p) => {
-        const data = toPlayerRow(p, null, now, false);
+      batch.map(({ p, rank }) => {
+        const data = toPlayerRow(p, null, now, false, rank);
         return prisma.player.upsert({ where: { id: data.id }, create: data, update: data });
       }),
     );

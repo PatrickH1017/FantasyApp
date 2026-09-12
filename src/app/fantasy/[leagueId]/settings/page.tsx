@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { CopyButton, DeleteLeagueButton, InviteForm, RegenerateCodeButton, RevokeInviteButton, VisibilityForm } from "@/components/fantasy/FantasyControls";
 import { env } from "@/lib/env";
 import { visibilityLabel } from "@/lib/fantasy/membership";
-import { STAT_KEYS, STAT_LABELS } from "@/lib/fantasy/scoring";
+import { STAT_GROUPS, STAT_LABELS } from "@/lib/fantasy/scoring";
 import { getLeague, listPendingInvites } from "@/lib/queries/fantasy";
 
 type Props = { params: Promise<{ leagueId: string }> };
@@ -86,11 +86,20 @@ export default async function LeagueSettingsPage({ params }: Props) {
 
       <section className="mb-8">
         <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Scoring</h2>
-        <div className="grid grid-cols-2 gap-x-6 gap-y-1 rounded-xl border border-edge bg-card p-3 text-sm sm:grid-cols-3">
-          {STAT_KEYS.filter((k) => league.rules[k] !== undefined).map((k) => (
-            <div key={k} className="flex justify-between gap-2">
-              <span className="text-muted">{STAT_LABELS[k]}</span>
-              <span className="tabular-nums">{league.rules[k]}</span>
+        <div className="space-y-3 rounded-xl border border-edge bg-card p-3 text-sm">
+          {STAT_GROUPS.map((g) => (
+            <div key={g.label}>
+              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{g.label}</div>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
+                {g.keys
+                  .filter((k) => league.rules[k] !== undefined)
+                  .map((k) => (
+                    <div key={k} className="flex justify-between gap-2">
+                      <span className="text-muted">{STAT_LABELS[k]}</span>
+                      <span className="tabular-nums">{league.rules[k]}</span>
+                    </div>
+                  ))}
+              </div>
             </div>
           ))}
         </div>
@@ -108,6 +117,8 @@ export default async function LeagueSettingsPage({ params }: Props) {
               ["TE", s.teSlots],
               ["FLEX (RB/WR/TE)", s.flexSlots],
               ["Bench", s.benchSlots],
+              ["K", s.kSlots],
+              ["D/ST", s.defSlots],
               ["IR", s.irSlots],
               ["Regular-season weeks", league.regularSeasonWeeks],
               ["Playoff teams", league.playoffTeams],

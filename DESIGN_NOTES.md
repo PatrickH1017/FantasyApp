@@ -540,6 +540,30 @@ waiver priority, trade proposals between members, and commissioner/member permis
 replacing the admin gate (the join flow and the per-team rules exist; they're just not
 reachable by non-admins). Going public = those.
 
+**Kickers and team defenses (built 2026-09-12, from the note above that used to sit here):**
+both come from the same free Sleeper dump. Kickers are ordinary players (ranked, named);
+defenses are not — no `full_name`, no `search_rank`, id = team abbreviation — so the sync
+names them "Houston Texans", gives them a synthetic rank block after every real player
+(`DEF_RANK_BASE` + alphabetical, in `src/lib/sync/shared.ts`) and the team logo as their
+photo. They live in the draft pool only (`POOL_POSITIONS`); the homepage's tracked set is
+still skill positions (`TRACKED_POSITIONS`), so no kicker discussion pages appear
+uninvited. The pool is the top `DRAFT_POOL_LIMIT` (now 500) skill players + kickers by rank
+plus all 32 defenses, every day. Leagues have `kSlots` / `defSlots` (default 1 each,
+existing leagues included — their rosters grew by two, to be filled from free agents);
+lineups have K and D/ST slots; the autopilot drafts them with its last picks
+(`autoPick(picksLeft)`), never ahead of a skill player. Scoring follows ESPN's standard —
+FG by distance, XP, missed FG; sacks, takeaways, TDs, safeties, blocked kicks, and
+points-allowed tiers — with the tier a *derived* flag from the raw `pointsAllowed` on
+`PlayerWeekStat`, so the rules stay linear. The migration backfilled those rule rows into
+every existing league. Simulated K ≈ 8, D/ST ≈ 7 a week.
+
+**Same root cause, still genuinely not fixable for free:** live in-game stats (blocked on
+a real feed either way, per the constraint above) and same-day injury-status freshness —
+Sleeper's player dump is deliberately pulled only once a day (`src/lib/sleeper.ts:4`:
+Sleeper's own guidance asks callers not to poll it more often), so injury designations
+here are always "as of this morning," never live. Nothing to build here until a paid feed
+is actually chosen; noted so it isn't mistaken for a bug later.
+
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
 **Decision:** `Thread.score` stays as a column so "Top" is an index scan

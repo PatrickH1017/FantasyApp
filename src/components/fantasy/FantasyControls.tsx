@@ -134,14 +134,16 @@ export function CreateLeagueForm() {
         </label>
       </div>
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted">Roster construction (QB 1 · RB 2 · WR 2 · TE 1 · FLEX 1 · Bench 6 · IR 1)</summary>
-        <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-7">
+        <summary className="cursor-pointer text-muted">Roster construction (QB 1 · RB 2 · WR 2 · TE 1 · FLEX 1 · K 1 · D/ST 1 · Bench 6 · IR 1)</summary>
+        <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-9">
           {field("QB", "qbSlots", 1, 3)}
           {field("RB", "rbSlots", 2, 4)}
           {field("WR", "wrSlots", 2, 4)}
           {field("TE", "teSlots", 1, 3)}
           {field("FLEX", "flexSlots", 1, 3)}
           {field("Bench", "benchSlots", 6, 10)}
+          {field("K", "kSlots", 1, 2)}
+          {field("D/ST", "defSlots", 1, 2)}
           {field("IR", "irSlots", 1, 3)}
         </div>
       </details>

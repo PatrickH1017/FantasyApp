@@ -18,6 +18,13 @@ describe("scoring", () => {
   it("scores a stat line under each preset", () => {
     // 300 pass yds, 2 pass TD, 1 INT, 40 rush yds, 5 rec, 60 rec yds, 1 rec TD
     const line = { passingYards: 300, passingTd: 2, interception: 1, rushingYards: 40, reception: 5, receivingYards: 60, receivingTd: 1 };
+    expect(scoreStatLine({ fgMadeShort: 1, fgMadeMid: 1, fgMadeLong: 1, fgMissed: 1, xpMade: 3 }, SCORING_PRESETS.standard.rules)).toBe(3 + 4 + 5 - 1 + 3);
+    // A defense: 3 sacks, a pick, a fumble, a TD, and 10 points allowed (7–13 tier).
+    expect(scoreStatLine({ sack: 3, defInterception: 1, fumbleRecovery: 1, defTd: 1, pointsAllowed: 10 }, SCORING_PRESETS.standard.rules)).toBe(3 + 2 + 2 + 6 + 4);
+    expect(scoreStatLine({ pointsAllowed: 0 }, SCORING_PRESETS.standard.rules)).toBe(10);
+    expect(scoreStatLine({ pointsAllowed: 41 }, SCORING_PRESETS.standard.rules)).toBe(-4);
+    // No pointsAllowed at all (a skill player) → no tier applies.
+    expect(scoreStatLine({ rushingYards: 10 }, SCORING_PRESETS.standard.rules)).toBe(1);
     expect(scoreStatLine(line, SCORING_PRESETS.standard.rules)).toBe(12 + 8 - 2 + 4 + 0 + 6 + 6);
     expect(scoreStatLine(line, SCORING_PRESETS.halfPpr.rules)).toBe(34 + 2.5);
     expect(scoreStatLine(line, SCORING_PRESETS.ppr.rules)).toBe(34 + 5);
@@ -44,7 +51,7 @@ describe("draft", () => {
   });
 
   it("roster size is the number of rounds", () => {
-    expect(rosterSize({ qbSlots: 1, rbSlots: 2, wrSlots: 2, teSlots: 1, flexSlots: 1, benchSlots: 6 })).toBe(13);
+    expect(rosterSize({ qbSlots: 1, rbSlots: 2, wrSlots: 2, teSlots: 1, flexSlots: 1, kSlots: 1, defSlots: 1, benchSlots: 6 })).toBe(15);
   });
 
   it("shuffle is a permutation and deterministic under a fixed rng", () => {
@@ -54,7 +61,7 @@ describe("draft", () => {
   });
 
   it("auto-pick fills starters before taking a luxury pick", () => {
-    const slots = { qbSlots: 1, rbSlots: 2, wrSlots: 2, teSlots: 1, flexSlots: 1, benchSlots: 6 };
+    const slots = { qbSlots: 1, rbSlots: 2, wrSlots: 2, teSlots: 1, flexSlots: 1, kSlots: 1, defSlots: 1, benchSlots: 6 };
     const board = [
       { id: "qb2", position: "QB" },
       { id: "rb1", position: "RB" },
@@ -67,8 +74,30 @@ describe("draft", () => {
     // At the QB cap → skips to the RB.
     expect(autoPick(board, { QB: 2, RB: 2, WR: 2, TE: 1 }, slots)?.id).toBe("rb1");
     expect(positionCap("RB", slots)).toBe(2 + 1 + 1);
-    expect(positionCap("K", slots)).toBe(0);
+    expect(positionCap("K", slots)).toBe(1);
+    expect(positionCap("DEF", slots)).toBe(1);
+    expect(positionCap("LB", slots)).toBe(0);
     expect(autoPick([], {}, slots)).toBeNull();
+  });
+
+  it("auto-pick leaves the kicker and defense for the last picks", () => {
+    const slots = { qbSlots: 1, rbSlots: 2, wrSlots: 2, teSlots: 1, flexSlots: 1, kSlots: 1, defSlots: 1, benchSlots: 6 };
+    const board = [
+      { id: "k1", position: "K" },
+      { id: "def1", position: "DEF" },
+      { id: "rb9", position: "RB" },
+      { id: "wr9", position: "WR" },
+    ];
+    const full = { QB: 1, RB: 2, WR: 2, TE: 1 };
+    // Plenty of picks left: a bench RB beats the top-ranked kicker even with K/DEF open.
+    expect(autoPick(board, full, slots, 8)?.id).toBe("rb9");
+    // Two picks left and two late slots open: it's time.
+    expect(autoPick(board, full, slots, 2)?.id).toBe("k1");
+    expect(autoPick(board, { ...full, K: 1 }, slots, 1)?.id).toBe("def1");
+    // Both filled: back to skill players; a second kicker is never taken over one.
+    expect(autoPick(board, { ...full, K: 1, DEF: 1 }, slots, 1)?.id).toBe("rb9");
+    // Nothing but late positions left on the board: take them rather than nothing.
+    expect(autoPick([{ id: "k2", position: "K" }], { ...full, K: 1, DEF: 1 }, slots, 3)?.id).toBe("k2");
   });
 });
 

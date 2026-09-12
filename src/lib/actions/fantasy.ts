@@ -78,6 +78,8 @@ const createLeagueSchema = z.object({
   teSlots: z.coerce.number().int().min(0).max(3),
   flexSlots: z.coerce.number().int().min(0).max(3),
   benchSlots: z.coerce.number().int().min(0).max(10),
+  kSlots: z.coerce.number().int().min(0).max(2),
+  defSlots: z.coerce.number().int().min(0).max(2),
   irSlots: z.coerce.number().int().min(0).max(3),
 });
 

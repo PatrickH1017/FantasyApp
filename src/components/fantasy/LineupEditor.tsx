@@ -12,13 +12,14 @@ import { useMemo, useState, useTransition } from "react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { saveTeamLineup } from "@/lib/actions/fantasy";
 import { SLOT_LABELS, isStarterSlot, lineupTotals, slotAccepts, slotCounts, validateLineup, type LineupSlot } from "@/lib/fantasy/lineup";
+import { positionLabel } from "@/lib/fantasy/positions";
 import type { LineupView } from "@/lib/queries/fantasy";
 
 type Props = { lineup: LineupView; leagueId: string; year: number; canEdit: boolean };
 type Player = LineupView["entries"][number]["player"];
 type Row = { key: string; slot: LineupSlot; player: Player | null; points: number | null };
 
-const STARTING: LineupSlot[] = ["QB", "RB", "WR", "TE", "FLEX"];
+const STARTING: LineupSlot[] = ["QB", "RB", "WR", "TE", "FLEX", "K", "DEF"];
 const byRank = (a: Player, b: Player) => (a.searchRank ?? 9999) - (b.searchRank ?? 9999);
 
 export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
@@ -133,7 +134,7 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
                       {row.player.name}
                     </Link>
                     <div className="text-xs text-muted">
-                      {row.player.position} · {row.player.team ?? "FA"}
+                      {positionLabel(row.player.position)} · {row.player.team ?? "FA"}
                       {row.player.injuryStatus && ` · ${row.player.injuryStatus}`}
                     </div>
                   </div>

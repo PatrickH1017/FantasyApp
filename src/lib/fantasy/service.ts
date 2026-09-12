@@ -100,7 +100,7 @@ async function loadDraft(seasonId: string): Promise<DraftState | null> {
   const season = await prisma.fantasyLeagueSeason.findUnique({
     where: { id: seasonId },
     select: {
-      league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true } },
+      league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true } },
       draft: {
         select: {
           id: true,
@@ -211,7 +211,9 @@ export async function makePick(seasonId: string, teamSeasonId: string, playerId:
 async function autoPickNow(state: DraftState, board: Draftable[]): Promise<{ complete: boolean } | null> {
   const slot = onTheClock(state);
   if (!slot) return { complete: true };
-  const choice = autoPick(board, state.takenByTeam.get(slot.teamSeasonId) ?? {}, state.slots);
+  const rounds = rosterSize(state.slots);
+  const made = state.picks.filter((p) => p.teamSeasonId === slot.teamSeasonId).length;
+  const choice = autoPick(board, state.takenByTeam.get(slot.teamSeasonId) ?? {}, state.slots, rounds - made);
   // The pool can run dry before every roster is full; the draft just ends there.
   if (!choice) {
     await finalizeDraft(state.seasonId, state.draft.id);
@@ -342,7 +344,7 @@ export async function loadLineup(teamSeasonId: string, week: number): Promise<Lo
   const team = await prisma.fantasyTeamSeason.findUnique({
     where: { id: teamSeasonId },
     select: {
-      leagueSeason: { select: { league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true, irSlots: true } } } },
+      leagueSeason: { select: { league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true, irSlots: true } } } },
       roster: { select: { player: { select: lineupPlayerSelect } } },
       lineups: { where: { week }, select: { playerId: true, slot: true, points: true } },
     },
@@ -369,7 +371,7 @@ export async function saveLineup(teamSeasonId: string, week: number, assignments
   const team = await prisma.fantasyTeamSeason.findUnique({
     where: { id: teamSeasonId },
     select: {
-      leagueSeason: { select: { status: true, league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true, irSlots: true, regularSeasonWeeks: true, playoffWeeks: true } } } },
+      leagueSeason: { select: { status: true, league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true, irSlots: true, regularSeasonWeeks: true, playoffWeeks: true } } } },
       roster: { select: { player: { select: lineupPlayerSelect } } },
       lineups: { where: { week }, select: { points: true } },
     },
@@ -651,7 +653,7 @@ async function rosterRoom(teamSeasonId: string) {
     where: { id: teamSeasonId },
     select: {
       leagueSeasonId: true,
-      leagueSeason: { select: { status: true, league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true, irSlots: true } } } },
+      leagueSeason: { select: { status: true, league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true, irSlots: true } } } },
       roster: { select: { playerId: true, player: { select: lineupPlayerSelect } } },
     },
   });

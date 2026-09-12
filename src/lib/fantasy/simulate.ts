@@ -30,6 +30,9 @@ export function seededRandom(seed: number): () => number {
 
 export type SimPlayer = { position: string; searchRank: number | null; injuryStatus?: string | null };
 
+/** The only stat-line producers; anyone else on a roster scores nothing. */
+export const SIMULATED_POSITIONS = new Set(["QB", "RB", "WR", "TE", "K", "DEF"]);
+
 const OUT = new Set(["IR", "PUP", "Out", "Sus", "NA", "DNR"]);
 
 /**
@@ -102,6 +105,34 @@ export function simulateStatLine(player: SimPlayer, seed: number): StatLine {
         receivingTd: chance(0.3 * m),
         fumbleLost: chance(0.02),
         twoPointConversion: chance(0.03),
+      };
+    }
+    case "K": {
+      // ~1.8 FG tries and ~2.3 XPs a game; distance mix from league-wide averages.
+      const tries = Math.round(1.8 * (0.5 + rand() * 1.2));
+      const line: StatLine = { fgMadeShort: 0, fgMadeMid: 0, fgMadeLong: 0, fgMissed: 0, xpMade: Math.round(2.3 * (0.4 + rand() * 1.4)) };
+      for (let i = 0; i < tries; i++) {
+        const d = rand();
+        const made = rand() < (d < 0.55 ? 0.95 : d < 0.85 ? 0.85 : 0.7);
+        if (!made) line.fgMissed!++;
+        else if (d < 0.55) line.fgMadeShort!++;
+        else if (d < 0.85) line.fgMadeMid!++;
+        else line.fgMadeLong!++;
+      }
+      return line;
+    }
+    case "DEF": {
+      // Defenses have no Sleeper rank, so every unit is average with game-to-game swing.
+      const good = rand() < 0.5;
+      const pointsAllowed = Math.max(0, Math.round((good ? 14 : 24) + (rand() - 0.5) * 20));
+      return {
+        sack: chance(0.9) + chance(0.7) + chance(0.5) + chance(0.3),
+        defInterception: chance(0.55) + chance(0.2),
+        fumbleRecovery: chance(0.45) + chance(0.15),
+        defTd: chance(0.12),
+        safety: chance(0.03),
+        blockedKick: chance(0.05),
+        pointsAllowed,
       };
     }
     default:
