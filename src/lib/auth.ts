@@ -11,9 +11,9 @@ import { cookies, headers } from "next/headers";
 import { parseBearer } from "@/lib/bearer";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
-import { SESSION_COOKIE, sessionCookieOptions, sessionExpiry } from "@/lib/session-cookie";
+import { SESSION_COOKIE, VIEW_AS_COOKIE, sessionCookieOptions, sessionExpiry } from "@/lib/session-cookie";
 import type { User, UserRole } from "@/generated/prisma/client";
-import type { Role } from "@/lib/permissions";
+import { canViewAs, isRole, type Role } from "@/lib/permissions";
 
 export { SESSION_COOKIE };
 
@@ -21,7 +21,10 @@ export { SESSION_COOKIE };
 export type SessionUser = Pick<User, "id" | "displayName" | "email"> & {
   /** False only for accounts created before email/password sign-in existed. */
   hasPassword: boolean;
+  /** The role everything checks. Lowered by "view as" (see viewAsRole) — never raised. */
   role: Role;
+  /** The role the account really has, so the "view as" switch can always offer the way back. */
+  actualRole: Role;
 };
 
 /**
@@ -87,14 +90,27 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     });
   }
 
+  const actualRole = resolveRole(session.user);
   return {
     id: session.user.id,
     displayName: session.user.displayName,
     email: session.user.email,
     hasPassword: session.user.passwordHash !== null,
-    role: resolveRole(session.user),
+    role: await viewAsRole(actualRole),
+    actualRole,
   };
 });
+
+/**
+ * "View as": the lw_view_as cookie names a role to browse the site as. It can only lower
+ * the real role (an admin as a moderator or user, a moderator as a user) — anything else
+ * is ignored — so it's a preview tool, never an escalation. Bearer-token (app) requests
+ * carry no cookie and are unaffected.
+ */
+async function viewAsRole(actual: Role): Promise<Role> {
+  const wanted = (await cookies()).get(VIEW_AS_COOKIE)?.value;
+  return isRole(wanted) && canViewAs(actual, wanted) ? wanted : actual;
+}
 
 /** The same shape getCurrentUser() returns, for a user we already know (e.g. right after sign-in). */
 export async function loadSessionUser(userId: string): Promise<SessionUser | null> {
@@ -109,6 +125,7 @@ export async function loadSessionUser(userId: string): Promise<SessionUser | nul
     email: user.email,
     hasPassword: user.passwordHash !== null,
     role: resolveRole(user),
+    actualRole: resolveRole(user),
   };
 }
 
@@ -148,5 +165,6 @@ export async function destroySession(): Promise<void> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (token) await revokeToken(token);
+  store.delete(VIEW_AS_COOKIE);
   store.delete(SESSION_COOKIE);
 }

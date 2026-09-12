@@ -7,11 +7,17 @@ import {
   DeleteLeagueButton,
   OpenSeasonButton,
   RemoveFranchiseButton,
+  CopyButton,
+  InviteForm,
+  RegenerateCodeButton,
+  RevokeInviteButton,
+  VisibilityForm,
 } from "@/components/fantasy/FantasyControls";
 import { STAT_KEYS, STAT_LABELS } from "@/lib/fantasy/scoring";
 import { plural } from "@/lib/format";
 import { seasonYearFor } from "@/lib/league-winner";
-import { getLeague, getLeagueHistory } from "@/lib/queries/fantasy";
+import { env } from "@/lib/env";
+import { getLeague, getLeagueHistory, listPendingInvites } from "@/lib/queries/fantasy";
 
 type Props = { params: Promise<{ leagueId: string }> };
 
@@ -32,13 +38,14 @@ const STATUS_LABEL: Record<string, string> = {
 export default async function LeaguePage({ params }: Props) {
   await requireFantasyAdmin();
   const { leagueId } = await params;
-  const [league, history] = await Promise.all([getLeague(leagueId), getLeagueHistory(leagueId)]);
+  const [league, history, invites] = await Promise.all([getLeague(leagueId), getLeagueHistory(leagueId), listPendingInvites(leagueId)]);
   if (!league) notFound();
 
   const nextYear = league.seasons.length > 0 ? Math.max(...league.seasons.map((s) => s.year)) + 1 : seasonYearFor();
   const openSeason = league.seasons.find((s) => s.status !== "COMPLETE");
   const s = league.slots;
   const record = (f: (typeof history.franchises)[number]) => `${f.wins}-${f.losses}${f.ties ? `-${f.ties}` : ""}`;
+  const inviteLink = `${env.baseUrl}/fantasy/join/${league.id}?code=${league.inviteCode}`;
 
   return (
     <main>
@@ -53,9 +60,48 @@ export default async function LeaguePage({ params }: Props) {
           {league.regularSeasonWeeks} weeks + {league.playoffTeams}-team playoffs
         </p>
         <p className="mt-1 text-xs text-muted">
-          Invite code <code className="rounded bg-hover px-1">{league.inviteCode}</code> — how members will claim a franchise once leagues go public.
+          {league.isPublic ? "Public — listed on Open leagues while there's room" : "Private — invite only"} · up to {league.maxTeams} teams
         </p>
       </header>
+
+      <section className="mb-8 rounded-xl border border-dashed border-accent bg-card p-4">
+        <h2 className="mb-3 text-sm font-semibold">Members &amp; invites</h2>
+        <div className="space-y-4">
+          <VisibilityForm leagueId={league.id} isPublic={league.isPublic} maxTeams={league.maxTeams} teamCount={league.teams.length} />
+          <div>
+            <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Invite link</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="max-w-full truncate rounded bg-hover px-2 py-1 text-xs">{inviteLink}</code>
+              <CopyButton text={inviteLink} />
+              <RegenerateCodeButton leagueId={league.id} />
+            </div>
+            <p className="mt-1 text-xs text-muted">Anyone with the link can claim a franchise while there&apos;s room. Text it to the group.</p>
+          </div>
+          <div>
+            <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Invite someone</div>
+            <InviteForm leagueId={league.id} />
+            {invites.length > 0 && (
+              <ul className="mt-2 divide-y divide-edge overflow-hidden rounded-lg border border-edge text-sm">
+                {invites.map((i) => (
+                  <li key={i.id} className="flex items-center gap-3 px-3 py-2">
+                    <span className="min-w-0 flex-1">
+                      {i.user ? (
+                        <Link href={`/u/${i.user.id}`} className="font-medium hover:underline">
+                          {i.user.displayName}
+                        </Link>
+                      ) : (
+                        <span className="font-medium">{i.email}</span>
+                      )}
+                      <span className="ml-2 text-xs text-muted">{i.user ? "invited" : "invited by email — shows up once they sign up with it"}</span>
+                    </span>
+                    <RevokeInviteButton inviteId={i.id} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </section>
 
       <section className="mb-8">
         <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Seasons</h2>

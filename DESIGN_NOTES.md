@@ -176,6 +176,13 @@ A suspended user is signed out everywhere, can't sign in, and reads as a visitor
 Server Action — their content stays. Mods can't suspend mods or the admin; only the admin
 can suspend a mod. Rules in `canBan()`.
 
+**View as (built):** the header has a "👁" switch that lets an admin browse as a moderator or
+user, and a moderator browse as a user. It's a cookie (`lw_view_as`) read in
+`getCurrentUser()`; `canViewAs()` in `permissions.ts` only ever allows a *lower* role, so the
+cookie can't escalate. `SessionUser.role` is the effective (lowered) role every check uses;
+`SessionUser.actualRole` is the real one, so the switch always offers the way back. Signing
+out clears it. Bearer (app) requests have no cookie and are unaffected.
+
 **Not yet:** an audit log of moderator actions and a moderation queue. The
 natural next step is a `ModerationEvent` table written from `actions/moderation.ts`.
 
@@ -296,6 +303,16 @@ official posts are recognisable in every list, not just on this tab.
 - Rendering is otherwise free: `ThreadRow` already badges system-seeded posts ("auto" +
   bot author label) and shows the "source ↗" link when `sourceUrl` is set, so News &
   Injury needs no new row component.
+
+**Third tab — "Top matches" (built 2026-09-12, dormant until a league goes public):**
+the closest games from *public* fantasy leagues (§9), each with an upvote. Same tab row,
+only rendered when `hasPublicMatchups()` is true, so today's homepage is unchanged.
+`listTopMatchups()` orders by upvotes, then smallest margin, then most recent week;
+`toggleMatchupUpvote()` is open to any signed-in user but refuses private leagues and
+unplayed games. Rows are `MatchupCard` (optimistic ▲, "🔥 decided by X" under 5 points,
+link into the league's season page — which is still admin-gated until launch). On a phone
+three tabs plus the 24h/Week/All pills don't fit one row, so with this tab present the
+pills drop under the bar (`WindowPills` in `page.tsx`).
 
 ### 9. Fantasy league hosting — full hosting, planned now, built for real next season
 
@@ -429,11 +446,27 @@ PlayerSeasonStat      playerId (Player), season (year), gamesPlayed,
   No separate "Award" table — matches the project's existing recompute-over-store
   philosophy (Decision §3) rather than inventing redundant stored state.
 
+**Membership (built 2026-09-12):** `FantasyLeague.isPublic` + `maxTeams` (≤ 12) and a
+`FantasyInvite` table (by user *or* by email, so friends who haven't signed up yet can be
+invited; accepted invites keep `acceptedAt`). Three ways in, decided by `joinRoute()` in
+`src/lib/fantasy/membership.ts`: already a member → league page; invited → claim; invite
+link `/fantasy/join/{id}?code=` (per-league `inviteCode`, regenerable) → claim; public with
+room → claim. Claiming means picking an unowned franchise or naming a new one
+(`joinLeague()` in `service.ts`, one team per user per league by unique index).
+`/fantasy/join` has two tabs — **Open** (public leagues with room you're not in) and
+**Invited** (invites addressed to you by user id or by your account email). All of it still
+sits behind the admin gate until launch; the queries/actions are written for real members.
+
+**Public leagues feed the homepage:** a public league's played games can be upvoted
+(`FantasyMatchupVote`, one per user per game) and the closest/most-upvoted ones show up in
+the homepage "Top matches" tab (§8). Private leagues stay private everywhere.
+
 **Not built yet, deliberately:** real scoring (`PlayerSeasonStat` × `FantasyScoringRule`
 per week — `scoreStatLine()` is ready, the stats feed is not), a live draft room (the
 engine has `autoPick`; the room needs human picks on a clock), lineups (starters vs bench
-each week), waivers/trades, and members joining by invite code with commissioner/member
-permissions replacing the admin gate. Going public = those, in roughly that order.
+each week), waivers/trades, and commissioner/member permissions replacing the admin gate
+(the join flow exists; it's just not reachable by non-admins). Going public = those, in
+roughly that order.
 
 ### 3. Score denormalization: keep it, but recompute instead of increment
 

@@ -5,6 +5,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { headToHead, notableMatchups, type ScoredMatchup } from "@/lib/fantasy/standings";
 import { rulesFromRows, type ScoringRules } from "@/lib/fantasy/scoring";
+import { openSpots, scoringLabel } from "@/lib/fantasy/membership";
 import { toScored } from "@/lib/fantasy/service";
 import { playerSummarySelect, type PlayerSummary } from "@/lib/queries/players";
 
@@ -12,6 +13,8 @@ export type LeagueSummary = {
   id: string;
   name: string;
   inviteCode: string;
+  isPublic: boolean;
+  maxTeams: number;
   teamCount: number;
   seasons: { id: string; year: number; status: string }[];
   createdAt: Date;
@@ -24,18 +27,22 @@ export async function listLeagues(): Promise<LeagueSummary[]> {
       id: true,
       name: true,
       inviteCode: true,
+      isPublic: true,
+      maxTeams: true,
       createdAt: true,
       _count: { select: { teams: true } },
       seasons: { select: { id: true, year: true, status: true }, orderBy: { year: "desc" } },
     },
   });
-  return leagues.map((l) => ({ id: l.id, name: l.name, inviteCode: l.inviteCode, teamCount: l._count.teams, seasons: l.seasons, createdAt: l.createdAt }));
+  return leagues.map((l) => ({ id: l.id, name: l.name, inviteCode: l.inviteCode, isPublic: l.isPublic, maxTeams: l.maxTeams, teamCount: l._count.teams, seasons: l.seasons, createdAt: l.createdAt }));
 }
 
 export type LeagueView = {
   id: string;
   name: string;
   inviteCode: string;
+  isPublic: boolean;
+  maxTeams: number;
   commissioner: { id: string; displayName: string };
   slots: { qbSlots: number; rbSlots: number; wrSlots: number; teSlots: number; flexSlots: number; benchSlots: number; irSlots: number };
   regularSeasonWeeks: number;
@@ -61,6 +68,8 @@ export async function getLeague(leagueId: string): Promise<LeagueView | null> {
     id: l.id,
     name: l.name,
     inviteCode: l.inviteCode,
+    isPublic: l.isPublic,
+    maxTeams: l.maxTeams,
     commissioner: l.commissioner,
     slots: { qbSlots: l.qbSlots, rbSlots: l.rbSlots, wrSlots: l.wrSlots, teSlots: l.teSlots, flexSlots: l.flexSlots, benchSlots: l.benchSlots, irSlots: l.irSlots },
     regularSeasonWeeks: l.regularSeasonWeeks,
@@ -280,4 +289,166 @@ export async function getLeagueHistory(leagueId: string): Promise<LeagueHistory>
     notable: notableMatchups(seasonGames, 3),
     teamSeasonNames,
   };
+}
+
+// ---------------------------------------------------------------------------------------
+// Joining
+// ---------------------------------------------------------------------------------------
+
+export type JoinableLeague = {
+  id: string;
+  name: string;
+  commissioner: { id: string; displayName: string };
+  scoring: string;
+  teamCount: number;
+  maxTeams: number;
+  openSpots: number;
+  /** Set on the Invited tab: who asked you. */
+  invitedBy?: { id: string; displayName: string };
+};
+
+const joinableSelect = {
+  id: true,
+  name: true,
+  maxTeams: true,
+  commissioner: { select: { id: true, displayName: true } },
+  scoringRules: { select: { statKey: true, points: true } },
+  teams: { select: { ownerId: true } },
+} as const;
+
+function toJoinable(l: {
+  id: string;
+  name: string;
+  maxTeams: number;
+  commissioner: { id: string; displayName: string };
+  scoringRules: { statKey: string; points: number }[];
+  teams: { ownerId: string | null }[];
+}): JoinableLeague {
+  const capacity = { teamCount: l.teams.length, unclaimed: l.teams.filter((t) => t.ownerId === null).length, maxTeams: l.maxTeams };
+  return {
+    id: l.id,
+    name: l.name,
+    commissioner: l.commissioner,
+    scoring: scoringLabel(rulesFromRows(l.scoringRules)),
+    teamCount: l.teams.length,
+    maxTeams: l.maxTeams,
+    openSpots: openSpots(capacity),
+  };
+}
+
+/** Public leagues with room that the viewer isn't already in. */
+export async function listOpenLeagues(viewerId: string): Promise<JoinableLeague[]> {
+  const leagues = await prisma.fantasyLeague.findMany({
+    where: { isPublic: true, teams: { none: { ownerId: viewerId } } },
+    orderBy: { createdAt: "desc" },
+    select: joinableSelect,
+  });
+  return leagues.map(toJoinable).filter((l) => l.openSpots > 0);
+}
+
+/** Pending invites addressed to the viewer (by account, or by the email on the account). */
+export async function listInvitedLeagues(viewer: { id: string; email: string | null }): Promise<JoinableLeague[]> {
+  const invites = await prisma.fantasyInvite.findMany({
+    where: { acceptedAt: null, OR: [{ userId: viewer.id }, ...(viewer.email ? [{ email: viewer.email }] : [])] },
+    orderBy: { createdAt: "desc" },
+    select: { invitedBy: { select: { id: true, displayName: true } }, league: { select: joinableSelect } },
+  });
+  return invites.map((i) => ({ ...toJoinable(i.league), invitedBy: i.invitedBy }));
+}
+
+/** Pending invites a commissioner has sent, for the league page. */
+export async function listPendingInvites(leagueId: string) {
+  return prisma.fantasyInvite.findMany({
+    where: { leagueId, acceptedAt: null },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, email: true, createdAt: true, user: { select: { id: true, displayName: true } } },
+  });
+}
+
+/** Leagues the viewer runs or plays in — the "your leagues" list. */
+export async function listMyLeagues(viewerId: string): Promise<LeagueSummary[]> {
+  const leagues = await prisma.fantasyLeague.findMany({
+    where: { OR: [{ commissionerId: viewerId }, { teams: { some: { ownerId: viewerId } } }] },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      name: true,
+      inviteCode: true,
+      isPublic: true,
+      maxTeams: true,
+      createdAt: true,
+      _count: { select: { teams: true } },
+      seasons: { select: { id: true, year: true, status: true }, orderBy: { year: "desc" } },
+    },
+  });
+  return leagues.map((l) => ({ id: l.id, name: l.name, inviteCode: l.inviteCode, isPublic: l.isPublic, maxTeams: l.maxTeams, teamCount: l._count.teams, seasons: l.seasons, createdAt: l.createdAt }));
+}
+
+// ---------------------------------------------------------------------------------------
+// Top matches (homepage)
+// ---------------------------------------------------------------------------------------
+
+export type TopMatchup = {
+  id: string;
+  league: { id: string; name: string };
+  year: number;
+  week: number;
+  isPlayoff: boolean;
+  home: { name: string; score: number };
+  away: { name: string; score: number };
+  margin: number;
+  upvotes: number;
+  viewerUpvoted: boolean;
+};
+
+/**
+ * Scored games from public leagues, best first: most upvoted, then closest. Byes and
+ * unscored games never appear. Empty until a public league has played a week — which
+ * is also what keeps the homepage tab hidden until leagues go public.
+ */
+export async function listTopMatchups(viewerId: string | null, limit = 10): Promise<TopMatchup[]> {
+  const rows = await prisma.fantasyMatchup.findMany({
+    where: {
+      leagueSeason: { league: { isPublic: true } },
+      homeScore: { not: null },
+      awayScore: { not: null },
+    },
+    select: {
+      id: true,
+      week: true,
+      isPlayoff: true,
+      homeScore: true,
+      awayScore: true,
+      homeTeamSeasonId: true,
+      awayTeamSeasonId: true,
+      homeTeamSeason: { select: { name: true } },
+      awayTeamSeason: { select: { name: true } },
+      leagueSeason: { select: { year: true, league: { select: { id: true, name: true } } } },
+      _count: { select: { upvotes: true } },
+      upvotes: viewerId ? { where: { userId: viewerId }, select: { userId: true } } : false,
+    },
+    take: 200,
+  });
+  return rows
+    .filter((m) => m.homeTeamSeasonId !== m.awayTeamSeasonId)
+    .map((m) => ({
+      id: m.id,
+      league: m.leagueSeason.league,
+      year: m.leagueSeason.year,
+      week: m.week,
+      isPlayoff: m.isPlayoff,
+      home: { name: m.homeTeamSeason.name, score: m.homeScore! },
+      away: { name: m.awayTeamSeason.name, score: m.awayScore! },
+      margin: Math.round(Math.abs(m.homeScore! - m.awayScore!) * 100) / 100,
+      upvotes: m._count.upvotes,
+      viewerUpvoted: Array.isArray(m.upvotes) && m.upvotes.length > 0,
+    }))
+    .sort((a, b) => b.upvotes - a.upvotes || a.margin - b.margin || b.week - a.week)
+    .slice(0, limit);
+}
+
+/** Whether the homepage should show the "Top matches" tab at all. */
+export async function hasPublicMatchups(): Promise<boolean> {
+  const n = await prisma.fantasyMatchup.count({ where: { leagueSeason: { league: { isPublic: true } }, homeScore: { not: null } } });
+  return n > 0;
 }

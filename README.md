@@ -68,7 +68,7 @@ src/app/                      routes (App Router)
   welcome/                    sign in / create account (email + password)
   notifications/              in-app inbox
   league-winner/              the League Winner award: your pick, standings, bracket voting, past winners, admin panel
-  fantasy/                    fantasy league hosting — ADMIN-ONLY preview until next season (gate: src/lib/fantasy/gate.ts)
+  fantasy/                    fantasy league hosting — ADMIN-ONLY preview until next season (gate: src/lib/fantasy/gate.ts); fantasy/join = Open / Invited leagues
   forgot/, reset/             password reset: request an emailed link, set a new password
   (info)/                     about, contact, privacy, terms — plain content, styled by the group layout
   u/[userId]/                 profile: post history, team (roster editor), followers/following
@@ -84,7 +84,7 @@ public/icon.svg               the app icon; `npm run icons` rasterizes it into t
 src/lib/
   prisma.ts                   Prisma client singleton (driver adapter)
   env.ts                      every env var the app reads, with defaults
-  auth.ts                     sessions: getCurrentUser / requireUser / createSession
+  auth.ts                     sessions: getCurrentUser / requireUser / createSession; "view as" lowers role via the lw_view_as cookie
   session-cookie.ts, password.ts    cookie attributes; scrypt hash/verify
   mailer.ts, rate-limit.ts, request.ts   outbound email (Resend, or the terminal in dev); DB-backed rate limits; client IP
   notifications/              rules.ts (kinds, client-safe) + dispatch.ts (events → Notification rows)
@@ -96,7 +96,7 @@ src/lib/
   permissions.ts              who may delete / moderate / change roles (pure)
   league-winner.ts            League Winner rules: eligibility, seed order, tiebreaks, round names, labels (pure, client-safe, tested)
   bracket.ts                  League Winner bracket engine: start / advance / crown (server; called by actions and the hourly job)
-  fantasy/                    league hosting: scoring.ts, draft.ts, schedule.ts, standings.ts (pure, tested) + service.ts (season lifecycle) + gate.ts
+  fantasy/                    league hosting: scoring.ts, draft.ts, schedule.ts, standings.ts, membership.ts (pure, tested) + service.ts (season lifecycle, join/invite) + gate.ts
   site.ts                     site name, contact email, footer links
   roster.ts                   ROSTER_MAX + lineup ordering (client-safe)
   sync/                       the jobs: players.ts, trending.ts, news.ts + pure seeds.ts

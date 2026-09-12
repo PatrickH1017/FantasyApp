@@ -51,6 +51,9 @@ model User {
   bracketVotes      BracketVote[]
   // Fantasy hosting (Decision §9): leagues this user runs, franchises this user owns.
   commissionedLeagues FantasyLeague[]
+  fantasyInvitesSent  FantasyInvite[] @relation("InviteFrom")
+  fantasyInvites      FantasyInvite[] @relation("InviteTo")
+  fantasyMatchupVotes FantasyMatchupVote[]
   fantasyTeams        FantasyTeam[]
   badges            UserBadge[]
 }
@@ -384,8 +387,12 @@ model FantasyLeague {
   name           String
   commissionerId String
   commissioner   User     @relation(fields: [commissionerId], references: [id])
-  // Members join with this; regenerating it invalidates old invites.
+  // Anyone with this code can join via /fantasy/join/<leagueId>?code=…; regenerating it
+  // invalidates old links. Targeted invites (by name/email) live in FantasyInvite.
   inviteCode     String   @unique
+  // Public leagues with room show up on the "Open leagues" tab of /fantasy/join.
+  isPublic       Boolean  @default(false)
+  maxTeams       Int      @default(12)
   // Roster construction. Plain columns: standard lineups don't need infinite flexibility.
   qbSlots        Int      @default(1)
   rbSlots        Int      @default(2)
@@ -401,6 +408,7 @@ model FantasyLeague {
   scoringRules   FantasyScoringRule[]
   seasons        FantasyLeagueSeason[]
   teams          FantasyTeam[]
+  invites        FantasyInvite[]
 }
 
 // One row per stat the league scores: ("passingTd", 4), ("reception", 1) … Standard /
@@ -554,6 +562,7 @@ model FantasyMatchup {
   awayScore        Float?
   isPlayoff        Boolean             @default(false)
   playoffRound     Int?
+  upvotes          FantasyMatchupVote[]
 
   @@unique([leagueSeasonId, week, homeTeamSeasonId])
   @@index([leagueSeasonId, week])
@@ -580,4 +589,33 @@ model PlayerSeasonStat {
   updatedAt        DateTime @updatedAt
 
   @@id([playerId, season])
+}
+
+// A commissioner's invitation to one person: matched to an account by id when they have
+// one, otherwise held against their email until they sign up. Shows on the "Invited" tab.
+model FantasyInvite {
+  id          String        @id @default(cuid())
+  leagueId    String
+  league      FantasyLeague @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  invitedById String
+  invitedBy   User          @relation("InviteFrom", fields: [invitedById], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?         @relation("InviteTo", fields: [userId], references: [id], onDelete: Cascade)
+  email       String?
+  createdAt   DateTime      @default(now())
+  acceptedAt  DateTime?
+
+  @@unique([leagueId, userId])
+  @@unique([leagueId, email])
+}
+
+// Upvotes on a game from a public league — what puts it on the homepage "Top matches" tab.
+model FantasyMatchupVote {
+  matchupId String
+  matchup   FantasyMatchup @relation(fields: [matchupId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+
+  @@id([matchupId, userId])
 }

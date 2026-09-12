@@ -21,3 +21,11 @@ export function sessionCookieOptions(expires: Date) {
     expires,
   };
 }
+
+/**
+ * "View as" — an admin browsing as a moderator or plain user, or a moderator as a user.
+ * The cookie only ever *lowers* the effective role (auth.ts enforces that), so it can't be
+ * abused; it's for seeing the site the way other people do. Session-length, not httpOnly
+ * (nothing secret in it).
+ */
+export const VIEW_AS_COOKIE = "lw_view_as";

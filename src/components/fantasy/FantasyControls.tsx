@@ -11,6 +11,11 @@ import {
   deleteLeague,
   draftNext,
   enterScore,
+  inviteMember,
+  joinFantasyLeague,
+  regenerateInviteCode,
+  revokeInvite,
+  setLeagueVisibility,
   openLeagueSeason,
   removeFranchise,
   simulateWeekScores,
@@ -251,6 +256,150 @@ export function SeasonControls({
         <ActionButton action={() => advancePlayoffRound(leagueId, year, seasonId)} primary>
           Advance the bracket
         </ActionButton>
+      )}
+    </div>
+  );
+}
+
+/** Commissioner: public/private + capacity. */
+export function VisibilityForm({ leagueId, isPublic, maxTeams, teamCount }: { leagueId: string; isPublic: boolean; maxTeams: number; teamCount: number }) {
+  const [state, action, pending] = useActionState<FantasyFormState, FormData>(setLeagueVisibility.bind(null, leagueId), {});
+  return (
+    <form action={action} className="flex flex-wrap items-end gap-3">
+      <label className="flex items-center gap-2 text-sm">
+        <input name="isPublic" type="checkbox" defaultChecked={isPublic} className="h-4 w-4 accent-[var(--accent)]" />
+        Public — listed on Open leagues while there&apos;s room
+      </label>
+      <label className="block text-xs text-muted">
+        Max teams
+        <input name="maxTeams" type="number" min={Math.max(2, teamCount)} max={12} defaultValue={maxTeams} className={`${inputClass} mt-1 block w-20`} />
+      </label>
+      <button type="submit" disabled={pending} className={quietClass}>
+        {pending ? "Saving…" : "Save"}
+      </button>
+      <FormStatus state={state} />
+    </form>
+  );
+}
+
+/** Commissioner: invite by display name or email. */
+export function InviteForm({ leagueId }: { leagueId: string }) {
+  const [state, action, pending] = useActionState<FantasyFormState, FormData>(inviteMember.bind(null, leagueId), {});
+  return (
+    <form action={action} className="flex flex-wrap items-center gap-2">
+      <input name="who" required placeholder="Display name or email" className={`${inputClass} w-64`} />
+      <button type="submit" disabled={pending} className={quietClass}>
+        {pending ? "Inviting…" : "Invite"}
+      </button>
+      <FormStatus state={state} />
+    </form>
+  );
+}
+
+export function RevokeInviteButton({ inviteId }: { inviteId: string }) {
+  return (
+    <ActionButton action={() => revokeInvite(inviteId)} danger>
+      revoke
+    </ActionButton>
+  );
+}
+
+export function RegenerateCodeButton({ leagueId }: { leagueId: string }) {
+  return (
+    <ActionButton action={() => regenerateInviteCode(leagueId)} confirm="Make a new invite link? Anyone holding the old one won't be able to use it.">
+      New link
+    </ActionButton>
+  );
+}
+
+/** Copies text to the clipboard — for the invite link. */
+export function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        } catch {
+          window.prompt("Copy this link:", text);
+        }
+      }}
+      className={quietClass}
+    >
+      {copied ? "Copied" : "Copy link"}
+    </button>
+  );
+}
+
+/** The join page's chooser: claim an open franchise, or create your own when allowed. */
+export function JoinChoice({
+  leagueId,
+  code,
+  openFranchises,
+  canCreate,
+}: {
+  leagueId: string;
+  code: string | null;
+  openFranchises: { id: string; name: string }[];
+  canCreate: boolean;
+}) {
+  const [teamName, setTeamName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+
+  function join(choice: { teamId: string } | { teamName: string }) {
+    setError(null);
+    startTransition(async () => {
+      const result = await joinFantasyLeague(leagueId, code, choice);
+      if (!result.ok) setError(result.error);
+      else router.push(`/fantasy/${leagueId}`);
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      {openFranchises.length > 0 && (
+        <div>
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Claim a franchise</h2>
+          <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
+            {openFranchises.map((t) => (
+              <li key={t.id} className="flex items-center gap-3 px-3 py-2.5">
+                <span className="min-w-0 flex-1 font-medium">{t.name}</span>
+                <button type="button" disabled={pending} onClick={() => join({ teamId: t.id })} className={primaryClass}>
+                  This one
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {canCreate && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            join({ teamName });
+          }}
+          className="rounded-xl border border-edge bg-card p-3"
+        >
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">
+            {openFranchises.length > 0 ? "Or start your own" : "Name your team"}
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <input value={teamName} onChange={(e) => setTeamName(e.target.value)} required maxLength={40} placeholder="Team name" className={`${inputClass} w-64`} />
+            <button type="submit" disabled={pending} className={primaryClass}>
+              {pending ? "Joining…" : "Join with this team"}
+            </button>
+          </div>
+        </form>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
       )}
     </div>
   );

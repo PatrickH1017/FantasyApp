@@ -28,8 +28,10 @@ the site can never disagree about what a thread, a pick, or a roster looks like.
 | `POST /auth/sign-out` 🔒 | — | `204` (revokes this token only) |
 | `POST /auth/forgot` | `{ email }` | `{ sent: true }` — emails a link to the website's reset page |
 
-`user` is `{ id, displayName, email, hasPassword, role }` where `role` is `USER`,
-`MODERATOR` or `ADMIN`. Sign-in/sign-up are rate-limited per email and per IP like the
+`user` is `{ id, displayName, email, hasPassword, role, actualRole }` where `role` is `USER`,
+`MODERATOR` or `ADMIN`. `actualRole` is the account's real role; on the website an admin or
+moderator can browse "as" a lower role, which lowers `role` but never `actualRole`. Bearer
+requests carry no such cookie, so for the app the two are always equal. Sign-in/sign-up are rate-limited per email and per IP like the
 website; a suspended account gets `400 "This account has been suspended."`.
 
 ## Me 🔒

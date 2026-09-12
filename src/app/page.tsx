@@ -2,11 +2,13 @@ import Link from "next/link";
 import { PlayerList } from "@/components/PlayerList";
 import { TeamFeed } from "@/components/TeamFeed";
 import { ThreadList } from "@/components/ThreadList";
+import { MatchupCard } from "@/components/fantasy/MatchupCard";
 import { TrendingStrip } from "@/components/TrendingStrip";
 import { getCurrentUser } from "@/lib/auth";
 import { listPlayers } from "@/lib/queries/players";
 import { getTrendingPlayers } from "@/lib/queries/trending";
 import { getCurrentSeason } from "@/lib/queries/league-winner";
+import { hasPublicMatchups, listTopMatchups } from "@/lib/queries/fantasy";
 import { getRoster, listRosterFeedPerPlayer } from "@/lib/queries/roster";
 import { listRecentOfficialThreads, listTopThreads } from "@/lib/queries/threads";
 import { listFollowingFeed } from "@/lib/queries/users";
@@ -27,13 +29,41 @@ const TOP_WINDOWS: { value: TopWindow; label: string }[] = [
   { value: "all", label: "All time" },
 ];
 
+/** 24h / Week / All time — the Top posts window. */
+function WindowPills({ topWindow }: { topWindow: TopWindow }) {
+  return (
+    <div className="flex shrink-0 gap-0.5 sm:gap-1" role="group" aria-label="Time window">
+      {TOP_WINDOWS.map((w) => (
+        <Link
+          key={w.value}
+          href={w.value === "week" ? "/" : `/?top=${w.value}`}
+          aria-pressed={topWindow === w.value}
+          className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs sm:px-2.5 ${
+            topWindow === w.value ? "bg-accent text-accent-fg" : "text-muted hover:bg-hover hover:text-fg"
+          }`}
+        >
+          {/* "All time" is the one label that doesn't fit beside the tabs on a phone. */}
+          {w.value === "all" ? (
+            <>
+              <span className="sm:hidden">All</span>
+              <span className="hidden sm:inline">All time</span>
+            </>
+          ) : (
+            w.label
+          )}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 export default async function HomePage({ searchParams }: Props) {
   const sp = await searchParams;
   const topWindow = topWindowSchema.parse(sp.top);
   const postsTab = homePostsTabSchema.parse(sp.posts);
   const user = await getCurrentUser();
   const viewer = user ? { id: user.id, role: user.role } : null;
-  const [trending, players, feed, roster, rosterFeed, topThreads, season] = await Promise.all([
+  const [trending, players, feed, roster, rosterFeed, topThreads, season, showMatches, matchups] = await Promise.all([
     getTrendingPlayers(8),
     listPlayers(),
     user ? listFollowingFeed(user.id, 8) : Promise.resolve([]),
@@ -41,9 +71,15 @@ export default async function HomePage({ searchParams }: Props) {
     user ? listRosterFeedPerPlayer(user.id, 5) : Promise.resolve([]),
     postsTab === "news"
       ? listRecentOfficialThreads({ viewerId: user?.id ?? null, limit: 10 })
-      : listTopThreads({ window: topWindow, viewerId: user?.id ?? null, limit: 8 }),
+      : postsTab === "matches"
+        ? Promise.resolve([])
+        : listTopThreads({ window: topWindow, viewerId: user?.id ?? null, limit: 8 }),
     getCurrentSeason(),
+    // The "Top matches" tab only exists once a public fantasy league has played a game.
+    hasPublicMatchups(),
+    postsTab === "matches" ? listTopMatchups(user?.id ?? null, 10) : Promise.resolve([]),
   ]);
+  const matchesTab = showMatches || postsTab === "matches";
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
@@ -102,16 +138,16 @@ export default async function HomePage({ searchParams }: Props) {
       )}
 
       <section className="mb-8">
-        {/* Two views of one list: vote-ranked Top posts, or the official News & Injury feed
-            (newest first, so it needs no time window). Plain links — works without JS. */}
+        {/* Views of one list: vote-ranked Top posts, the official News & Injury feed (newest
+            first, so it needs no time window) and — once a public fantasy league has played —
+            the closest games people are upvoting. Plain links — works without JS. */}
         <div className="mb-2 flex items-end justify-between gap-2 border-b border-edge">
           <nav className="flex gap-3 sm:gap-4" aria-label="Posts">
-            {(
-              [
-                { value: "top", label: "Top posts", href: topWindow === "week" ? "/" : `/?top=${topWindow}` },
-                { value: "news", label: "News & Injury", href: "/?posts=news" },
-              ] as const
-            ).map((t) => (
+            {[
+              { value: "top", label: "Top posts", href: topWindow === "week" ? "/" : `/?top=${topWindow}` },
+              { value: "news", label: "News & Injury", href: "/?posts=news" },
+              ...(matchesTab ? [{ value: "matches", label: "Top matches", href: "/?posts=matches" }] : []),
+            ].map((t) => (
               <Link
                 key={t.value}
                 href={t.href}
@@ -125,43 +161,47 @@ export default async function HomePage({ searchParams }: Props) {
             ))}
           </nav>
           {postsTab === "top" ? (
-            <div className="mb-2 flex shrink-0 gap-0.5 sm:gap-1" role="group" aria-label="Time window">
-              {TOP_WINDOWS.map((w) => (
-                <Link
-                  key={w.value}
-                  href={w.value === "week" ? "/" : `/?top=${w.value}`}
-                  aria-pressed={topWindow === w.value}
-                  className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs sm:px-2.5 ${
-                    topWindow === w.value ? "bg-accent text-accent-fg" : "text-muted hover:bg-hover hover:text-fg"
-                  }`}
-                >
-                  {/* "All time" is the one label that doesn't fit beside two tabs on a phone. */}
-                  {w.value === "all" ? (
-                    <>
-                      <span className="sm:hidden">All</span>
-                      <span className="hidden sm:inline">All time</span>
-                    </>
-                  ) : (
-                    w.label
-                  )}
-                </Link>
-              ))}
+            // Three tabs plus the pills don't fit one phone row, so with a Matches tab the
+            // pills drop below the bar on small screens (see just after this div).
+            <div className={`mb-2 ${matchesTab ? "hidden sm:block" : ""}`}>
+              <WindowPills topWindow={topWindow} />
             </div>
           ) : (
-            <span className="mb-2 hidden text-xs text-muted sm:inline">injuries, clearances, moves, headlines</span>
+            <span className="mb-2 hidden text-xs text-muted sm:inline">
+              {postsTab === "matches" ? "close games from public leagues" : "injuries, clearances, moves, headlines"}
+            </span>
           )}
         </div>
-        <ThreadList
-          threads={topThreads}
-          isSignedIn={Boolean(user)}
-          showPlayer
-          viewer={viewer}
-          emptyMessage={
-            postsTab === "news"
-              ? "No official updates yet — the news bot posts them as they happen."
-              : "Nothing has been voted up in this window yet — be the first."
-          }
-        />
+        {postsTab === "top" && matchesTab && (
+          <div className="mb-2 flex justify-end sm:hidden">
+            <WindowPills topWindow={topWindow} />
+          </div>
+        )}
+        {postsTab === "matches" ? (
+          matchups.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
+              No public-league games yet — once a public fantasy league plays a week, its closest games land here.
+            </p>
+          ) : (
+            <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
+              {matchups.map((m) => (
+                <MatchupCard key={m.id} matchup={m} isSignedIn={Boolean(user)} />
+              ))}
+            </ul>
+          )
+        ) : (
+          <ThreadList
+            threads={topThreads}
+            isSignedIn={Boolean(user)}
+            showPlayer
+            viewer={viewer}
+            emptyMessage={
+              postsTab === "news"
+                ? "No official updates yet — the news bot posts them as they happen."
+                : "Nothing has been voted up in this window yet — be the first."
+            }
+          />
+        )}
       </section>
 
       {user && feed.length > 0 && (

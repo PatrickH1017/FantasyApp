@@ -4,12 +4,17 @@
 // account settings. Browsing needs none of this — only writing does. See
 // DESIGN_NOTES.md → Decisions → Auth.
 
+import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createSession, destroySession, getCurrentUser } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
+import { env } from "@/lib/env";
+import { canViewAs, type Role } from "@/lib/permissions";
 import { authenticate, registerAccount } from "@/lib/services/accounts";
+import { VIEW_AS_COOKIE } from "@/lib/session-cookie";
 import { firstIssueMessage, safeNextPath, updateAccountSchema } from "@/lib/validation";
 
 export type AuthFormState = {
@@ -100,4 +105,21 @@ export async function updateAccount(
   }
 
   return { success: "Saved." };
+}
+
+/**
+ * "View as": browse the site as a lower role (admin → moderator/user, moderator → user),
+ * or `null` to go back to your own. The cookie can't raise a role — getCurrentUser()
+ * ignores any value above the real one — so the only check here is that it's a real role.
+ */
+export async function setViewAs(role: Role | null): Promise<void> {
+  const user = await getCurrentUser();
+  if (!user) return;
+  const store = await cookies();
+  if (role === null || !canViewAs(user.actualRole, role)) {
+    store.delete(VIEW_AS_COOKIE);
+  } else {
+    store.set(VIEW_AS_COOKIE, role, { path: "/", sameSite: "lax", httpOnly: true, secure: env.isProduction });
+  }
+  revalidatePath("/", "layout");
 }

@@ -9,10 +9,14 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { joinRoute, resolveInvitee } from "@/lib/fantasy/membership";
 import { isScoringPreset, rulesToRows, SCORING_PRESETS } from "@/lib/fantasy/scoring";
 import {
   advancePlayoffs,
   autoDraft,
+  getJoinContext,
+  invite,
+  joinLeague,
   openSeason,
   setMatchupScore,
   simulateWeek,
@@ -159,4 +163,120 @@ export async function advancePlayoffRound(leagueId: string, year: number, season
   const result = await advancePlayoffs(seasonId);
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
+}
+
+// ---------------------------------------------------------------------------------------
+// Membership
+// ---------------------------------------------------------------------------------------
+
+const visibilitySchema = z.object({
+  isPublic: z.coerce.boolean(),
+  maxTeams: z.coerce.number().int().min(2).max(12),
+});
+
+/** Public/private and how many teams the league will take. */
+export async function setLeagueVisibility(leagueId: string, _prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
+  if (!(await requireAdmin())) return { error: "Admin only." };
+  const parsed = visibilitySchema.safeParse({ isPublic: formData.get("isPublic") === "on", maxTeams: formData.get("maxTeams") });
+  if (!parsed.success) return { error: firstIssueMessage(parsed.error) };
+  const teamCount = await prisma.fantasyTeam.count({ where: { leagueId } });
+  if (parsed.data.maxTeams < teamCount) return { error: `The league already has ${teamCount} franchises.` };
+  await prisma.fantasyLeague.update({ where: { id: leagueId }, data: parsed.data });
+  refresh(leagueId);
+  return { success: parsed.data.isPublic ? "Listed on Open leagues." : "Private — invite only." };
+}
+
+/** Invite by display name or email. */
+export async function inviteMember(leagueId: string, _prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
+  const user = await requireAdmin();
+  if (!user) return { error: "Admin only." };
+  const target = resolveInvitee(String(formData.get("who") ?? ""));
+  if (!target) return { error: "Enter a display name or an email address." };
+  const result = await invite(leagueId, user.id, target);
+  if (!result.ok) return { error: result.error };
+  refresh(leagueId);
+  return { success: `Invited ${result.label}.` };
+}
+
+export async function revokeInvite(inviteId: string): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const inv = await prisma.fantasyInvite.findUnique({ where: { id: inviteId }, select: { leagueId: true } });
+  if (!inv) return { ok: false, error: "Invite not found." };
+  await prisma.fantasyInvite.delete({ where: { id: inviteId } });
+  refresh(inv.leagueId);
+  return { ok: true };
+}
+
+/** New invite link; old links stop working. */
+export async function regenerateInviteCode(leagueId: string): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  await prisma.fantasyLeague.update({ where: { id: leagueId }, data: { inviteCode: randomBytes(6).toString("base64url") } });
+  refresh(leagueId);
+  return { ok: true };
+}
+
+const joinSchema = z.union([
+  z.object({ teamId: z.string().min(1) }),
+  z.object({ teamName: z.string().trim().min(1, "Name your team.").max(40) }),
+]);
+
+/**
+ * Join as the current user: claim a franchise or create one. Allowed via a public league
+ * with room, a targeted invite, or a matching invite code — the same rules the join page
+ * uses to decide what to show. (Admin-gated like the rest of the preview for now.)
+ */
+export async function joinFantasyLeague(
+  leagueId: string,
+  code: string | null,
+  choice: { teamId: string } | { teamName: string },
+): Promise<FantasyResult> {
+  const user = await requireAdmin();
+  if (!user) return { ok: false, error: "Admin only." };
+  const parsed = joinSchema.safeParse(choice);
+  if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+
+  const viewer = { id: user.id, email: (await getCurrentUser())?.email ?? null };
+  const ctx = await getJoinContext(leagueId, viewer);
+  if (!ctx) return { ok: false, error: "League not found." };
+  const route = joinRoute({
+    isMember: ctx.isMember,
+    isPublic: ctx.league.isPublic,
+    capacity: ctx.capacity,
+    invited: ctx.invited,
+    codeMatches: code !== null && code === ctx.league.inviteCode,
+  });
+  if (route === "member") return { ok: false, error: "You're already in this league." };
+  if (route === null) return { ok: false, error: "This league isn't open to you — ask the commissioner for an invite." };
+
+  const result = await joinLeague(leagueId, viewer, parsed.data);
+  if (!result.ok) return result;
+  refresh(leagueId);
+  revalidatePath("/fantasy/join");
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------------------
+// Top matches: upvotes (any signed-in user; public leagues only)
+// ---------------------------------------------------------------------------------------
+
+export type MatchupVoteResult = { ok: true; upvotes: number; viewerUpvoted: boolean } | { ok: false; error: string };
+
+/** Toggle an upvote on a public league's game. Like thread votes: same click again removes it. */
+export async function toggleMatchupUpvote(matchupId: string): Promise<MatchupVoteResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Sign in to upvote." };
+  const matchup = await prisma.fantasyMatchup.findUnique({
+    where: { id: matchupId },
+    select: { homeScore: true, leagueSeason: { select: { league: { select: { isPublic: true } } } } },
+  });
+  if (!matchup || !matchup.leagueSeason.league.isPublic || matchup.homeScore === null) {
+    return { ok: false, error: "That game isn't open for votes." };
+  }
+  const key = { matchupId_userId: { matchupId, userId: user.id } };
+  const existing = await prisma.fantasyMatchupVote.findUnique({ where: key, select: { userId: true } });
+  if (existing) await prisma.fantasyMatchupVote.delete({ where: key });
+  else await prisma.fantasyMatchupVote.create({ data: { matchupId, userId: user.id } });
+  const upvotes = await prisma.fantasyMatchupVote.count({ where: { matchupId } });
+  revalidatePath("/");
+  return { ok: true, upvotes, viewerUpvoted: !existing };
 }

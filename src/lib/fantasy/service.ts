@@ -390,3 +390,113 @@ export async function advancePlayoffs(seasonId: string): Promise<ServiceResult<{
   ]);
   return { ok: true, outcome: "advanced" };
 }
+
+// ---------------------------------------------------------------------------------------
+// Membership: invites and joining
+// ---------------------------------------------------------------------------------------
+
+/** Everything the join rules need to know about one person and one league. */
+export async function getJoinContext(leagueId: string, viewer: { id: string; email: string | null }) {
+  const league = await prisma.fantasyLeague.findUnique({
+    where: { id: leagueId },
+    select: {
+      id: true,
+      name: true,
+      isPublic: true,
+      maxTeams: true,
+      inviteCode: true,
+      teams: { select: { id: true, name: true, ownerId: true }, orderBy: { createdAt: "asc" } },
+      seasons: { where: { status: { not: "COMPLETE" } }, select: { id: true } },
+      invites: {
+        where: { acceptedAt: null, OR: [{ userId: viewer.id }, ...(viewer.email ? [{ email: viewer.email }] : [])] },
+        select: { id: true },
+      },
+    },
+  });
+  if (!league) return null;
+  const capacity = {
+    teamCount: league.teams.length,
+    unclaimed: league.teams.filter((t) => t.ownerId === null).length,
+    maxTeams: league.maxTeams,
+  };
+  return {
+    league,
+    capacity,
+    isMember: league.teams.some((t) => t.ownerId === viewer.id),
+    invited: league.invites.length > 0,
+    seasonUnderway: league.seasons.length > 0,
+  };
+}
+
+/**
+ * Claim an unclaimed franchise, or create a new one when the league still has room and
+ * no season is under way (a new franchise can't be slotted into a schedule mid-season).
+ * `route` has already been checked by the caller.
+ */
+export async function joinLeague(
+  leagueId: string,
+  viewer: { id: string; email: string | null },
+  choice: { teamId: string } | { teamName: string },
+): Promise<ServiceResult<{ teamId: string }>> {
+  const ctx = await getJoinContext(leagueId, viewer);
+  if (!ctx) return { ok: false, error: "League not found." };
+  if (ctx.isMember) return { ok: false, error: "You're already in this league." };
+
+  let teamId: string;
+  if ("teamId" in choice) {
+    const team = ctx.league.teams.find((t) => t.id === choice.teamId);
+    if (!team) return { ok: false, error: "That franchise doesn't exist." };
+    if (team.ownerId) return { ok: false, error: "Someone already has that franchise." };
+    await prisma.fantasyTeam.update({ where: { id: team.id }, data: { ownerId: viewer.id } });
+    teamId = team.id;
+  } else {
+    if (ctx.capacity.teamCount >= ctx.league.maxTeams) return { ok: false, error: "This league is full — claim an open franchise instead." };
+    if (ctx.seasonUnderway) return { ok: false, error: "A season is under way, so new franchises can't be added — claim an open one instead." };
+    const name = choice.teamName.trim();
+    if (!name) return { ok: false, error: "Name your team." };
+    const team = await prisma.fantasyTeam.create({ data: { leagueId, ownerId: viewer.id, name }, select: { id: true } });
+    teamId = team.id;
+  }
+
+  // Any invite to this person for this league is now used.
+  await prisma.fantasyInvite.updateMany({
+    where: { leagueId, acceptedAt: null, OR: [{ userId: viewer.id }, ...(viewer.email ? [{ email: viewer.email }] : [])] },
+    data: { acceptedAt: new Date(), userId: viewer.id },
+  });
+  return { ok: true, teamId };
+}
+
+/** Invite one person by display name (an account) or email (account optional). */
+export async function invite(
+  leagueId: string,
+  invitedById: string,
+  target: { email: string } | { nameKey: string },
+): Promise<ServiceResult<{ label: string }>> {
+  let userId: string | null = null;
+  let email: string | null = null;
+  let label: string;
+  if ("nameKey" in target) {
+    const user = await prisma.user.findUnique({ where: { nameKey: target.nameKey }, select: { id: true, displayName: true } });
+    if (!user) return { ok: false, error: "No account with that name. Invite them by email instead." };
+    userId = user.id;
+    label = user.displayName;
+  } else {
+    const user = await prisma.user.findUnique({ where: { email: target.email }, select: { id: true, displayName: true } });
+    userId = user?.id ?? null;
+    email = user ? null : target.email;
+    label = user?.displayName ?? target.email;
+  }
+
+  if (userId) {
+    const member = await prisma.fantasyTeam.findFirst({ where: { leagueId, ownerId: userId }, select: { id: true } });
+    if (member) return { ok: false, error: `${label} is already in this league.` };
+  }
+  const existing = await prisma.fantasyInvite.findFirst({
+    where: { leagueId, acceptedAt: null, ...(userId ? { userId } : { email: email! }) },
+    select: { id: true },
+  });
+  if (existing) return { ok: false, error: `${label} is already invited.` };
+
+  await prisma.fantasyInvite.create({ data: { leagueId, invitedById, userId, email } });
+  return { ok: true, label };
+}

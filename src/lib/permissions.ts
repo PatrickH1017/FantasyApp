@@ -42,3 +42,19 @@ export function canBan(actor: Actor, target: { id: string; role: Role }): boolea
   if (target.role === "MODERATOR") return isAdmin(actor);
   return true;
 }
+
+const ROLE_RANK: Record<Role, number> = { USER: 0, MODERATOR: 1, ADMIN: 2 };
+
+/** True when `lower` is a strictly less-privileged role than `actual` — what "view as" allows. */
+export function canViewAs(actual: Role, lower: Role): boolean {
+  return ROLE_RANK[lower] < ROLE_RANK[actual];
+}
+
+/** The roles someone may preview the site as (none for a plain user). */
+export function viewableRoles(actual: Role): Role[] {
+  return (["MODERATOR", "USER"] as Role[]).filter((r) => canViewAs(actual, r));
+}
+
+export function isRole(value: unknown): value is Role {
+  return value === "USER" || value === "MODERATOR" || value === "ADMIN";
+}

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { signOut } from "@/lib/actions/auth";
 import type { SessionUser } from "@/lib/auth";
 import { RoleBadge } from "@/components/ModerationControls";
+import { ViewAsSwitch } from "@/components/ViewAsSwitch";
 
 type Props = {
   user: SessionUser | null;
@@ -30,6 +31,7 @@ export function UserMenu({ user, unreadCount }: Props) {
 
   return (
     <div className="flex items-center gap-3 text-sm">
+      <ViewAsSwitch actual={user.actualRole} current={user.role} />
       {user.role === "ADMIN" && (
         <Link
           href="/fantasy"

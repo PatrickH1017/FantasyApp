@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canBan, canChangeRole, canDelete, canModerate, isAdmin } from "./permissions";
+import { canBan, canChangeRole, canDelete, canModerate, canViewAs, isAdmin, viewableRoles } from "./permissions";
 
 const user = { id: "u1", role: "USER" as const };
 const mod = { id: "m1", role: "MODERATOR" as const };
@@ -49,5 +49,21 @@ describe("canBan", () => {
     expect(canBan(mod, admin)).toBe(false);
     expect(canBan(mod, { id: "m2", role: "MODERATOR" })).toBe(false);
     expect(canBan(admin, mod)).toBe(true);
+  });
+});
+
+describe("view as", () => {
+  it("only ever lowers the role", () => {
+    expect(canViewAs("ADMIN", "MODERATOR")).toBe(true);
+    expect(canViewAs("ADMIN", "USER")).toBe(true);
+    expect(canViewAs("MODERATOR", "USER")).toBe(true);
+    expect(canViewAs("MODERATOR", "ADMIN")).toBe(false);
+    expect(canViewAs("USER", "MODERATOR")).toBe(false);
+    expect(canViewAs("ADMIN", "ADMIN")).toBe(false);
+  });
+  it("lists the previews each role gets", () => {
+    expect(viewableRoles("ADMIN")).toEqual(["MODERATOR", "USER"]);
+    expect(viewableRoles("MODERATOR")).toEqual(["USER"]);
+    expect(viewableRoles("USER")).toEqual([]);
   });
 });

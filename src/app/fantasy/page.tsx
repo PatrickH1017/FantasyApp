@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CreateLeagueForm } from "@/components/fantasy/FantasyControls";
 import { plural } from "@/lib/format";
-import { listLeagues } from "@/lib/queries/fantasy";
+import { listMyLeagues } from "@/lib/queries/fantasy";
 
 export async function generateMetadata(): Promise<Metadata> {
   await requireFantasyAdmin();
@@ -19,8 +19,8 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export default async function FantasyHomePage() {
-  await requireFantasyAdmin();
-  const leagues = await listLeagues();
+  const user = await requireFantasyAdmin();
+  const leagues = await listMyLeagues(user.id);
   return (
     <main>
       <h1 className="text-2xl font-bold">Fantasy leagues</h1>
@@ -30,10 +30,15 @@ export default async function FantasyHomePage() {
       </p>
 
       <section className="mb-8">
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Your leagues</h2>
+        <div className="mb-2 flex items-baseline justify-between">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Your leagues</h2>
+          <Link href="/fantasy/join" className="text-sm font-medium text-accent hover:underline">
+            Join a league →
+          </Link>
+        </div>
         {leagues.length === 0 ? (
           <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
-            No leagues yet — create one below.
+            You&apos;re not in a league yet — join one, or create your own below.
           </p>
         ) : (
           <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
