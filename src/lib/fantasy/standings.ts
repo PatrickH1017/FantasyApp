@@ -225,3 +225,37 @@ export function notableMatchups(matchups: ScoredMatchup[], take = 3) {
     .slice(0, take);
   return { highestScoring, closest, biggestBlowouts };
 }
+
+// ---------------------------------------------------------------------------------------
+// Standings-table extras: who a team plays this week, and how its last game went
+// ---------------------------------------------------------------------------------------
+
+export type GameRef = { week: number; homeId: string; awayId: string; homeScore: number | null; awayScore: number | null };
+
+/**
+ * "vs Bravo Bunch" / "@ Alpha Dogs" for the week being played (home teams are "vs"),
+ * and "W 132.2–112.8 vs Bravo Bunch" for the most recent scored game. Fantasy home/away
+ * is nominal — the schedule assigns it — but it reads the way people expect.
+ */
+export function gameLines(teamId: string, games: GameRef[], nameOf: (id: string) => string, currentWeek: number | null): { next: string | null; last: string | null } {
+  const mine = games.filter((g) => g.homeId === teamId || g.awayId === teamId);
+  const side = (g: GameRef) => {
+    const home = g.homeId === teamId;
+    const opp = home ? g.awayId : g.homeId;
+    return { home, opp, my: home ? g.homeScore : g.awayScore, their: home ? g.awayScore : g.homeScore };
+  };
+  let next: string | null = null;
+  const upcoming = currentWeek === null ? undefined : mine.find((g) => g.week === currentWeek);
+  if (upcoming) {
+    const s = side(upcoming);
+    next = s.opp === teamId ? "bye" : `${s.home ? "vs" : "@"} ${nameOf(s.opp)}`;
+  }
+  let last: string | null = null;
+  const played = mine.filter((g) => g.homeScore !== null && g.awayScore !== null && g.homeId !== g.awayId).sort((a, b) => b.week - a.week)[0];
+  if (played) {
+    const s = side(played);
+    const result = s.my! > s.their! ? "W" : s.my! < s.their! ? "L" : "T";
+    last = `${result} ${s.my!.toFixed(1)}–${s.their!.toFixed(1)} ${s.home ? "vs" : "@"} ${nameOf(s.opp)}`;
+  }
+  return { next, last };
+}

@@ -6,6 +6,9 @@ import { useActionState, useState, useTransition } from "react";
 import {
   addFranchise,
   advancePlayoffRound,
+  assignFranchise,
+  claimFranchise,
+  releaseFranchise,
   beginDraft,
   beginPlayoffs,
   createLeague,
@@ -170,6 +173,49 @@ export function RemoveFranchiseButton({ teamId }: { teamId: string }) {
     <ActionButton action={() => removeFranchise(teamId)} confirm="Remove this franchise?" danger>
       remove
     </ActionButton>
+  );
+}
+
+/** Who owns a franchise: claim it yourself, seat a member by name/email, or free it up. */
+export function FranchiseOwnerControls({ leagueId, teamId, owned, viewerHasTeam }: { leagueId: string; teamId: string; owned: boolean; viewerHasTeam: boolean }) {
+  const [assigning, setAssigning] = useState(false);
+  const [state, action, pending] = useActionState<FantasyFormState, FormData>(assignFranchise.bind(null, leagueId, teamId), {});
+  if (owned) {
+    return (
+      <ActionButton action={() => releaseFranchise(leagueId, teamId)} confirm="Release this franchise from its owner? Their roster stays with the team.">
+        release owner
+      </ActionButton>
+    );
+  }
+  if (assigning) {
+    return (
+      <form action={action} className="flex flex-wrap items-center justify-end gap-2">
+        <input name="who" required autoFocus placeholder="Display name or email" className={`${inputClass} w-48 px-2 py-1`} />
+        <button type="submit" disabled={pending} className={quietClass}>
+          {pending ? "…" : "Assign"}
+        </button>
+        <button type="button" onClick={() => setAssigning(false)} className="text-xs text-muted hover:text-fg">
+          cancel
+        </button>
+        {state.error && (
+          <span role="alert" className="basis-full text-right text-xs text-danger">
+            {state.error}
+          </span>
+        )}
+      </form>
+    );
+  }
+  return (
+    <span className="inline-flex flex-wrap items-center justify-end gap-2">
+      {!viewerHasTeam && (
+        <ActionButton action={() => claimFranchise(leagueId, teamId)} primary>
+          Claim as mine
+        </ActionButton>
+      )}
+      <button type="button" onClick={() => setAssigning(true)} className={quietClass}>
+        Assign…
+      </button>
+    </span>
   );
 }
 

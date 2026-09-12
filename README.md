@@ -68,7 +68,7 @@ src/app/                      routes (App Router)
   welcome/                    sign in / create account (email + password)
   notifications/              in-app inbox
   league-winner/              the League Winner award: your pick, standings, bracket voting, past winners, admin panel
-  fantasy/                    fantasy league hosting — ADMIN-ONLY preview until next season (gate: src/lib/fantasy/gate.ts); join tabs, draft room, team lineups, box scores, past-season import
+  fantasy/                    fantasy league hosting — ADMIN-ONLY preview until next season (gate: src/lib/fantasy/gate.ts); per-league nav (hub, standings, my roster, teams, free agents, draft, history, settings)
   forgot/, reset/             password reset: request an emailed link, set a new password
   (info)/                     about, contact, privacy, terms — plain content, styled by the group layout
   u/[userId]/                 profile: post history, team (roster editor), followers/following

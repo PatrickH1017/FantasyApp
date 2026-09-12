@@ -521,6 +521,20 @@ Imported seasons can be re-entered or removed; a season actually played here can
 overwritten by hand. A departed owner's team is entered as a franchise first, then given
 its past seasons.
 
+**Layout inside a league (2026-09-12):** every page under `/fantasy/{league}` gets a nav bar
+(`LeagueNav`, mounted by the league layout): My roster (first, when the viewer owns a team) ·
+League hub · Standings · Scoreboard · Teams · Free agents · Draft · History · Settings. The
+hub is seasons + all-time history + franchises; Standings is the table plus the
+commissioner's run-the-season box, with a small line under each team — this week's
+opponent ("vs" home / "@" away, nominal in fantasy but the schedule assigns it) and the
+last result with the score (`gameLines()`); `/{year}/scoreboard` is the week's games as
+cards (week pills, box-score links, score entry); `/settings` holds visibility, invites, scoring, roster and
+schedule settings and the delete button; `/{year}/teams` lists every team; `/{year}/players`
+is the free-agent pool (pickups go to the viewer's team; the commissioner picks a team to
+act for). The lineup rows keep a fixed points column on the right — actual points once
+scored, empty until then — so the Move/Swap buttons sit to its left, where projected points
+will slot in later.
+
 **Not built yet, deliberately:** a real stats feed (`PlayerWeekStat.simulated = false`),
 waiver priority, trade proposals between members, and commissioner/member permissions
 replacing the admin gate (the join flow and the per-team rules exist; they're just not

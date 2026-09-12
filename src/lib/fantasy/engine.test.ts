@@ -5,6 +5,7 @@ import { SCORING_PRESETS, rulesFromRows, rulesToRows, scoreStatLine } from "./sc
 import {
   computeStandings,
   effectivePlayoffTeams,
+  gameLines,
   headToHead,
   nextPlayoffRound,
   notableMatchups,
@@ -205,5 +206,24 @@ describe("effectivePlayoffTeams", () => {
     expect(effectivePlayoffTeams(6, 4)).toBe(4);
     expect(effectivePlayoffTeams(8, 7)).toBe(6);
     expect(effectivePlayoffTeams(6, 3)).toBeNull();
+  });
+});
+
+describe("gameLines", () => {
+  const names: Record<string, string> = { a: "Alpha", b: "Bravo", c: "Charlie" };
+  const nameOf = (id: string) => names[id];
+  const games = [
+    { week: 1, homeId: "a", awayId: "b", homeScore: 100, awayScore: 90 },
+    { week: 2, homeId: "c", awayId: "a", homeScore: 80, awayScore: 85.5 },
+    { week: 3, homeId: "b", awayId: "a", homeScore: null, awayScore: null },
+  ];
+  it("names this week's opponent with vs/@ and the last result", () => {
+    expect(gameLines("a", games, nameOf, 3)).toEqual({ next: "@ Bravo", last: "W 85.5–80.0 @ Charlie" });
+    expect(gameLines("b", games, nameOf, 3)).toEqual({ next: "vs Alpha", last: "L 90.0–100.0 @ Alpha" });
+  });
+  it("handles byes, no current week, and no games yet", () => {
+    expect(gameLines("a", [{ week: 4, homeId: "a", awayId: "a", homeScore: 0, awayScore: 0 }], nameOf, 4)).toEqual({ next: "bye", last: null });
+    expect(gameLines("c", games, nameOf, null)).toEqual({ next: null, last: "L 80.0–85.5 vs Alpha" });
+    expect(gameLines("c", [], nameOf, 1)).toEqual({ next: null, last: null });
   });
 });

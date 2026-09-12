@@ -1,0 +1,123 @@
+import { requireFantasyAdmin } from "@/lib/fantasy/gate";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { AddFreeAgentButton } from "@/components/fantasy/RosterMoves";
+import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { getLeague, getTeamRoster, listFreeAgents, listSeasonTeams } from "@/lib/queries/fantasy";
+
+type Props = {
+  params: Promise<{ leagueId: string; year: string }>;
+  searchParams: Promise<{ q?: string; pos?: string; team?: string }>;
+};
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  await requireFantasyAdmin();
+  const { year } = await params;
+  return { title: `Free agents · ${year}` };
+}
+
+const POSITIONS = ["QB", "RB", "WR", "TE"];
+
+/**
+ * The free-agent pool. Pickups land on the viewer's team; the commissioner (and the admin
+ * running the preview) can act for any team via ?team=.
+ */
+export default async function FreeAgentsPage({ params, searchParams }: Props) {
+  const user = await requireFantasyAdmin();
+  const { leagueId, year } = await params;
+  const sp = await searchParams;
+  const [season, league] = await Promise.all([listSeasonTeams(leagueId, Number(year)), getLeague(leagueId)]);
+  if (!season || !league) notFound();
+
+  const underway = season.status === "IN_SEASON" || season.status === "PLAYOFFS";
+  const canRunAny = user.id === league.commissioner.id || user.role === "ADMIN";
+  const mine = season.teams.find((t) => t.owner?.id === user.id);
+  const requested = sp.team ? season.teams.find((t) => t.id === sp.team) : undefined;
+  const acting = requested && canRunAny ? requested : mine;
+  const position = POSITIONS.includes(sp.pos ?? "") ? sp.pos : undefined;
+  const q = sp.q?.trim() || undefined;
+
+  const [freeAgents, roster] = await Promise.all([listFreeAgents(season.seasonId, { q, position, limit: 40 }), acting ? getTeamRoster(acting.id) : null]);
+  const rosterPlayers = roster?.roster.map((r) => ({ id: r.player.id, name: r.player.name, position: r.player.position })) ?? [];
+  const full = roster ? roster.roster.length >= roster.season.rosterMax : false;
+  const href = `/fantasy/${leagueId}/${year}/players`;
+
+  return (
+    <main>
+      <header className="mb-4">
+        <h1 className="text-2xl font-bold">Free agents</h1>
+        <p className="mt-1 text-sm text-muted">
+          Everyone ranked who isn&apos;t on a roster in this league — first come, first served.
+          {acting && roster && (
+            <>
+              {" "}
+              Pickups go to{" "}
+              <Link href={`/fantasy/${leagueId}/${year}/teams/${acting.id}`} className="font-medium text-fg hover:underline">
+                {acting.name}
+              </Link>{" "}
+              ({roster.roster.length} of {roster.season.rosterMax}).
+            </>
+          )}
+          {!acting && " Claim a team to make pickups."}
+        </p>
+      </header>
+
+      <form method="get" action={href} className="mb-3 flex flex-wrap items-center gap-2">
+        <input
+          type="search"
+          name="q"
+          defaultValue={q ?? ""}
+          placeholder="Search players"
+          aria-label="Search players"
+          className="min-w-40 flex-1 rounded-lg border border-edge bg-card px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent"
+        />
+        <select name="pos" defaultValue={position ?? ""} aria-label="Position" className="rounded-lg border border-edge bg-card px-2 py-2 text-sm outline-none focus:border-accent">
+          <option value="">All</option>
+          {POSITIONS.map((pos) => (
+            <option key={pos} value={pos}>
+              {pos}
+            </option>
+          ))}
+        </select>
+        {canRunAny && (
+          <select name="team" defaultValue={acting?.id ?? ""} aria-label="Acting for team" className="rounded-lg border border-edge bg-card px-2 py-2 text-sm outline-none focus:border-accent">
+            <option value="">Acting for…</option>
+            {season.teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <button type="submit" className="rounded-lg border border-edge bg-card px-3 py-2 text-sm font-medium hover:border-accent">
+          Search
+        </button>
+      </form>
+
+      {!underway && <p className="mb-3 text-xs text-muted">Pickups open once the season is under way.</p>}
+
+      <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
+        {freeAgents.map((p) => (
+          <li key={p.id} className="flex items-center gap-3 px-3 py-2">
+            <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">{p.searchRank}</span>
+            <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} injuryStatus={p.injuryStatus} />
+            <div className="min-w-0 flex-1">
+              <Link href={`/players/${p.id}`} className="block truncate text-sm font-medium hover:underline">
+                {p.name}
+              </Link>
+              <div className="text-xs text-muted">
+                {p.position} · {p.team ?? "FA"}
+                {p.injuryStatus && ` · ${p.injuryStatus}`}
+              </div>
+            </div>
+            {underway && acting && (
+              <AddFreeAgentButton leagueId={leagueId} year={Number(year)} teamSeasonId={acting.id} player={{ id: p.id, name: p.name, position: p.position }} roster={rosterPlayers} full={full} />
+            )}
+          </li>
+        ))}
+        {freeAgents.length === 0 && <li className="px-4 py-8 text-center text-sm text-muted">No free agents match.</li>}
+      </ul>
+    </main>
+  );
+}

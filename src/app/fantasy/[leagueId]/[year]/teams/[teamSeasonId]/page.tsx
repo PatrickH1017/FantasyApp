@@ -3,15 +3,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LineupEditor } from "@/components/fantasy/LineupEditor";
-import { AddFreeAgentButton, ReleaseButton, TradePanel } from "@/components/fantasy/RosterMoves";
+import { ReleaseButton, TradePanel } from "@/components/fantasy/RosterMoves";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { getLineupView, getTeamRoster, listFreeAgents, listSeasonRosters } from "@/lib/queries/fantasy";
+import { getLineupView, getTeamRoster, listSeasonRosters } from "@/lib/queries/fantasy";
 import { ordinal, pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { sortRoster } from "@/lib/roster";
 
 type Props = {
   params: Promise<{ leagueId: string; year: string; teamSeasonId: string }>;
-  searchParams: Promise<{ week?: string; q?: string; pos?: string }>;
+  searchParams: Promise<{ week?: string }>;
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -19,8 +19,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const team = await getTeamRoster((await params).teamSeasonId);
   return { title: team ? team.teamSeason.name : "Team" };
 }
-
-const POSITIONS = ["QB", "RB", "WR", "TE"];
 
 export default async function TeamSeasonPage({ params, searchParams }: Props) {
   await requireFantasyAdmin();
@@ -39,16 +37,11 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
   const currentWeek = underway ? (weeks.find((w) => !scoredWeeks.includes(w)) ?? totalWeeks) : (scoredWeeks.at(-1) ?? 1);
   const requested = Number.parseInt(sp.week ?? "", 10);
   const week = Number.isInteger(requested) && requested >= 1 && requested <= totalWeeks ? requested : currentWeek;
-  const position = POSITIONS.includes(sp.pos ?? "") ? sp.pos : undefined;
-  const q = sp.q?.trim() || undefined;
-
-  const [lineup, freeAgents, rosters] = await Promise.all([
+  const [lineup, rosters] = await Promise.all([
     underway || (season.status === "COMPLETE" && !season.imported) ? getLineupView(teamSeasonId, week) : null,
-    underway ? listFreeAgents(season.id, { q, position, limit: 25 }) : [],
     underway ? listSeasonRosters(season.id) : [],
   ]);
   const rosterPlayers = roster.map((r) => ({ id: r.player.id, name: r.player.name, position: r.player.position }));
-  const full = roster.length >= season.rosterMax;
   const teamHref = `/fantasy/${leagueId}/${year}/teams/${teamSeasonId}`;
 
   return (
@@ -101,12 +94,19 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
 
       {!season.imported && (
         <section className="mb-8">
-          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">
-            Roster
-            <span className="ml-2 font-normal normal-case tracking-normal">
-              {roster.length} of {season.rosterMax}
-            </span>
-          </h2>
+          <div className="mb-2 flex items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
+              Roster
+              <span className="ml-2 font-normal normal-case tracking-normal">
+                {roster.length} of {season.rosterMax}
+              </span>
+            </h2>
+            {underway && (
+              <Link href={`/fantasy/${leagueId}/${year}/players?team=${teamSeasonId}`} className="text-xs text-accent hover:underline">
+                Find free agents →
+              </Link>
+            )}
+          </div>
           {roster.length === 0 ? (
             <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">Nobody yet — the draft fills this in.</p>
           ) : (
@@ -131,53 +131,6 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
               ))}
             </ul>
           )}
-        </section>
-      )}
-
-      {underway && (
-        <section className="mb-8">
-          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Free agents</h2>
-          <form method="get" action={teamHref} className="mb-2 flex flex-wrap items-center gap-2">
-            {week !== currentWeek && <input type="hidden" name="week" value={week} />}
-            <input
-              type="search"
-              name="q"
-              defaultValue={q ?? ""}
-              placeholder="Search free agents"
-              aria-label="Search free agents"
-              className="min-w-40 flex-1 rounded-lg border border-edge bg-card px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent"
-            />
-            <select name="pos" defaultValue={position ?? ""} aria-label="Position" className="rounded-lg border border-edge bg-card px-2 py-2 text-sm outline-none focus:border-accent">
-              <option value="">All</option>
-              {POSITIONS.map((pos) => (
-                <option key={pos} value={pos}>
-                  {pos}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className="rounded-lg border border-edge bg-card px-3 py-2 text-sm font-medium hover:border-accent">
-              Search
-            </button>
-          </form>
-          <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
-            {freeAgents.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 px-3 py-2">
-                <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} injuryStatus={p.injuryStatus} />
-                <div className="min-w-0 flex-1">
-                  <Link href={`/players/${p.id}`} className="block truncate text-sm font-medium hover:underline">
-                    {p.name}
-                  </Link>
-                  <div className="text-xs text-muted">
-                    {p.position} · {p.team ?? "FA"}
-                    {p.searchRank != null && ` · #${p.searchRank}`}
-                  </div>
-                </div>
-                <AddFreeAgentButton leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} player={{ id: p.id, name: p.name, position: p.position }} roster={rosterPlayers} full={full} />
-              </li>
-            ))}
-            {freeAgents.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted">No free agents match.</li>}
-          </ul>
-          <p className="mt-1 text-xs text-muted">{full ? `Roster is full (${season.rosterMax}) — adding someone means dropping someone.` : `${season.rosterMax - roster.length} open roster spot${season.rosterMax - roster.length === 1 ? "" : "s"}.`}</p>
         </section>
       )}
 

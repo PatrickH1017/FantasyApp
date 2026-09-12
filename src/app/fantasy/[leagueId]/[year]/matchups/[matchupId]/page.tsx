@@ -25,8 +25,8 @@ export default async function MatchupPage({ params }: Props) {
 
   return (
     <main>
-      <Link href={`/fantasy/${leagueId}/${year}`} className="text-sm text-muted hover:underline">
-        ← {m.season.leagueName} {m.season.year}
+      <Link href={`/fantasy/${leagueId}/${year}/scoreboard?week=${m.week}`} className="text-sm text-muted hover:underline">
+        ← Scoreboard · week {m.week}
       </Link>
       <header className="mt-1 mb-5">
         <div className="text-xs font-semibold uppercase tracking-wide text-muted">

@@ -29,6 +29,7 @@ import {
   resumeDraft,
   saveLineup,
   scoreWeek,
+  setFranchiseOwner,
   setAutoPilot,
   setMatchupScore,
   startDraft,
@@ -433,4 +434,43 @@ export async function removeImportedSeason(leagueId: string, seasonId: string): 
   const result = await deleteImportedSeason(seasonId);
   refresh(leagueId);
   return result;
+}
+
+// ---------------------------------------------------------------------------------------
+// Franchise ownership
+// ---------------------------------------------------------------------------------------
+
+/** Take an unclaimed franchise yourself (the commissioner's own team, typically). */
+export async function claimFranchise(leagueId: string, teamId: string): Promise<FantasyResult> {
+  const user = await requireAdmin();
+  if (!user) return { ok: false, error: "Admin only." };
+  const team = await prisma.fantasyTeam.findUnique({ where: { id: teamId }, select: { ownerId: true } });
+  if (!team) return { ok: false, error: "Franchise not found." };
+  if (team.ownerId) return { ok: false, error: "Someone already owns that franchise." };
+  const result = await setFranchiseOwner(teamId, user.id);
+  refresh(leagueId);
+  revalidatePath(`/fantasy/${leagueId}`, "layout");
+  return result.ok ? { ok: true } : result;
+}
+
+/** Seat a member on a franchise by display name or email. */
+export async function assignFranchise(leagueId: string, teamId: string, _prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
+  if (!(await requireAdmin())) return { error: "Admin only." };
+  const target = resolveInvitee(String(formData.get("who") ?? ""));
+  if (!target) return { error: "Enter a display name or email." };
+  const owner = await prisma.user.findUnique({ where: "nameKey" in target ? { nameKey: target.nameKey } : { email: target.email }, select: { id: true } });
+  if (!owner) return { error: "No account with that name or email — they need to sign up first (or invite them from Settings)." };
+  const result = await setFranchiseOwner(teamId, owner.id);
+  refresh(leagueId);
+  revalidatePath(`/fantasy/${leagueId}`, "layout");
+  return result.ok ? { success: `${result.team} is now ${result.owner}'s.` } : { error: result.error };
+}
+
+/** Free a franchise whose owner left; it goes back to unclaimed. */
+export async function releaseFranchise(leagueId: string, teamId: string): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const result = await setFranchiseOwner(teamId, null);
+  refresh(leagueId);
+  revalidatePath(`/fantasy/${leagueId}`, "layout");
+  return result.ok ? { ok: true } : result;
 }

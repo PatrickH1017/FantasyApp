@@ -735,3 +735,57 @@ export async function getImportedSeason(leagueId: string, year: number): Promise
   if (!season?.imported) return null;
   return { id: season.id, importedFrom: season.importedFrom, rows: season.teamSeasons };
 }
+
+export type LeagueNavData = {
+  id: string;
+  name: string;
+  commissionerId: string;
+  /** The season the nav points at: the one under way, else the latest played/imported. */
+  season: { year: number; status: string; imported: boolean; hasDraft: boolean } | null;
+  /** The viewer's team in that season, if they own one. */
+  myTeamSeasonId: string | null;
+};
+
+/** What the league-wide nav bar needs, in one query. */
+export async function getLeagueNav(leagueId: string, viewerId: string): Promise<LeagueNavData | null> {
+  const league = await prisma.fantasyLeague.findUnique({
+    where: { id: leagueId },
+    select: {
+      id: true,
+      name: true,
+      commissionerId: true,
+      seasons: {
+        where: { imported: false },
+        orderBy: { year: "desc" },
+        take: 1,
+        select: { year: true, status: true, imported: true, draft: { select: { id: true } }, teamSeasons: { where: { team: { ownerId: viewerId } }, select: { id: true } } },
+      },
+    },
+  });
+  if (!league) return null;
+  const s = league.seasons[0];
+  return {
+    id: league.id,
+    name: league.name,
+    commissionerId: league.commissionerId,
+    season: s ? { year: s.year, status: s.status, imported: s.imported, hasDraft: s.draft !== null } : null,
+    myTeamSeasonId: s?.teamSeasons[0]?.id ?? null,
+  };
+}
+
+export type TeamListEntry = TeamSeasonView & { rosterCount: number };
+
+/** Every team in a season with its record, for the Teams page. */
+export async function listSeasonTeams(leagueId: string, year: number): Promise<{ seasonId: string; status: string; imported: boolean; teams: TeamListEntry[] } | null> {
+  const s = await prisma.fantasyLeagueSeason.findUnique({
+    where: { leagueId_year: { leagueId, year } },
+    select: {
+      id: true,
+      status: true,
+      imported: true,
+      teamSeasons: { select: { ...teamSeasonSelect, _count: { select: { roster: true } } }, orderBy: [{ wins: "desc" }, { pointsFor: "desc" }, { name: "asc" }] },
+    },
+  });
+  if (!s) return null;
+  return { seasonId: s.id, status: s.status, imported: s.imported, teams: s.teamSeasons.map(({ team, _count, ...t }) => ({ ...t, owner: team.owner, rosterCount: _count.roster })) };
+}

@@ -910,3 +910,33 @@ export async function deleteImportedSeason(seasonId: string): Promise<ServiceRes
   await prisma.fantasyLeagueSeason.delete({ where: { id: seasonId } });
   return { ok: true };
 }
+
+// ---------------------------------------------------------------------------------------
+// Franchise ownership (commissioner tools)
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Hand a franchise to a member (or take it back with null). One team per person per
+ * league; the unique index on (leagueId, ownerId) backs that up. Used for claiming your
+ * own team as commissioner, seating a member who never used the invite link, and freeing
+ * a team whose owner left.
+ */
+export async function setFranchiseOwner(teamId: string, ownerId: string | null): Promise<ServiceResult<{ team: string; owner: string | null }>> {
+  const team = await prisma.fantasyTeam.findUnique({ where: { id: teamId }, select: { id: true, name: true, leagueId: true, ownerId: true } });
+  if (!team) return { ok: false, error: "Franchise not found." };
+  if (ownerId === team.ownerId) return { ok: true, team: team.name, owner: null };
+  let ownerName: string | null = null;
+  if (ownerId) {
+    const owner = await prisma.user.findUnique({ where: { id: ownerId }, select: { displayName: true, bannedAt: true } });
+    if (!owner || owner.bannedAt) return { ok: false, error: "That account can't own a team." };
+    const elsewhere = await prisma.fantasyTeam.findFirst({ where: { leagueId: team.leagueId, ownerId }, select: { name: true } });
+    if (elsewhere) return { ok: false, error: `${owner.displayName} already owns ${elsewhere.name} in this league.` };
+    ownerName = owner.displayName;
+  }
+  await prisma.fantasyTeam.update({ where: { id: teamId }, data: { ownerId } });
+  if (ownerId) {
+    // A pending invite to the new owner is now moot.
+    await prisma.fantasyInvite.updateMany({ where: { leagueId: team.leagueId, userId: ownerId, acceptedAt: null }, data: { acceptedAt: new Date() } });
+  }
+  return { ok: true, team: team.name, owner: ownerName };
+}

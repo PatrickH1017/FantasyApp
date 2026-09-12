@@ -141,7 +141,6 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
               ) : (
                 <span className="flex-1 text-sm italic text-muted">Open</span>
               )}
-              {lineup.locked && row.player && <span className={`w-12 text-right text-sm tabular-nums ${starter ? "font-semibold" : "text-muted"}`}>{(row.points ?? 0).toFixed(1)}</span>}
               {editable && !mover && row.player && (
                 <button type="button" disabled={pending} onClick={() => setMoving(row.player!.id)} className={quiet}>
                   Move
@@ -157,6 +156,10 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
                   {row.player ? "Swap" : "Here"}
                 </button>
               )}
+              {/* Points column: actual points once scored; reserved (for projections) until then. */}
+              <span className={`w-20 shrink-0 text-right text-sm tabular-nums ${starter ? "font-semibold" : "text-muted"}`}>
+                {lineup.locked && row.player ? (row.points ?? 0).toFixed(1) : ""}
+              </span>
             </li>
           );
         })}
