@@ -66,6 +66,26 @@ export const alertThresholdSchema = z.coerce
   .min(1, "Threshold must be at least 1.")
   .max(100000, "That threshold is a bit ambitious.");
 
+export const POLL_OPTIONS_MIN = 2;
+export const POLL_OPTIONS_MAX = 5;
+export const POLL_LABEL_MAX = 60;
+
+/** A start/sit poll's options: a player each (usually) or free text, 2–5 of them, no repeats. */
+export const pollInputSchema = z
+  .object({
+    options: z
+      .array(
+        z.object({
+          playerId: z.string().trim().min(1).nullable().optional(),
+          label: z.string().trim().min(1, "Every option needs a name.").max(POLL_LABEL_MAX, `Options must be ${POLL_LABEL_MAX} characters or fewer.`),
+        }),
+      )
+      .min(POLL_OPTIONS_MIN, "A poll needs at least two options.")
+      .max(POLL_OPTIONS_MAX, `A poll can have at most ${POLL_OPTIONS_MAX} options.`),
+  })
+  .refine((p) => new Set(p.options.map((o) => o.label.toLowerCase())).size === p.options.length, "Two options are the same.");
+export type PollInput = z.infer<typeof pollInputSchema>;
+
 export const threadInputSchema = z.object({
   title: z
     .string()
@@ -76,6 +96,7 @@ export const threadInputSchema = z.object({
     .string()
     .trim()
     .max(THREAD_BODY_MAX, `Body must be ${THREAD_BODY_MAX} characters or fewer.`),
+  poll: pollInputSchema.nullable().optional(),
 });
 export type ThreadInput = z.infer<typeof threadInputSchema>;
 

@@ -5,3 +5,4 @@
 export { syncPlayers, type SyncPlayersResult } from "@/lib/sync/players";
 export { syncTrending, type SyncTrendingResult } from "@/lib/sync/trending";
 export { syncNews, type SyncNewsResult } from "@/lib/sync/news";
+export { syncSchedule, type SyncScheduleResult } from "@/lib/sync/schedule";

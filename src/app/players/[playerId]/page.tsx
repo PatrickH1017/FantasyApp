@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertSettings } from "@/components/AlertSettings";
+import { GameLog } from "@/components/GameLog";
 import { LeagueWinnerEligibility } from "@/components/LeagueWinnerEligibility";
 import { InjuryBadge } from "@/components/InjuryBadge";
 import { NewThreadForm } from "@/components/NewThreadForm";
@@ -13,7 +14,7 @@ import { ThreadList } from "@/components/ThreadList";
 import { getCurrentUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { compactNumber } from "@/lib/format";
-import { getPlayer } from "@/lib/queries/players";
+import { getPlayer, getPlayerGameLog } from "@/lib/queries/players";
 import { countPicksForPlayer, getCurrentSeason, listTitles } from "@/lib/queries/league-winner";
 import { seasonYearFor, titleLabel } from "@/lib/league-winner";
 import { listNotificationRules } from "@/lib/queries/notifications";
@@ -55,9 +56,11 @@ export default async function PlayerPage({ params, searchParams }: Props) {
     user ? listNotificationRules(user.id, playerId) : Promise.resolve([]),
     getCurrentSeason(),
   ]);
-  const [leagueWinnerPicks, titles] = await Promise.all([
+  const [leagueWinnerPicks, titles, gameLog] = await Promise.all([
     season ? countPicksForPlayer(season.year, playerId) : Promise.resolve(0),
     listTitles(playerId),
+    // Real stat lines for everyone; the preview's simulated ones only for the admin.
+    getPlayerGameLog(playerId, player.position, player.team, isAdmin(user)),
   ]);
   const seasonYear = season?.year ?? seasonYearFor();
   const basePath = `/players/${playerId}`;
@@ -156,6 +159,8 @@ export default async function PlayerPage({ params, searchParams }: Props) {
           />
         </div>
       </header>
+
+      {gameLog.rows.some((r) => r.opponent || r.played) && <GameLog season={gameLog.season} rows={gameLog.rows} position={player.position} />}
 
       <NewThreadForm playerId={playerId} playerName={player.name} isSignedIn={Boolean(user)} />
 

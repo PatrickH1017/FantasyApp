@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AddFreeAgentButton } from "@/components/fantasy/RosterMoves";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
 import { FANTASY_POSITIONS, positionLabel } from "@/lib/fantasy/positions";
 import { getLeague, getTeamRoster, listFreeAgents, listSeasonTeams } from "@/lib/queries/fantasy";
 
@@ -104,9 +105,9 @@ export default async function FreeAgentsPage({ params, searchParams }: Props) {
             <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">{p.searchRank}</span>
             <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} injuryStatus={p.injuryStatus} />
             <div className="min-w-0 flex-1">
-              <Link href={`/players/${p.id}`} className="block truncate text-sm font-medium hover:underline">
+              <PlayerPeek playerId={p.id} className="block truncate text-sm font-medium hover:underline">
                 {p.name}
-              </Link>
+              </PlayerPeek>
               <div className="text-xs text-muted">
                 {positionLabel(p.position)} · {p.team ?? "FA"}
                 {p.injuryStatus && ` · ${p.injuryStatus}`}

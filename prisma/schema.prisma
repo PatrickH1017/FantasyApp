@@ -38,6 +38,7 @@ model User {
   threads     Thread[]
   comments    Comment[]
   votes       Vote[]
+  pollVotes   PollVote[]
   // Social graph: `following` = rows where this user is the follower.
   following   Follow[]  @relation("Following")
   followers   Follow[]  @relation("Followers")
@@ -286,6 +287,7 @@ model Player {
   depthChartOrder Int?
   searchRank      Int? // Sleeper's relevance rank (1 = most searched). Drives which players are tracked.
   espnId          String? // ESPN athlete id, when Sleeper knows it — used to match ESPN news
+  sportsDataId    Int? // SportsDataIO PlayerID (Sleeper calls it fantasy_data_id) — the stats-feed join key
   status          String? // Sleeper roster status: "Active", "Inactive", ...
   injuryStatus    String? // "Questionable", "Doubtful", "Out", "IR", "PUP", "Sus", "NA", "DNR" or null
   injuryBodyPart  String?
@@ -314,6 +316,7 @@ model Player {
   fantasyDraftPicks    FantasyDraftPick[]
   fantasyRosterEntries FantasyRosterEntry[]
   fantasyLineupEntries FantasyLineupEntry[]
+  pollOptions          PollOption[]
   seasonStats          PlayerSeasonStat[]
   weekStats            PlayerWeekStat[]
   notificationRules NotificationRule[]
@@ -323,6 +326,7 @@ model Player {
   @@index([isTracked, searchRank])
   @@index([espnId])
   @@index([searchName])
+  @@index([sportsDataId])
 }
 
 model Thread {
@@ -343,6 +347,7 @@ model Thread {
   votes          Vote[]
   comments       Comment[]
   notifications  Notification[]
+  poll           Poll?
 
   @@index([playerId, score])
   @@index([playerId, createdAt])
@@ -360,6 +365,46 @@ model Vote {
 
   @@unique([threadId, userId])
   @@index([createdAt])
+}
+
+// A start/sit poll on a thread: "who do I start?" with a few options (usually players)
+// and one vote per person, changeable. Results are always visible — it's a discussion
+// board, not a ballot.
+model Poll {
+  id        String       @id @default(cuid())
+  threadId  String       @unique
+  thread    Thread       @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  createdAt DateTime     @default(now())
+  options   PollOption[]
+  votes     PollVote[]
+}
+
+model PollOption {
+  id       String     @id @default(cuid())
+  pollId   String
+  poll     Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  // The option is a player when one was picked; the label is what's shown either way
+  // (his name at the time, or free text like "Sit them both").
+  playerId String?
+  player   Player?    @relation(fields: [playerId], references: [id], onDelete: SetNull)
+  label    String
+  order    Int
+  votes    PollVote[]
+
+  @@index([pollId, order])
+}
+
+model PollVote {
+  pollId    String
+  poll      Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  optionId  String
+  option    PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime   @default(now())
+
+  @@id([pollId, userId])
+  @@index([optionId])
 }
 
 // Flat, v1 only — no parentId / nesting.
@@ -679,10 +724,31 @@ model PlayerWeekStat {
   safeties            Int      @default(0)
   blockedKicks        Int      @default(0)
   pointsAllowed       Int?
+  // simulated = the numbers aren't real: our generator, or a stats-feed trial key (those
+  // return scrambled figures). source says which feed wrote the row, when one did.
   simulated           Boolean  @default(true)
+  source              String?
   updatedAt           DateTime @updatedAt
 
   @@id([playerId, season, week])
+}
+
+// The NFL schedule, one row per game, from ESPN's public scoreboard (synced daily with the
+// players). What game logs use to show "vs KC" / "@ BUF" / "BYE" for every week, and
+// whether the week has been played. Team codes are Sleeper's (ESPN's WSH becomes WAS).
+model NflGame {
+  id        String   @id // ESPN event id
+  season    Int
+  week      Int
+  homeTeam  String
+  awayTeam  String
+  kickoff   DateTime
+  isOver    Boolean  @default(false)
+  homeScore Int?
+  awayScore Int?
+
+  @@unique([season, week, homeTeam])
+  @@index([season, week])
 }
 
 // A commissioner's invitation to one person: matched to an account by id when they have

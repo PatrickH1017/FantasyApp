@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { LineupEditor } from "@/components/fantasy/LineupEditor";
 import { ReleaseButton, TradePanel } from "@/components/fantasy/RosterMoves";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
 import { getLineupView, getTeamRoster, listSeasonRosters } from "@/lib/queries/fantasy";
 import { ordinal, pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { positionLabel } from "@/lib/fantasy/positions";
@@ -116,9 +117,9 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
                 <li key={p.id} className="flex items-center gap-3 px-3 py-2">
                   <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} injuryStatus={p.injuryStatus} />
                   <div className="min-w-0 flex-1">
-                    <Link href={`/players/${p.id}`} className="font-medium hover:underline">
+                    <PlayerPeek playerId={p.id} className="font-medium hover:underline">
                       {p.name}
-                    </Link>
+                    </PlayerPeek>
                     <div className="text-xs text-muted">
                       {positionLabel(p.position)} · {p.team ?? "FA"}
                       {p.searchRank != null && p.position !== "DEF" && ` · Sleeper #${p.searchRank}`}

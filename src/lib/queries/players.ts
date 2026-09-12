@@ -3,6 +3,9 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import { buildGameLog, type GameLogRow } from "@/lib/fantasy/gamelog";
+import { seasonYearFor } from "@/lib/league-winner";
+import { statLineFromRow } from "@/lib/fantasy/scoring";
 import type { Prisma } from "@/generated/prisma/client";
 
 export const playerSummarySelect = {
@@ -47,4 +50,23 @@ export async function listPlayers(opts: ListPlayersOptions = {}): Promise<Player
 
 export async function getPlayer(playerId: string) {
   return prisma.player.findUnique({ where: { id: playerId } });
+}
+
+/**
+ * A player's game log: all 18 weeks of the most recent season that has stat lines for him
+ * (or the current season when none do) — opponents and byes from the NFL schedule, numbers
+ * only for weeks with a line. Keeping last season up until the new one produces a week is
+ * what ESPN does too. Simulated rows only show to admins (the fantasy preview); everyone
+ * sees real ones.
+ */
+export async function getPlayerGameLog(playerId: string, position: string, team: string | null, includeSimulated: boolean): Promise<{ season: number; rows: GameLogRow[] }> {
+  const where = { playerId, ...(includeSimulated ? {} : { simulated: false }) };
+  const latest = await prisma.playerWeekStat.findFirst({ where, orderBy: { season: "desc" }, select: { season: true } });
+  const season = latest?.season ?? seasonYearFor();
+  const [stats, schedule] = await Promise.all([
+    prisma.playerWeekStat.findMany({ where: { ...where, season }, orderBy: { week: "asc" } }),
+    team ? prisma.nflGame.findMany({ where: { season }, select: { week: true, homeTeam: true, awayTeam: true, kickoff: true, isOver: true } }) : Promise.resolve([]),
+  ]);
+  const lines = new Map(stats.map((r) => [r.week, { line: statLineFromRow(r), simulated: r.simulated, source: r.source }]));
+  return { season, rows: buildGameLog({ team, position, schedule, lines }) };
 }

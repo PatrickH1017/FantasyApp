@@ -7,9 +7,9 @@
 // lights up, so nothing illegal is ever offered. Once a week is scored the lineup is
 // frozen and this is just the box score for one side.
 
-import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
 import { saveTeamLineup } from "@/lib/actions/fantasy";
 import { SLOT_LABELS, isStarterSlot, lineupTotals, slotAccepts, slotCounts, validateLineup, type LineupSlot } from "@/lib/fantasy/lineup";
 import { positionLabel } from "@/lib/fantasy/positions";
@@ -130,9 +130,9 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
                 <>
                   <PlayerAvatar name={row.player.name} photoUrl={row.player.photoUrl} size={32} injuryStatus={row.player.injuryStatus} />
                   <div className="min-w-0 flex-1">
-                    <Link href={`/players/${row.player.id}`} className={`block truncate text-sm font-medium hover:underline ${starter ? "" : "text-muted"}`}>
+                    <PlayerPeek playerId={row.player.id} className={`block truncate text-sm font-medium hover:underline ${starter ? "" : "text-muted"}`}>
                       {row.player.name}
-                    </Link>
+                    </PlayerPeek>
                     <div className="text-xs text-muted">
                       {positionLabel(row.player.position)} · {row.player.team ?? "FA"}
                       {row.player.injuryStatus && ` · ${row.player.injuryStatus}`}

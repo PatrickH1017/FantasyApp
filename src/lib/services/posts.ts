@@ -20,7 +20,7 @@ export type CreateThreadResult =
 export async function createThreadFor(
   user: SessionUser,
   playerId: string,
-  input: { title: unknown; body: unknown },
+  input: { title: unknown; body: unknown; poll?: unknown },
 ): Promise<CreateThreadResult> {
   const parsed = threadInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
@@ -34,8 +34,17 @@ export async function createThreadFor(
   });
   if (recent) return { ok: false, error: "Slow down — you just posted a thread." };
 
+  const poll = parsed.data.poll;
   const thread = await prisma.thread.create({
-    data: { playerId, authorId: user.id, title: parsed.data.title, body: parsed.data.body },
+    data: {
+      playerId,
+      authorId: user.id,
+      title: parsed.data.title,
+      body: parsed.data.body,
+      ...(poll
+        ? { poll: { create: { options: { create: poll.options.map((o, order) => ({ playerId: o.playerId ?? null, label: o.label, order })) } } } }
+        : {}),
+    },
     select: {
       id: true,
       playerId: true,

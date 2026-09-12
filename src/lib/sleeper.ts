@@ -25,6 +25,8 @@ export type SleeperPlayer = {
   depth_chart_order: number | null;
   search_rank: number | null;
   espn_id: number | string | null;
+  /** SportsDataIO PlayerID — Sleeper carries it under its old name. */
+  fantasy_data_id: number | null;
   /** Roster status: "Active", "Inactive", "Injured Reserve", ... */
   status: string | null;
   /** "Questionable" | "Doubtful" | "Out" | "IR" | "PUP" | "Sus" | "NA" | "DNR" | null */

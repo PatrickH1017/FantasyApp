@@ -466,7 +466,7 @@ async function pointsFor(playerIds: string[], season: number, week: number, rule
   const existing = new Map(rows.map((r) => [r.playerId, r]));
   const missing = players.filter((p) => !existing.has(p.id));
   if (missing.length > 0) {
-    const created = missing.map((p) => ({ playerId: p.id, season, week, ...statRowFromLine(simulateStatLine(p, seedFrom(p.id, season, week))), simulated: true }));
+    const created = missing.map((p) => ({ playerId: p.id, season, week, ...statRowFromLine(simulateStatLine(p, seedFrom(p.id, season, week))), simulated: true, source: null }));
     // Two leagues scoring the same week at once can both try to write a player's line;
     // the lines are identical (same seed), so skipping duplicates is exact.
     await prisma.playerWeekStat.createMany({ data: created, skipDuplicates: true });

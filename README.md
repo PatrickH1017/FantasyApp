@@ -25,7 +25,7 @@ auth, scheduling, and scoring, and [API.md](API.md) for the JSON API the mobile 
 npm install                      # also runs `prisma generate`
 cp .env.example .env             # then set DATABASE_URL
 npm run db:migrate               # apply prisma/migrations to the database
-npm run sync                     # pull ~100 players + trending + news from Sleeper/ESPN
+npm run sync                     # pull ~100 players + the NFL schedule + trending + news from Sleeper/ESPN
 npm run dev                      # http://localhost:3000
 ```
 
@@ -44,7 +44,8 @@ repeat.
 | --- | --- |
 | `npm run dev` / `build` / `start` | Standard Next.js |
 | `npm run lint` / `typecheck` / `test` | ESLint, `tsc --noEmit`, Vitest |
-| `npm run sync [all\|players\|news\|trending]` | Run the seeding jobs from the terminal |
+| `npm run sync [all\|players\|schedule\|news\|trending]` | Run the seeding jobs from the terminal (`schedule` = the NFL schedule game logs use) |
+| `npm run stats -- <season> <week>` | Pull one NFL week from the stats feed (needs `SPORTSDATAIO_API_KEY`) |
 | `npm run league-winner [status\|advance]` | Print the League Winner season and bracket, or tally a round whose clock has run out |
 | `npm run icons` | Regenerate the PNG app icons from `public/icon.svg` |
 | `npm run db:migrate` | `prisma migrate deploy` (apply committed migrations) |
@@ -96,7 +97,8 @@ src/lib/
   permissions.ts              who may delete / moderate / change roles (pure)
   league-winner.ts            League Winner rules: eligibility, seed order, tiebreaks, round names, labels (pure, client-safe, tested)
   bracket.ts                  League Winner bracket engine: start / advance / crown (server; called by actions and the hourly job)
-  fantasy/                    league hosting: scoring, draft, schedule, standings, membership, lineup, simulate, history (pure, tested) + service.ts (lifecycle, draft room, lineups, scoring, roster moves, imported seasons) + gate.ts
+  fantasy/                    league hosting: scoring, draft, schedule, standings, membership, lineup, simulate, history, gamelog (pure, tested) + service.ts (lifecycle, draft room, lineups, scoring, roster moves, imported seasons) + gate.ts
+  stats/                      the stats feed: sportsdataio.ts (fetch + mapping, tested) and import.ts (one NFL week → PlayerWeekStat)
   site.ts                     site name, contact email, footer links
   roster.ts                   ROSTER_MAX + lineup ordering (client-safe)
   sync/                       the jobs: players.ts, trending.ts, news.ts + pure seeds.ts

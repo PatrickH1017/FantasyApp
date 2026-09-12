@@ -57,7 +57,7 @@ default) so the app can render the settings panel without hard-coding it.
 | Method & path | Returns |
 | --- | --- |
 | `GET /home?top=day\|week\|all&limit=` | `{ trending, top: { window, threads }, news, season }` + `{ roster, rosterFeed, following }` when signed in |
-| `GET /players?q=&position=&limit=` | `{ players, rosteredIds }` |
+| `GET /players?q=&position=&limit=&untracked=1` | `{ players, rosteredIds }` — `untracked=1` also searches the fantasy draft pool |
 | `GET /players/:id?sort=top\|recent&t=day\|week\|all` | `{ player, threads: { sort, window, items }, rosteredBy, onRoster, rules, leagueWinner: { picks, titles, seasonYear } }` |
 | `GET /threads/:id` | `{ thread }` — includes `body` and `comments` |
 | `GET /users/:id?tab=threads\|comments\|team\|followers\|following` | `{ profile, <tab> }` — `team` is `null` when private |
@@ -65,7 +65,8 @@ default) so the app can render the settings panel without hard-coding it.
 
 Every thread in every list has the same shape (`ThreadSummary` in
 `src/lib/queries/threads.ts`): `id, playerId, player, title, score, createdAt,
-isSystemSeeded, seedKind, sourceUrl, commentCount, author, viewerVote`. `seedKind` is
+isSystemSeeded, seedKind, sourceUrl, commentCount, author, viewerVote, poll`. `poll` is null or
+`{ id, total, options: [{ id, label, playerId, votes }], viewerOptionId }`. `seedKind` is
 `injury | injury-cleared | team | news | trending | intro | null` — the flair; labels and
 colours are in `src/lib/seed-kinds.ts`.
 
@@ -73,9 +74,10 @@ colours are in `src/lib/seed-kinds.ts`.
 
 | Method & path | Body | Returns |
 | --- | --- | --- |
-| `POST /players/:id/threads` | `{ title, body }` | `201 { threadId, playerId }` |
+| `POST /players/:id/threads` | `{ title, body, poll? }` — `poll` is `{ options: [{ playerId?, label }] }` (2–5) for a start/sit poll | `201 { threadId, playerId }` |
 | `POST /threads/:id/comments` | `{ body }` | `201 { commentId, commentCount }` |
 | `PUT /threads/:id/vote` | `{ value: 1 \| -1 }` | `{ score, viewerVote }` — same vote again removes it |
+| `PUT /threads/:id/poll` | `{ optionId }` | `{ poll }` — vote on the start/sit poll; voting again moves it |
 | `DELETE /threads/:id` | — | `204` (author, moderator or admin) |
 | `DELETE /comments/:id` | — | `204` (author, moderator or admin) |
 | `PUT /users/:id/follow` | `{ following: boolean }` | `{ following, followerCount }` (idempotent) |

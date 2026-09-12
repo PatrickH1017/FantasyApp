@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LineupEditor } from "@/components/fantasy/LineupEditor";
 import { getMatchupDetail, type MatchupDetail } from "@/lib/queries/fantasy";
+import { weekStatsProvenance } from "@/lib/stats/import";
 
 type Props = { params: Promise<{ leagueId: string; year: string; matchupId: string }> };
 
@@ -19,6 +20,7 @@ export default async function MatchupPage({ params }: Props) {
   const { leagueId, year, matchupId } = await params;
   const m = await getMatchupDetail(matchupId);
   if (!m || m.season.leagueId !== leagueId) notFound();
+  const provenance = m.scored ? await weekStatsProvenance(m.season.year, m.week) : null;
   const bye = m.home.teamSeasonId === m.away.teamSeasonId;
   const homeWon = m.scored && m.home.score! > m.away.score!;
   const awayWon = m.scored && m.away.score! > m.home.score!;
@@ -44,6 +46,11 @@ export default async function MatchupPage({ params }: Props) {
         )}
         <p className="mt-1 text-sm text-muted">
           {m.scored ? `Final · decided by ${Math.abs(m.home.score! - m.away.score!).toFixed(1)}` : "Not scored yet — lineups below are what each side has set so far."}
+          {provenance && (
+            <span className="ml-2 rounded-full border border-edge px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide">
+              {provenance.source?.startsWith("sportsdataio") ? (provenance.simulated ? "feed trial · scrambled" : "real stats") : "simulated stats"}
+            </span>
+          )}
         </p>
       </header>
 

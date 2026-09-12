@@ -9,6 +9,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
 import { draftNext, draftPick, pauseLiveDraft, resumeLiveDraft, toggleAutoPilot } from "@/lib/actions/fantasy";
 import { positionCap } from "@/lib/fantasy/draft";
 import { positionLabel } from "@/lib/fantasy/positions";
@@ -257,9 +258,9 @@ export function DraftRoom({ initial, pool, viewer, commissionerId }: Props) {
                   <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">{p.searchRank}</span>
                   <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} injuryStatus={p.injuryStatus} />
                   <div className="min-w-0 flex-1">
-                    <Link href={`/players/${p.id}`} className="block truncate text-sm font-medium hover:underline">
+                    <PlayerPeek playerId={p.id} className="block truncate text-sm font-medium hover:underline">
                       {p.name}
-                    </Link>
+                    </PlayerPeek>
                     <div className="text-xs text-muted">
                       {positionLabel(p.position)} · {p.team ?? "FA"}
                       {overCap && " · roster full at this spot"}
@@ -336,7 +337,9 @@ function PickRow({ pick, label, teamName }: { pick: DraftRoomPick; label: string
       <span className="w-10 shrink-0 text-xs tabular-nums text-muted">{label}</span>
       <PlayerAvatar name={pick.player.name} photoUrl={pick.player.photoUrl} size={24} injuryStatus={pick.player.injuryStatus} />
       <span className="min-w-0 flex-1 truncate">
-        <span className="font-medium">{pick.player.name}</span>{" "}
+        <PlayerPeek playerId={pick.player.id} className="font-medium hover:underline">
+          {pick.player.name}
+        </PlayerPeek>{" "}
         <span className="text-xs text-muted">
           {positionLabel(pick.player.position)} · {pick.player.team ?? "FA"}
         </span>

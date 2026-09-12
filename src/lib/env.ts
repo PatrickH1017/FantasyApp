@@ -55,6 +55,8 @@ export const env = {
 
   /** Outbound email (password resets). Unset in dev = emails print to the terminal. */
   resendApiKey: process.env.RESEND_API_KEY ?? "",
+  /** SportsDataIO key for real weekly stats (a trial key works but returns scrambled numbers). Empty = simulated stats only. */
+  sportsDataIoKey: process.env.SPORTSDATAIO_API_KEY ?? "",
   emailFrom: process.env.EMAIL_FROM ?? "",
 
   /** How long a password-reset link stays valid. */

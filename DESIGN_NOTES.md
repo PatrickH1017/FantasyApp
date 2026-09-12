@@ -564,6 +564,64 @@ Sleeper's own guidance asks callers not to poll it more often), so injury design
 here are always "as of this morning," never live. Nothing to build here until a paid feed
 is actually chosen; noted so it isn't mistaken for a bug later.
 
+**Stats feed on trial (built 2026-09-12, from the note that used to sit here):** the owner
+has a SportsDataIO free trial, to see a real scored week. This doesn't reopen "no money
+spent" — nothing is paid for — and it doesn't commit to SportsDataIO as the permanent feed.
+What the trial answered:
+
+- **Auth and paths are as guessed:** `https://api.sportsdata.io/v3/nfl` with the
+  `Ocp-Apim-Subscription-Key` header; `/stats/json/PlayerGameStatsByWeek/{YYYY}REG/{week}`
+  (every player, ~1,700 rows), `/stats/json/FantasyDefenseByGame/…` (32 team defenses) and
+  `/scores/json/ScoresByWeek/…` (the schedule, with `IsOver` per game). All three are
+  open on the trial.
+- **The id crosswalk is a clean join, not fuzzy matching:** Sleeper's `fantasy_data_id` *is*
+  SportsDataIO's `PlayerID` (FantasyData was their old name). The daily sync stores it as
+  `Player.sportsDataId` (833 of 837 active players have one); defenses join on the team
+  abbreviation, which both sides spell identically.
+- **Trial data is scrambled** ("PassingTouchdowns: 2.7", "Sacks: 0.4"). `isScrambled()`
+  spots the fractional counts and the importer stores such rows as `simulated = true` with
+  `source = "sportsdataio-trial"`; a paid key's whole-number data is stored as real.
+  Nothing in the app can mistake trial numbers for real ones.
+
+**How it's wired:** `src/lib/stats/sportsdataio.ts` (fetch + pure mapping onto the
+`PlayerWeekStat` columns; tested) and `src/lib/stats/import.ts` (`importWeekStats(year,
+week)`: fetch players + defenses + schedule, join, upsert; reports matched/unmatched and how
+many of the week's games had finished). It's the second writer next to `simulate.ts` — same
+table, same shape — so `scoreWeek()` and everything downstream are untouched; players the
+feed doesn't cover (deep backups outside the 537-player pool) are simulated at scoring time
+as before. Reached by "Pull real stats for week N" on the Standings/Scoreboard run panel
+(appears when `SPORTSDATAIO_API_KEY` is set) or `npm run stats -- 2026 1`. Box scores and
+game logs carry a badge saying where the week's numbers came from. Fantasy playoff weeks
+are still regular-season NFL weeks, so the same `{year}REG` path covers them.
+
+**Game logs (owner's request, same day; reshaped on his second look):** every player page
+shows all 18 weeks of the season ESPN-style — the opponent each week ("vs KC" / "@ BUF",
+or BYE) from the NFL schedule, with the stat summary and points under Standard / Half / PPR
+filled in only for weeks that have a line. The schedule comes from ESPN's public scoreboard
+(`fetchWeekSchedule` in `src/lib/espn.ts`, 18 small requests, `NflGame` table, synced daily
+after the players and by `npm run sync schedule`); ESPN's only odd code is WSH → WAS. The
+log shows the most recent season that has lines (else the current one), which keeps last
+season up until the new one produces a week. Real rows show to everyone; simulated ones
+(the preview's, or the trial's) only to the admin, tagged. `src/lib/fantasy/gamelog.ts`
+(`buildGameLog`, pure, tested), `getPlayerGameLog()`, `GameLog.tsx`.
+
+**Player overlay inside leagues:** tapping a player anywhere in `/fantasy` opens his card
+over the page (`PlayerPeek.tsx`: a native `<dialog>` — full-screen sheet on a phone, modal
+on desktop — headshot, position/team/injury, the game log, and a link to the full page)
+instead of navigating away; the back button never dumps someone on the homepage. The
+link underneath is real, so a middle-click still opens the page. Data from
+`GET /api/players/:id/card` (website-only).
+
+**Start/sit polls (owner's request, same day):** a thread can carry a poll — 2–5 options,
+each a player picked from a search (the page's own player is offered first) or plain text.
+One vote per person, changeable; results always visible. `Poll` / `PollOption` /
+`PollVote`, rides on `threadSelect()` so every list shows "📊 poll · N votes";
+`PollCard` on the thread page; `PUT /api/v1/threads/:id/poll` for the app.
+
+**Same root cause, still genuinely not fixable for free:** live in-game stats (a paid feed
+polled during games) and same-day injury freshness — Sleeper's dump is pulled once a day
+by design. Nothing to build until a paid plan is chosen.
+
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
 **Decision:** `Thread.score` stays as a column so "Top" is an index scan

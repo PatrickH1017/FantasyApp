@@ -75,6 +75,14 @@ export function ThreadMeta({
       >
         {plural(thread.commentCount, "comment")}
       </Link>
+      {thread.poll && (
+        <>
+          <span aria-hidden="true">·</span>
+          <Link href={`/players/${thread.playerId}/threads/${thread.id}`} className="hover:underline">
+            📊 poll · {plural(thread.poll.total, "vote")}
+          </Link>
+        </>
+      )}
       {thread.sourceUrl && (
         <>
           <span aria-hidden="true">·</span>

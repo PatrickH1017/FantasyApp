@@ -9,6 +9,7 @@ import { VoteButtons } from "@/components/VoteButtons";
 import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
 import { canDelete } from "@/lib/permissions";
+import { PollCard } from "@/components/PollCard";
 import { getThread } from "@/lib/queries/threads";
 
 export const dynamic = "force-dynamic";
@@ -62,6 +63,7 @@ export default async function ThreadPage({ params }: Props) {
               {thread.body}
             </div>
           )}
+          {thread.poll && <PollCard poll={thread.poll} isSignedIn={Boolean(user)} />}
         </div>
       </article>
 

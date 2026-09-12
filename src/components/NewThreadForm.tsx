@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
+import { PollEditor } from "@/components/PollEditor";
 import { createThread, type ThreadFormState } from "@/lib/actions/threads";
 import { THREAD_BODY_MAX, THREAD_TITLE_MAX } from "@/lib/validation";
 
@@ -64,6 +65,7 @@ export function NewThreadForm({ playerId, playerName, isSignedIn }: Props) {
         placeholder="Context, links, your take (optional)"
         className="w-full resize-y rounded-lg border border-edge bg-bg px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent"
       />
+      <PollEditor player={{ id: playerId, name: playerName }} />
       {state.error && (
         <p role="alert" className="text-sm text-danger">
           {state.error}

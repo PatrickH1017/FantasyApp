@@ -96,6 +96,7 @@ function toPlayerRow(
     depthChartOrder: snap.depthChartOrder,
     searchRank: rankOverride ?? normalizeSearchRank(p.search_rank),
     espnId: p.espn_id != null ? String(p.espn_id) : null,
+    sportsDataId: p.fantasy_data_id ?? null,
     status: p.status ?? null,
     injuryStatus: snap.injuryStatus,
     injuryBodyPart: snap.injuryBodyPart,

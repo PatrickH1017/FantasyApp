@@ -20,6 +20,7 @@ import {
   revokeInvite,
   setLeagueVisibility,
   openLeagueSeason,
+  pullWeekStats,
   removeFranchise,
   simulateWeekScores,
   type FantasyFormState,
@@ -265,6 +266,7 @@ export function SeasonControls({
   picksLeft,
   unscoredWeeks,
   playoffRoundScored,
+  statsFeed = false,
 }: {
   leagueId: string;
   year: number;
@@ -273,10 +275,13 @@ export function SeasonControls({
   picksLeft: number;
   unscoredWeeks: number[];
   playoffRoundScored: boolean;
+  /** A stats feed key is configured: offer to pull the real week before scoring it. */
+  statsFeed?: boolean;
 }) {
   const nextWeek = unscoredWeeks[0];
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {statsFeed && (status === "IN_SEASON" || status === "PLAYOFFS") && nextWeek !== undefined && <PullStatsButton leagueId={leagueId} year={year} week={nextWeek} />}
       {status === "SETUP" && <StartDraftForm leagueId={leagueId} year={year} seasonId={seasonId} />}
       {status === "DRAFTING" && (
         <>
@@ -307,6 +312,32 @@ export function SeasonControls({
         </ActionButton>
       )}
     </div>
+  );
+}
+
+/** "Pull real stats for week N": the feed writes the week's stat lines; scoring then reads them. */
+function PullStatsButton({ leagueId, year, week }: { leagueId: string; year: number; week: number }) {
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() =>
+          startTransition(async () => {
+            const result = await pullWeekStats(leagueId, year, week);
+            setMessage(result.ok ? { ok: true, text: result.message } : { ok: false, text: result.error });
+            if (result.ok) router.refresh();
+          })
+        }
+        className={quietClass}
+      >
+        {pending ? "Pulling…" : `Pull real stats for week ${week}`}
+      </button>
+      {message && <span className={`basis-full text-xs ${message.ok ? "text-muted" : "text-danger"}`}>{message.text}</span>}
+    </span>
   );
 }
 

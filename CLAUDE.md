@@ -9,7 +9,7 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
 
 - `npm run dev` — dev server on :3000. `npm run build` runs `prisma generate` first.
 - `npm run lint && npm run typecheck && npm test` — all three must pass before finishing.
-- `npm run sync [players|news|trending]` — run the seeding jobs locally. Sleeper's
+- `npm run sync [players|schedule|news|trending]` — run the seeding jobs locally. Sleeper's
   `/players/nfl` dump should be fetched at most once a day; `news`/`trending` are cheap.
 - Schema change → edit `prisma/schema.prisma` → `npm run db:migrate:dev -- --name <what>`
   (interactive). In a non-interactive shell use
@@ -70,8 +70,10 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   leaks page data through streaming). Rules are pure in `src/lib/fantasy/*` with tests;
   `service.ts` is the lifecycle and must stay free of `server-only` (it runs from tsx).
   Standings tiebreaks must be deterministic — never a pairwise head-to-head comparator.
-  Weekly scoring reads `PlayerWeekStat` (simulated lines until a feed exists — a feed
-  should overwrite those rows, never bypass them); lineups freeze with points when scored.
+  Weekly scoring reads `PlayerWeekStat`; two writers fill it — `simulate.ts` and the stats
+  feed (`src/lib/stats/import.ts`, SportsDataIO). A trial key's data is scrambled and must
+  stay `simulated = true`; never mark rows real unless `isScrambled()` says they aren't.
+  Lineups freeze with points when scored.
   The draft room polls `/api/fantasy/draft/[seasonId]` (which runs the clock) — never
   advance a draft from a page render.
 

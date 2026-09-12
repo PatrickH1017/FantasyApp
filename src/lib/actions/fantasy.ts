@@ -36,6 +36,7 @@ import {
   startPlayoffs,
 } from "@/lib/fantasy/service";
 import { seasonYearFor } from "@/lib/league-winner";
+import { importWeekStats } from "@/lib/stats/import";
 import { isAdmin } from "@/lib/permissions";
 import { firstIssueMessage } from "@/lib/validation";
 
@@ -475,4 +476,21 @@ export async function releaseFranchise(leagueId: string, teamId: string): Promis
   refresh(leagueId);
   revalidatePath(`/fantasy/${leagueId}`, "layout");
   return result.ok ? { ok: true } : result;
+}
+
+// ---------------------------------------------------------------------------------------
+// Stats feed
+// ---------------------------------------------------------------------------------------
+
+export type PullStatsResult = { ok: true; message: string } | { ok: false; error: string };
+
+/** Fetch an NFL week from the stats feed into PlayerWeekStat, ahead of scoring it. */
+export async function pullWeekStats(leagueId: string, year: number, week: number): Promise<PullStatsResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const result = await importWeekStats(year, Math.trunc(week));
+  if (!result.ok) return result;
+  refresh(leagueId, year);
+  const coverage = result.gamesOver < result.games ? ` ${result.gamesOver} of ${result.games} games had finished — pull again after the week ends.` : "";
+  const trial = result.scrambled ? " Trial key: the numbers are scrambled, so these rows count as simulated." : "";
+  return { ok: true, message: `Pulled ${result.players} player lines and ${result.defenses} defenses for week ${result.week}.${coverage}${trial}` };
 }

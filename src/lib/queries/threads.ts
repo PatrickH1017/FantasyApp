@@ -23,6 +23,16 @@ export type ThreadSummary = {
   commentCount: number;
   author: { id: string; displayName: string; role: AuthorRole; badges: BadgeView[] } | null;
   viewerVote: ViewerVote;
+  /** The start/sit poll, when the thread has one. */
+  poll: PollView | null;
+};
+
+export type PollView = {
+  id: string;
+  total: number;
+  options: { id: string; label: string; playerId: string | null; votes: number }[];
+  /** The option the viewer voted for, if any. */
+  viewerOptionId: string | null;
 };
 
 export type BadgeView = { badge: string; label: string };
@@ -66,6 +76,13 @@ export function threadSelect(viewerId: string | null) {
     votes: viewerId
       ? { where: { userId: viewerId }, select: { value: true }, take: 1 }
       : { where: { userId: "" }, select: { value: true }, take: 0 },
+    poll: {
+      select: {
+        id: true,
+        options: { orderBy: { order: "asc" as const }, select: { id: true, label: true, playerId: true, _count: { select: { votes: true } } } },
+        votes: viewerId ? { where: { userId: viewerId }, select: { optionId: true }, take: 1 } : { where: { userId: "" }, select: { optionId: true }, take: 0 },
+      },
+    },
   } satisfies Prisma.ThreadSelect;
 }
 
@@ -86,7 +103,13 @@ export function toSummary(row: ThreadRow): ThreadSummary {
     commentCount: row._count.comments,
     author: row.author,
     viewerVote: v === 1 || v === -1 ? v : 0,
+    poll: row.poll ? toPollView(row.poll) : null,
   };
+}
+
+export function toPollView(poll: NonNullable<ThreadRow["poll"]>): PollView {
+  const options = poll.options.map((o) => ({ id: o.id, label: o.label, playerId: o.playerId, votes: o._count.votes }));
+  return { id: poll.id, total: options.reduce((a, o) => a + o.votes, 0), options, viewerOptionId: poll.votes[0]?.optionId ?? null };
 }
 
 export type ListThreadsOptions = {
