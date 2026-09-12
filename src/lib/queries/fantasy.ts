@@ -2,11 +2,14 @@
 // league needs: the league home, a season, a team-season, and the franchise history.
 import "server-only";
 
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { rosterSize, snakeOrder, type DraftSlot } from "@/lib/fantasy/draft";
+import { lineupTotals, sortLineup, type LineupSlot, type LineupSlots } from "@/lib/fantasy/lineup";
 import { headToHead, notableMatchups, type ScoredMatchup } from "@/lib/fantasy/standings";
 import { rulesFromRows, type ScoringRules } from "@/lib/fantasy/scoring";
 import { openSpots, scoringLabel } from "@/lib/fantasy/membership";
-import { toScored } from "@/lib/fantasy/service";
+import { loadLineup, PICK_CLOCK, toScored } from "@/lib/fantasy/service";
 import { playerSummarySelect, type PlayerSummary } from "@/lib/queries/players";
 
 export type LeagueSummary = {
@@ -14,6 +17,7 @@ export type LeagueSummary = {
   name: string;
   inviteCode: string;
   isPublic: boolean;
+  openJoin: boolean;
   maxTeams: number;
   teamCount: number;
   seasons: { id: string; year: number; status: string }[];
@@ -28,13 +32,14 @@ export async function listLeagues(): Promise<LeagueSummary[]> {
       name: true,
       inviteCode: true,
       isPublic: true,
+      openJoin: true,
       maxTeams: true,
       createdAt: true,
       _count: { select: { teams: true } },
       seasons: { select: { id: true, year: true, status: true }, orderBy: { year: "desc" } },
     },
   });
-  return leagues.map((l) => ({ id: l.id, name: l.name, inviteCode: l.inviteCode, isPublic: l.isPublic, maxTeams: l.maxTeams, teamCount: l._count.teams, seasons: l.seasons, createdAt: l.createdAt }));
+  return leagues.map((l) => ({ id: l.id, name: l.name, inviteCode: l.inviteCode, isPublic: l.isPublic, openJoin: l.openJoin, maxTeams: l.maxTeams, teamCount: l._count.teams, seasons: l.seasons, createdAt: l.createdAt }));
 }
 
 export type LeagueView = {
@@ -42,6 +47,7 @@ export type LeagueView = {
   name: string;
   inviteCode: string;
   isPublic: boolean;
+  openJoin: boolean;
   maxTeams: number;
   commissioner: { id: string; displayName: string };
   slots: { qbSlots: number; rbSlots: number; wrSlots: number; teSlots: number; flexSlots: number; benchSlots: number; irSlots: number };
@@ -69,6 +75,7 @@ export async function getLeague(leagueId: string): Promise<LeagueView | null> {
     name: l.name,
     inviteCode: l.inviteCode,
     isPublic: l.isPublic,
+    openJoin: l.openJoin,
     maxTeams: l.maxTeams,
     commissioner: l.commissioner,
     slots: { qbSlots: l.qbSlots, rbSlots: l.rbSlots, wrSlots: l.wrSlots, teSlots: l.teSlots, flexSlots: l.flexSlots, benchSlots: l.benchSlots, irSlots: l.irSlots },
@@ -95,6 +102,7 @@ export type TeamSeasonView = {
   finalRank: number | null;
   madePlayoffs: boolean;
   isChampion: boolean;
+  autoPilot: boolean;
 };
 
 export type MatchupView = {
@@ -114,7 +122,9 @@ export type SeasonView = {
   id: string;
   year: number;
   status: string;
-  league: { id: string; name: string; regularSeasonWeeks: number; playoffTeams: number };
+  league: { id: string; name: string; regularSeasonWeeks: number; playoffTeams: number; playoffWeeks: number };
+  /** The week lineups are being set for: the first unscored one (null once the season is over). */
+  currentWeek: number | null;
   teams: TeamSeasonView[];
   matchups: MatchupView[];
   draft: { status: string; picks: DraftPickView[]; totalPicks: number } | null;
@@ -133,6 +143,7 @@ const teamSeasonSelect = {
   finalRank: true,
   madePlayoffs: true,
   isChampion: true,
+  autoPilot: true,
   team: { select: { owner: { select: { id: true, displayName: true } } } },
 } as const;
 
@@ -144,7 +155,7 @@ export async function getSeason(leagueId: string, year: number): Promise<SeasonV
       year: true,
       status: true,
       league: {
-        select: { id: true, name: true, regularSeasonWeeks: true, playoffTeams: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true },
+        select: { id: true, name: true, regularSeasonWeeks: true, playoffTeams: true, playoffWeeks: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true },
       },
       teamSeasons: { select: teamSeasonSelect, orderBy: [{ draftPosition: "asc" }, { name: "asc" }] },
       matchups: { orderBy: [{ week: "asc" }, { playoffRound: "asc" }], select: { id: true, week: true, homeTeamSeasonId: true, awayTeamSeasonId: true, homeScore: true, awayScore: true, isPlayoff: true, playoffRound: true } },
@@ -157,34 +168,62 @@ export async function getSeason(leagueId: string, year: number): Promise<SeasonV
     },
   });
   if (!s) return null;
-  const rounds = s.league.qbSlots + s.league.rbSlots + s.league.wrSlots + s.league.teSlots + s.league.flexSlots + s.league.benchSlots;
+  const rounds = rosterSize(s.league);
+  const unscored = s.matchups.filter((m) => m.homeScore === null).map((m) => m.week);
   return {
     id: s.id,
     year: s.year,
     status: s.status,
-    league: { id: s.league.id, name: s.league.name, regularSeasonWeeks: s.league.regularSeasonWeeks, playoffTeams: s.league.playoffTeams },
+    league: { id: s.league.id, name: s.league.name, regularSeasonWeeks: s.league.regularSeasonWeeks, playoffTeams: s.league.playoffTeams, playoffWeeks: s.league.playoffWeeks },
+    currentWeek: s.status === "IN_SEASON" || s.status === "PLAYOFFS" ? (unscored.length ? Math.min(...unscored) : null) : null,
     teams: s.teamSeasons.map(({ team, ...t }) => ({ ...t, owner: team.owner })),
     matchups: s.matchups.map((m) => ({ id: m.id, week: m.week, homeId: m.homeTeamSeasonId, awayId: m.awayTeamSeasonId, homeScore: m.homeScore, awayScore: m.awayScore, isPlayoff: m.isPlayoff, playoffRound: m.playoffRound })),
     draft: s.draft ? { status: s.draft.status, picks: s.draft.picks, totalPicks: rounds * s.teamSeasons.length } : null,
   };
 }
 
-export type TeamRoster = { teamSeason: TeamSeasonView; roster: { player: PlayerSummary; acquiredVia: string; pick: { round: number; pickNumber: number } | null }[] };
+export type TeamRoster = {
+  teamSeason: TeamSeasonView;
+  season: { id: string; year: number; status: string; leagueId: string; commissionerId: string; regularSeasonWeeks: number; playoffWeeks: number; rosterMax: number };
+  /** Weeks this team has a scored lineup for. */
+  scoredWeeks: number[];
+  roster: { player: PlayerSummary; acquiredVia: string; pick: { round: number; pickNumber: number } | null }[];
+};
 
 export async function getTeamRoster(teamSeasonId: string): Promise<TeamRoster | null> {
   const t = await prisma.fantasyTeamSeason.findUnique({
     where: { id: teamSeasonId },
     select: {
       ...teamSeasonSelect,
+      leagueSeason: {
+        select: {
+          id: true,
+          year: true,
+          status: true,
+          league: { select: { id: true, commissionerId: true, regularSeasonWeeks: true, playoffWeeks: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true } },
+        },
+      },
       roster: { select: { acquiredVia: true, player: { select: playerSummarySelect } } },
       draftPicks: { select: { playerId: true, round: true, pickNumber: true } },
+      lineups: { where: { points: { not: null } }, select: { week: true }, distinct: ["week"] },
     },
   });
   if (!t) return null;
-  const { team, roster, draftPicks, ...rest } = t;
+  const { team, roster, draftPicks, leagueSeason, lineups, ...rest } = t;
   const pickFor = new Map(draftPicks.map((p) => [p.playerId, { round: p.round, pickNumber: p.pickNumber }]));
   return {
     teamSeason: { ...rest, owner: team.owner },
+    season: {
+      id: leagueSeason.id,
+      year: leagueSeason.year,
+      status: leagueSeason.status,
+      leagueId: leagueSeason.league.id,
+      commissionerId: leagueSeason.league.commissionerId,
+      regularSeasonWeeks: leagueSeason.league.regularSeasonWeeks,
+      playoffWeeks: leagueSeason.league.playoffWeeks,
+      rosterMax: rosterSize(leagueSeason.league),
+    },
+    scoredWeeks: lineups.map((l) => l.week).sort((a, b) => a - b),
     roster: roster
       .map((r) => ({ player: r.player, acquiredVia: r.acquiredVia, pick: pickFor.get(r.player.id) ?? null }))
       .sort((a, b) => (a.pick?.pickNumber ?? 999) - (b.pick?.pickNumber ?? 999)),
@@ -336,10 +375,10 @@ function toJoinable(l: {
   };
 }
 
-/** Public leagues with room that the viewer isn't already in. */
+/** Open-join leagues with room that the viewer isn't already in. */
 export async function listOpenLeagues(viewerId: string): Promise<JoinableLeague[]> {
   const leagues = await prisma.fantasyLeague.findMany({
-    where: { isPublic: true, teams: { none: { ownerId: viewerId } } },
+    where: { openJoin: true, teams: { none: { ownerId: viewerId } } },
     orderBy: { createdAt: "desc" },
     select: joinableSelect,
   });
@@ -375,13 +414,14 @@ export async function listMyLeagues(viewerId: string): Promise<LeagueSummary[]> 
       name: true,
       inviteCode: true,
       isPublic: true,
+      openJoin: true,
       maxTeams: true,
       createdAt: true,
       _count: { select: { teams: true } },
       seasons: { select: { id: true, year: true, status: true }, orderBy: { year: "desc" } },
     },
   });
-  return leagues.map((l) => ({ id: l.id, name: l.name, inviteCode: l.inviteCode, isPublic: l.isPublic, maxTeams: l.maxTeams, teamCount: l._count.teams, seasons: l.seasons, createdAt: l.createdAt }));
+  return leagues.map((l) => ({ id: l.id, name: l.name, inviteCode: l.inviteCode, isPublic: l.isPublic, openJoin: l.openJoin, maxTeams: l.maxTeams, teamCount: l._count.teams, seasons: l.seasons, createdAt: l.createdAt }));
 }
 
 // ---------------------------------------------------------------------------------------
@@ -451,4 +491,206 @@ export async function listTopMatchups(viewerId: string | null, limit = 10): Prom
 export async function hasPublicMatchups(): Promise<boolean> {
   const n = await prisma.fantasyMatchup.count({ where: { leagueSeason: { league: { isPublic: true } }, homeScore: { not: null } } });
   return n > 0;
+}
+
+// ---------------------------------------------------------------------------------------
+// Draft room
+// ---------------------------------------------------------------------------------------
+
+export const draftPoolSelect = { id: true, name: true, position: true, team: true, searchRank: true, photoUrl: true, injuryStatus: true } as const;
+export type DraftPoolPlayer = Prisma.PlayerGetPayload<{ select: typeof draftPoolSelect }>;
+
+export type DraftRoomTeam = { id: string; name: string; draftPosition: number; owner: { id: string; displayName: string } | null; autoPilot: boolean };
+export type DraftRoomPick = { pickNumber: number; round: number; teamSeasonId: string; player: DraftPoolPlayer };
+export type DraftRoomState = {
+  seasonId: string;
+  leagueId: string;
+  leagueName: string;
+  year: number;
+  /** NOT_STARTED before the lottery; otherwise the FantasyDraft status. */
+  status: "NOT_STARTED" | "SCHEDULED" | "IN_PROGRESS" | "PAUSED" | "COMPLETE";
+  pickClockSeconds: number;
+  /** ISO timestamps — this crosses a JSON boundary (the poll). */
+  clockEndsAt: string | null;
+  serverNow: string;
+  rounds: number;
+  totalPicks: number;
+  slots: { qbSlots: number; rbSlots: number; wrSlots: number; teSlots: number; flexSlots: number; benchSlots: number };
+  teams: DraftRoomTeam[];
+  picks: DraftRoomPick[];
+  onTheClock: DraftSlot | null;
+  /** The next few picks after the current one, for the "up next" strip. */
+  upcoming: DraftSlot[];
+};
+
+/** The whole room minus the player pool (which is fetched once, see listDraftPool). */
+export async function getDraftRoom(seasonId: string): Promise<DraftRoomState | null> {
+  const s = await prisma.fantasyLeagueSeason.findUnique({
+    where: { id: seasonId },
+    select: {
+      id: true,
+      year: true,
+      league: { select: { id: true, name: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true } },
+      teamSeasons: {
+        select: { id: true, name: true, draftPosition: true, autoPilot: true, team: { select: { owner: { select: { id: true, displayName: true } } } } },
+        orderBy: [{ draftPosition: "asc" }, { name: "asc" }],
+      },
+      draft: {
+        select: {
+          status: true,
+          pickClockSeconds: true,
+          clockEndsAt: true,
+          picks: { orderBy: { pickNumber: "asc" }, select: { pickNumber: true, round: true, teamSeasonId: true, player: { select: draftPoolSelect } } },
+        },
+      },
+    },
+  });
+  if (!s) return null;
+  const { id: leagueId, name: leagueName, ...slots } = s.league;
+  const rounds = rosterSize(slots);
+  const teams = s.teamSeasons.map((t) => ({ id: t.id, name: t.name, draftPosition: t.draftPosition ?? 0, owner: t.team.owner, autoPilot: t.autoPilot }));
+  const order = s.draft ? snakeOrder(teams.map((t) => t.id), rounds) : [];
+  const made = s.draft?.picks.length ?? 0;
+  return {
+    seasonId: s.id,
+    leagueId,
+    leagueName,
+    year: s.year,
+    status: s.draft?.status ?? "NOT_STARTED",
+    pickClockSeconds: s.draft?.pickClockSeconds ?? PICK_CLOCK.default,
+    clockEndsAt: s.draft?.clockEndsAt?.toISOString() ?? null,
+    serverNow: new Date().toISOString(),
+    rounds,
+    totalPicks: rounds * teams.length,
+    slots,
+    teams,
+    picks: s.draft?.picks ?? [],
+    onTheClock: s.draft?.status === "COMPLETE" ? null : (order[made] ?? null),
+    upcoming: order.slice(made + 1, made + 9),
+  };
+}
+
+/** Every draftable player, best first. Fetched once per room visit; taken players are hidden client-side. */
+export async function listDraftPool(): Promise<DraftPoolPlayer[]> {
+  return prisma.player.findMany({
+    where: { searchRank: { not: null } },
+    orderBy: [{ searchRank: { sort: "asc", nulls: "last" } }, { name: "asc" }],
+    select: draftPoolSelect,
+  });
+}
+
+// ---------------------------------------------------------------------------------------
+// Lineups, box scores, free agents
+// ---------------------------------------------------------------------------------------
+
+export type LineupEntryView = { player: PlayerSummary; slot: LineupSlot; points: number | null };
+export type LineupView = {
+  teamSeasonId: string;
+  week: number;
+  saved: boolean;
+  locked: boolean;
+  slots: LineupSlots;
+  entries: LineupEntryView[];
+  totals: { starters: number; bench: number } | null;
+};
+
+/** A team's lineup for one week with full player rows, in display order. */
+export async function getLineupView(teamSeasonId: string, week: number): Promise<LineupView | null> {
+  const [lineup, team] = await Promise.all([
+    loadLineup(teamSeasonId, week),
+    prisma.fantasyTeamSeason.findUnique({
+      where: { id: teamSeasonId },
+      select: { leagueSeason: { select: { league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true, irSlots: true } } } } },
+    }),
+  ]);
+  if (!lineup || !team) return null;
+  const players = await prisma.player.findMany({ where: { id: { in: lineup.entries.map((e) => e.playerId) } }, select: playerSummarySelect });
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const entries = sortLineup(lineup.entries.flatMap((e) => (byId.has(e.playerId) ? [{ player: byId.get(e.playerId)!, slot: e.slot, points: e.points }] : [])));
+  return {
+    teamSeasonId,
+    week,
+    saved: lineup.saved,
+    locked: lineup.locked,
+    slots: team.leagueSeason.league,
+    entries,
+    totals: lineup.locked ? lineupTotals(entries) : null,
+  };
+}
+
+export type MatchupDetail = {
+  id: string;
+  week: number;
+  isPlayoff: boolean;
+  playoffRound: number | null;
+  scored: boolean;
+  season: { id: string; year: number; leagueId: string; leagueName: string };
+  home: { teamSeasonId: string; name: string; score: number | null; lineup: LineupView | null };
+  away: { teamSeasonId: string; name: string; score: number | null; lineup: LineupView | null };
+  upvotes: number;
+};
+
+/** One game with both lineups — the box score page. */
+export async function getMatchupDetail(matchupId: string): Promise<MatchupDetail | null> {
+  const m = await prisma.fantasyMatchup.findUnique({
+    where: { id: matchupId },
+    select: {
+      id: true,
+      week: true,
+      isPlayoff: true,
+      playoffRound: true,
+      homeScore: true,
+      awayScore: true,
+      homeTeamSeason: { select: { id: true, name: true } },
+      awayTeamSeason: { select: { id: true, name: true } },
+      leagueSeason: { select: { id: true, year: true, league: { select: { id: true, name: true } } } },
+      _count: { select: { upvotes: true } },
+    },
+  });
+  if (!m) return null;
+  const bye = m.homeTeamSeason.id === m.awayTeamSeason.id;
+  const [home, away] = await Promise.all([getLineupView(m.homeTeamSeason.id, m.week), bye ? null : getLineupView(m.awayTeamSeason.id, m.week)]);
+  return {
+    id: m.id,
+    week: m.week,
+    isPlayoff: m.isPlayoff,
+    playoffRound: m.playoffRound,
+    scored: m.homeScore !== null && m.awayScore !== null,
+    season: { id: m.leagueSeason.id, year: m.leagueSeason.year, leagueId: m.leagueSeason.league.id, leagueName: m.leagueSeason.league.name },
+    home: { teamSeasonId: m.homeTeamSeason.id, name: m.homeTeamSeason.name, score: m.homeScore, lineup: home },
+    away: { teamSeasonId: m.awayTeamSeason.id, name: m.awayTeamSeason.name, score: m.awayScore, lineup: away },
+    upvotes: m._count.upvotes,
+  };
+}
+
+/** Ranked players nobody in this season has rostered, best first. */
+export async function listFreeAgents(seasonId: string, opts: { q?: string; position?: string; limit?: number } = {}): Promise<PlayerSummary[]> {
+  const q = opts.q?.trim();
+  return prisma.player.findMany({
+    where: {
+      searchRank: { not: null },
+      ...(q ? { name: { contains: q, mode: "insensitive" } } : {}),
+      ...(opts.position ? { position: opts.position } : {}),
+      fantasyRosterEntries: { none: { teamSeason: { leagueSeasonId: seasonId } } },
+    },
+    orderBy: [{ searchRank: { sort: "asc", nulls: "last" } }, { name: "asc" }],
+    take: opts.limit ?? 25,
+    select: playerSummarySelect,
+  });
+}
+
+export type SeasonRoster = { id: string; name: string; players: { id: string; name: string; position: string }[] };
+
+/** Every team's roster in a season, for the trade panel. */
+export async function listSeasonRosters(seasonId: string): Promise<SeasonRoster[]> {
+  const teams = await prisma.fantasyTeamSeason.findMany({
+    where: { leagueSeasonId: seasonId },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, roster: { select: { player: { select: { id: true, name: true, position: true, searchRank: true } } } } },
+  });
+  return teams.map((t) => ({
+    id: t.id,
+    name: t.name,
+    players: t.roster.map((r) => r.player).sort((a, b) => (a.searchRank ?? 9999) - (b.searchRank ?? 9999)).map(({ id, name, position }) => ({ id, name, position })),
+  }));
 }

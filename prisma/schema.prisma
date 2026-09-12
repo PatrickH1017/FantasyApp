@@ -313,7 +313,9 @@ model Player {
   bracketWins       BracketMatch[] @relation("BracketWinner")
   fantasyDraftPicks    FantasyDraftPick[]
   fantasyRosterEntries FantasyRosterEntry[]
+  fantasyLineupEntries FantasyLineupEntry[]
   seasonStats          PlayerSeasonStat[]
+  weekStats            PlayerWeekStat[]
   notificationRules NotificationRule[]
   notifications     Notification[]
 
@@ -390,8 +392,13 @@ model FantasyLeague {
   // Anyone with this code can join via /fantasy/join/<leagueId>?code=…; regenerating it
   // invalidates old links. Targeted invites (by name/email) live in FantasyInvite.
   inviteCode     String   @unique
-  // Public leagues with room show up on the "Open leagues" tab of /fantasy/join.
+  // Two separate switches, both private by default:
+  // isPublic — who can SEE it: anyone (and its closest games feed the homepage "Top
+  //   matches" tab) or members only.
+  // openJoin — who can JOIN it: anyone while there's room (listed on the "Open leagues"
+  //   tab of /fantasy/join) or invite only (targeted invite / invite link).
   isPublic       Boolean  @default(false)
+  openJoin       Boolean  @default(false)
   maxTeams       Int      @default(12)
   // Roster construction. Plain columns: standard lineups don't need infinite flexibility.
   qbSlots        Int      @default(1)
@@ -481,8 +488,12 @@ model FantasyTeamSeason {
   finalRank      Int?
   madePlayoffs   Boolean             @default(false)
   isChampion     Boolean             @default(false)
+  // Draft room: pick for this team the moment it's on the clock (an absent owner, or an
+  // unclaimed franchise the commissioner doesn't want to babysit).
+  autoPilot      Boolean             @default(false)
   draftPicks     FantasyDraftPick[]
   roster         FantasyRosterEntry[]
+  lineups        FantasyLineupEntry[]
   homeMatchups   FantasyMatchup[]    @relation("MatchupHome")
   awayMatchups   FantasyMatchup[]    @relation("MatchupAway")
 
@@ -497,9 +508,12 @@ enum FantasyDraftType {
 enum FantasyDraftStatus {
   SCHEDULED
   IN_PROGRESS
+  PAUSED
   COMPLETE
 }
 
+// The live draft room's state. Whose turn it is is derived (picks made + snake order);
+// the clock is the one thing stored: when it runs out the pick is made on autopilot.
 model FantasyDraft {
   id               String              @id @default(cuid())
   leagueSeasonId   String              @unique
@@ -508,6 +522,8 @@ model FantasyDraft {
   status           FantasyDraftStatus  @default(SCHEDULED)
   scheduledAt      DateTime?
   pickClockSeconds Int                 @default(90)
+  // Deadline for the pick on the clock; null while paused or once complete.
+  clockEndsAt      DateTime?
   picks            FantasyDraftPick[]
 }
 
@@ -546,6 +562,33 @@ model FantasyRosterEntry {
   acquiredAt   DateTime           @default(now())
 
   @@id([teamSeasonId, playerId])
+}
+
+enum FantasyLineupSlot {
+  QB
+  RB
+  WR
+  TE
+  FLEX
+  BN
+  IR
+}
+
+// A team's lineup for one week: every rostered player with the slot they were in. Until
+// the week is scored it's editable (and absent rows mean "use the default lineup"); when
+// the week is scored the rows are frozen with each player's points, so a box score stays
+// true however the roster changes afterwards. Only starters (not BN/IR) count.
+model FantasyLineupEntry {
+  teamSeasonId String
+  teamSeason   FantasyTeamSeason @relation(fields: [teamSeasonId], references: [id], onDelete: Cascade)
+  week         Int
+  playerId     String
+  player       Player            @relation(fields: [playerId], references: [id])
+  slot         FantasyLineupSlot
+  points       Float?
+
+  @@id([teamSeasonId, week, playerId])
+  @@index([teamSeasonId, week])
 }
 
 // One head-to-head. Scores are null until the week is scored.
@@ -589,6 +632,32 @@ model PlayerSeasonStat {
   updatedAt        DateTime @updatedAt
 
   @@id([playerId, season])
+}
+
+// A player's counting stats for one NFL week — global, shared by every league, scored per
+// league through its FantasyScoringRule rows. Until a stats feed exists these are
+// simulated (deterministically, so the same player has the same week everywhere) and
+// flagged as such; a real feed overwrites the same rows and clears the flag. This is the
+// one table "no money spent" leaves provisional — everything else runs on it unchanged.
+model PlayerWeekStat {
+  playerId            String
+  player              Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  season              Int
+  week                Int
+  passingYards        Int      @default(0)
+  passingTds          Int      @default(0)
+  interceptions       Int      @default(0)
+  rushingYards        Int      @default(0)
+  rushingTds          Int      @default(0)
+  receptions          Int      @default(0)
+  receivingYards      Int      @default(0)
+  receivingTds        Int      @default(0)
+  fumblesLost         Int      @default(0)
+  twoPointConversions Int      @default(0)
+  simulated           Boolean  @default(true)
+  updatedAt           DateTime @updatedAt
+
+  @@id([playerId, season, week])
 }
 
 // A commissioner's invitation to one person: matched to an account by id when they have

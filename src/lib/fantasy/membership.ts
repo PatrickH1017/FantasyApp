@@ -15,15 +15,16 @@ export function hasRoom(c: Capacity): boolean {
   return openSpots(c) > 0;
 }
 
-export type JoinRoute = "member" | "public" | "invited" | "code" | null;
+export type JoinRoute = "member" | "open" | "invited" | "code" | null;
 
 /**
- * Why this person may join (or "member" if they already have): a public league with
- * room, a targeted invite, or a valid invite code. Null = can't.
+ * Why this person may join (or "member" if they already have): an open-join league with
+ * room, a targeted invite, or a valid invite code. Null = can't. Whether the league is
+ * *visible* to outsiders (isPublic) is a separate switch and plays no part here.
  */
 export function joinRoute(input: {
   isMember: boolean;
-  isPublic: boolean;
+  openJoin: boolean;
   capacity: Capacity;
   invited: boolean;
   codeMatches: boolean;
@@ -32,7 +33,7 @@ export function joinRoute(input: {
   if (!hasRoom(input.capacity)) return null;
   if (input.invited) return "invited";
   if (input.codeMatches) return "code";
-  if (input.isPublic) return "public";
+  if (input.openJoin) return "open";
   return null;
 }
 
@@ -43,6 +44,11 @@ export function resolveInvitee(who: string): { email: string } | { nameKey: stri
   if (trimmed.includes("@")) return { email: trimmed.toLowerCase() };
   const nameKey = toNameKey(trimmed);
   return nameKey ? { nameKey } : null;
+}
+
+/** "Public to view · invite only to join" — the two switches in one line. */
+export function visibilityLabel(league: { isPublic: boolean; openJoin: boolean }): string {
+  return `${league.isPublic ? "Public" : "Private"} to view · ${league.openJoin ? "anyone can join" : "invite only to join"}`;
 }
 
 /** Human label for a league's scoring, from its reception value. */

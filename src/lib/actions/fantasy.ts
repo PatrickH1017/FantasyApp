@@ -9,17 +9,26 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { joinRoute, resolveInvitee } from "@/lib/fantasy/membership";
+import { joinRoute, resolveInvitee, visibilityLabel } from "@/lib/fantasy/membership";
 import { isScoringPreset, rulesToRows, SCORING_PRESETS } from "@/lib/fantasy/scoring";
+import { isLineupSlot, type Assignment } from "@/lib/fantasy/lineup";
 import {
+  addFreeAgent,
   advancePlayoffs,
   autoDraft,
+  dropPlayer,
+  executeTrade,
   getJoinContext,
   invite,
   joinLeague,
+  makePick,
   openSeason,
+  pauseDraft,
+  resumeDraft,
+  saveLineup,
+  scoreWeek,
+  setAutoPilot,
   setMatchupScore,
-  simulateWeek,
   startDraft,
   startPlayoffs,
 } from "@/lib/fantasy/service";
@@ -35,10 +44,16 @@ async function requireAdmin(): Promise<{ id: string } | null> {
   return isAdmin(user) ? user : null;
 }
 
+/** A checkbox ("on") or a Public/Private select ("true"). Anything else is false. */
+function flag(formData: FormData, name: string): boolean {
+  const v = formData.get(name);
+  return v === "on" || v === "true";
+}
+
 function refresh(leagueId?: string, year?: number) {
   revalidatePath("/fantasy");
   if (leagueId) revalidatePath(`/fantasy/${leagueId}`);
-  if (leagueId && year) revalidatePath(`/fantasy/${leagueId}/${year}`);
+  if (leagueId && year) revalidatePath(`/fantasy/${leagueId}/${year}`, "layout");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -48,6 +63,9 @@ function refresh(leagueId?: string, year?: number) {
 const createLeagueSchema = z.object({
   name: z.string().trim().min(2, "Give the league a name.").max(60, "Keep the name under 60 characters."),
   preset: z.string().refine(isScoringPreset, "Pick a scoring preset."),
+  isPublic: z.boolean(),
+  openJoin: z.boolean(),
+  maxTeams: z.coerce.number().int().min(2).max(12),
   regularSeasonWeeks: z.coerce.number().int().min(4).max(17),
   playoffTeams: z.coerce.number().int().refine((n) => [4, 6, 8].includes(n), "Playoffs are 4, 6 or 8 teams."),
   playoffWeeks: z.coerce.number().int().min(1).max(4),
@@ -63,7 +81,11 @@ const createLeagueSchema = z.object({
 export async function createLeague(_prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
   const user = await requireAdmin();
   if (!user) return { error: "Admin only." };
-  const parsed = createLeagueSchema.safeParse(Object.fromEntries(formData.entries()));
+  const parsed = createLeagueSchema.safeParse({
+    ...Object.fromEntries(formData.entries()),
+    isPublic: flag(formData, "isPublic"),
+    openJoin: flag(formData, "openJoin"),
+  });
   if (!parsed.success) return { error: firstIssueMessage(parsed.error) };
   const { preset, ...league } = parsed.data;
 
@@ -119,9 +141,9 @@ export async function openLeagueSeason(leagueId: string, year?: number): Promise
   return { ok: true };
 }
 
-export async function beginDraft(leagueId: string, year: number, seasonId: string): Promise<FantasyResult> {
+export async function beginDraft(leagueId: string, year: number, seasonId: string, pickClockSeconds?: number): Promise<FantasyResult> {
   if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
-  const result = await startDraft(seasonId);
+  const result = await startDraft(seasonId, { pickClockSeconds });
   refresh(leagueId, year);
   return result;
 }
@@ -129,6 +151,86 @@ export async function beginDraft(leagueId: string, year: number, seasonId: strin
 export async function draftNext(leagueId: string, year: number, seasonId: string, count: number): Promise<FantasyResult> {
   if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
   const result = await autoDraft(seasonId, Math.min(Math.max(1, count), 500));
+  refresh(leagueId, year);
+  return result.ok ? { ok: true } : result;
+}
+
+// ---------------------------------------------------------------------------------------
+// Draft room. Who may pick for a team: its owner, the commissioner, the admin — see
+// canRunTeam(). The admin gate stays in front of all of it for the preview.
+// ---------------------------------------------------------------------------------------
+
+export async function draftPick(leagueId: string, year: number, seasonId: string, teamSeasonId: string, playerId: string): Promise<FantasyResult> {
+  const user = await requireAdmin();
+  if (!user) return { ok: false, error: "Admin only." };
+  const result = await makePick(seasonId, teamSeasonId, playerId);
+  refresh(leagueId, year);
+  return result.ok ? { ok: true } : result;
+}
+
+export async function pauseLiveDraft(leagueId: string, year: number, seasonId: string): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const result = await pauseDraft(seasonId);
+  refresh(leagueId, year);
+  return result;
+}
+
+export async function resumeLiveDraft(leagueId: string, year: number, seasonId: string): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const result = await resumeDraft(seasonId);
+  refresh(leagueId, year);
+  return result;
+}
+
+export async function toggleAutoPilot(leagueId: string, year: number, teamSeasonId: string, on: boolean): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const result = await setAutoPilot(teamSeasonId, on);
+  refresh(leagueId, year);
+  return result;
+}
+
+// ---------------------------------------------------------------------------------------
+// Lineups and roster moves
+// ---------------------------------------------------------------------------------------
+
+const assignmentSchema = z.array(z.object({ playerId: z.string().min(1), slot: z.string().refine(isLineupSlot, "Unknown slot.") })).max(40);
+
+export async function saveTeamLineup(leagueId: string, year: number, teamSeasonId: string, week: number, assignments: Assignment[]): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const parsed = assignmentSchema.safeParse(assignments);
+  if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+  const result = await saveLineup(teamSeasonId, Math.trunc(week), parsed.data as Assignment[]);
+  refresh(leagueId, year);
+  return result;
+}
+
+export async function pickUpFreeAgent(leagueId: string, year: number, teamSeasonId: string, playerId: string, dropPlayerId: string | null): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const result = await addFreeAgent(teamSeasonId, playerId, dropPlayerId);
+  refresh(leagueId, year);
+  return result.ok ? { ok: true } : result;
+}
+
+export async function releasePlayer(leagueId: string, year: number, teamSeasonId: string, playerId: string): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const result = await dropPlayer(teamSeasonId, playerId);
+  refresh(leagueId, year);
+  return result.ok ? { ok: true } : result;
+}
+
+const tradeSchema = z.object({
+  teamA: z.string().min(1),
+  teamB: z.string().min(1),
+  giveA: z.array(z.string().min(1)).max(10),
+  giveB: z.array(z.string().min(1)).max(10),
+});
+
+export async function makeTrade(leagueId: string, year: number, seasonId: string, input: z.input<typeof tradeSchema>): Promise<FantasyResult> {
+  if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
+  const parsed = tradeSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+  const { teamA, teamB, giveA, giveB } = parsed.data;
+  const result = await executeTrade(seasonId, { teamSeasonId: teamA, playerIds: giveA }, { teamSeasonId: teamB, playerIds: giveB });
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
 }
@@ -146,7 +248,7 @@ export async function enterScore(leagueId: string, year: number, matchupId: stri
 
 export async function simulateWeekScores(leagueId: string, year: number, seasonId: string, week: number): Promise<FantasyResult> {
   if (!(await requireAdmin())) return { ok: false, error: "Admin only." };
-  const result = await simulateWeek(seasonId, week);
+  const result = await scoreWeek(seasonId, week);
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
 }
@@ -170,20 +272,28 @@ export async function advancePlayoffRound(leagueId: string, year: number, season
 // ---------------------------------------------------------------------------------------
 
 const visibilitySchema = z.object({
-  isPublic: z.coerce.boolean(),
+  isPublic: z.boolean(),
+  openJoin: z.boolean(),
   maxTeams: z.coerce.number().int().min(2).max(12),
 });
 
-/** Public/private and how many teams the league will take. */
+/** Who can see the league, who can join it, and how many teams it will take. */
 export async function setLeagueVisibility(leagueId: string, _prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
   if (!(await requireAdmin())) return { error: "Admin only." };
-  const parsed = visibilitySchema.safeParse({ isPublic: formData.get("isPublic") === "on", maxTeams: formData.get("maxTeams") });
+  const parsed = visibilitySchema.safeParse({
+    isPublic: flag(formData, "isPublic"),
+    openJoin: flag(formData, "openJoin"),
+    maxTeams: formData.get("maxTeams"),
+  });
   if (!parsed.success) return { error: firstIssueMessage(parsed.error) };
   const teamCount = await prisma.fantasyTeam.count({ where: { leagueId } });
   if (parsed.data.maxTeams < teamCount) return { error: `The league already has ${teamCount} franchises.` };
   await prisma.fantasyLeague.update({ where: { id: leagueId }, data: parsed.data });
   refresh(leagueId);
-  return { success: parsed.data.isPublic ? "Listed on Open leagues." : "Private — invite only." };
+  // Visibility decides the Open-leagues tab and the homepage Top matches tab too.
+  revalidatePath("/fantasy/join");
+  revalidatePath("/");
+  return { success: `Saved — ${visibilityLabel(parsed.data)}.` };
 }
 
 /** Invite by display name or email. */
@@ -240,7 +350,7 @@ export async function joinFantasyLeague(
   if (!ctx) return { ok: false, error: "League not found." };
   const route = joinRoute({
     isMember: ctx.isMember,
-    isPublic: ctx.league.isPublic,
+    openJoin: ctx.league.openJoin,
     capacity: ctx.capacity,
     invited: ctx.invited,
     codeMatches: code !== null && code === ctx.league.inviteCode,

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ScoreForm, SeasonControls } from "@/components/fantasy/FantasyControls";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { computeStandings } from "@/lib/fantasy/standings";
+import { computeStandings, effectivePlayoffTeams } from "@/lib/fantasy/standings";
 import { getSeason, type MatchupView, type SeasonView, type TeamSeasonView } from "@/lib/queries/fantasy";
 
 type Props = { params: Promise<{ leagueId: string; year: string }> };
@@ -47,6 +47,7 @@ export default async function SeasonPage({ params }: Props) {
     season.matchups.map((m) => ({ week: m.week, homeId: m.homeId, awayId: m.awayId, homeScore: m.homeScore, awayScore: m.awayScore, isPlayoff: m.isPlayoff })),
   );
   const champion = season.teams.find((t) => t.isChampion);
+  const playoffSize = effectivePlayoffTeams(season.league.playoffTeams, season.teams.length) ?? season.league.playoffTeams;
   const stepIndex = STEPS.indexOf(season.status as (typeof STEPS)[number]);
 
   return (
@@ -91,10 +92,10 @@ export default async function SeasonPage({ params }: Props) {
           playoffRoundScored={playoffRoundScored}
         />
         <p className="mt-2 text-xs text-muted">
-          {season.status === "SETUP" && "The lottery sets draft positions at random, then a snake draft opens."}
-          {season.status === "DRAFTING" && `${picksLeft} picks to go. Auto-picks take the best available player by Sleeper rank, filling starters first. When the last pick lands, rosters and the ${season.league.regularSeasonWeeks}-week schedule are generated.`}
-          {season.status === "IN_SEASON" && "Scores are simulated from roster strength until a real stats feed exists. Scores can also be typed in per game below."}
-          {season.status === "PLAYOFFS" && `${season.league.playoffTeams}-team playoffs; the top seeds get a bye. A tie goes to the better seed.`}
+          {season.status === "SETUP" && "The lottery sets draft positions at random, then the snake draft opens in the draft room with a pick clock."}
+          {season.status === "DRAFTING" && `Picks are made in the draft room — on the clock, or automatically for teams on autopilot. When the last pick lands, rosters and the ${season.league.regularSeasonWeeks}-week schedule are generated.`}
+          {season.status === "IN_SEASON" && `Each week is scored from every starter's stat line under this league's rules (stat lines are simulated until a real feed exists). Lineups are set from each team's page and lock when the week is scored. Week ${season.currentWeek ?? "—"} is up.`}
+          {season.status === "PLAYOFFS" && `${playoffSize}-team playoffs; the top seeds get a bye. A tie goes to the better seed. Lineups still count — set them before scoring the round.`}
           {season.status === "COMPLETE" && "Season over. Franchise history on the league page now includes it."}
         </p>
       </section>
@@ -117,7 +118,7 @@ export default async function SeasonPage({ params }: Props) {
               <tbody className="divide-y divide-edge">
                 {standings.map((s) => {
                   const t = teamById.get(s.teamId)!;
-                  const inPlayoffs = s.rank <= season.league.playoffTeams;
+                  const inPlayoffs = s.rank <= playoffSize;
                   return (
                     <tr key={s.teamId} className={inPlayoffs && season.status === "IN_SEASON" ? "" : "text-muted"}>
                       <td className="px-3 py-2 tabular-nums">{s.rank}</td>
@@ -138,7 +139,7 @@ export default async function SeasonPage({ params }: Props) {
               </tbody>
             </table>
           </div>
-          {season.status === "IN_SEASON" && <p className="mt-1 text-xs text-muted">Top {season.league.playoffTeams} make the playoffs. Tiebreakers: wins, head-to-head, points for.</p>}
+          {season.status === "IN_SEASON" && <p className="mt-1 text-xs text-muted">Top {playoffSize} make the playoffs. Tiebreakers: wins, head-to-head, points for.</p>}
         </section>
       )}
 
@@ -175,11 +176,16 @@ export default async function SeasonPage({ params }: Props) {
 
       {season.draft && (
         <section className="mb-8">
-          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">
-            Draft
-            <span className="ml-2 font-normal normal-case tracking-normal">
-              {season.draft.picks.length} of {season.draft.totalPicks} picks · snake
+          <h2 className="mb-2 flex items-baseline justify-between text-sm font-semibold uppercase tracking-wide text-muted">
+            <span>
+              Draft
+              <span className="ml-2 font-normal normal-case tracking-normal">
+                {season.draft.picks.length} of {season.draft.totalPicks} picks · snake
+              </span>
             </span>
+            <Link href={`/fantasy/${leagueId}/${season.year}/draft`} className="text-xs font-normal normal-case tracking-normal hover:underline">
+              {season.draft.status === "COMPLETE" ? "draft room (recap)" : "draft room →"}
+            </Link>
           </h2>
           <div className="mb-3 flex flex-wrap gap-2 text-xs">
             {season.teams.map((t) => (
@@ -260,6 +266,9 @@ function MatchupList({
                   <TeamLink team={away} leagueId={leagueId} year={year} />
                   {scored && <span className="ml-2 tabular-nums">{m.awayScore!.toFixed(1)}</span>}
                 </span>
+                <Link href={`/fantasy/${leagueId}/${year}/matchups/${m.id}`} className="text-xs text-muted hover:text-fg hover:underline">
+                  {scored ? "box score" : "lineups"}
+                </Link>
                 {editable && <ScoreForm leagueId={leagueId} year={year} matchupId={m.id} homeScore={m.homeScore} awayScore={m.awayScore} />}
               </>
             )}

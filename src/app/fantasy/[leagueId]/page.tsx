@@ -13,6 +13,7 @@ import {
   RevokeInviteButton,
   VisibilityForm,
 } from "@/components/fantasy/FantasyControls";
+import { visibilityLabel } from "@/lib/fantasy/membership";
 import { STAT_KEYS, STAT_LABELS } from "@/lib/fantasy/scoring";
 import { plural } from "@/lib/format";
 import { seasonYearFor } from "@/lib/league-winner";
@@ -60,14 +61,14 @@ export default async function LeaguePage({ params }: Props) {
           {league.regularSeasonWeeks} weeks + {league.playoffTeams}-team playoffs
         </p>
         <p className="mt-1 text-xs text-muted">
-          {league.isPublic ? "Public — listed on Open leagues while there's room" : "Private — invite only"} · up to {league.maxTeams} teams
+          {visibilityLabel(league)} · up to {league.maxTeams} teams
         </p>
       </header>
 
       <section className="mb-8 rounded-xl border border-dashed border-accent bg-card p-4">
         <h2 className="mb-3 text-sm font-semibold">Members &amp; invites</h2>
         <div className="space-y-4">
-          <VisibilityForm leagueId={league.id} isPublic={league.isPublic} maxTeams={league.maxTeams} teamCount={league.teams.length} />
+          <VisibilityForm leagueId={league.id} isPublic={league.isPublic} openJoin={league.openJoin} maxTeams={league.maxTeams} teamCount={league.teams.length} />
           <div>
             <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Invite link</div>
             <div className="flex flex-wrap items-center gap-2">

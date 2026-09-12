@@ -24,7 +24,7 @@ export default async function JoinLeaguePage({ params, searchParams }: Props) {
 
   const route = joinRoute({
     isMember: ctx.isMember,
-    isPublic: ctx.league.isPublic,
+    openJoin: ctx.league.openJoin,
     capacity: ctx.capacity,
     invited: ctx.invited,
     codeMatches: code !== null && code === ctx.league.inviteCode,
@@ -40,7 +40,7 @@ export default async function JoinLeaguePage({ params, searchParams }: Props) {
         {ctx.capacity.teamCount} of {ctx.league.maxTeams} teams
         {route === "invited" && " · you're invited"}
         {route === "code" && " · joining by invite link"}
-        {route === "public" && " · public league"}
+        {route === "open" && " · open to anyone"}
       </p>
 
       {route === "member" && (
@@ -55,10 +55,10 @@ export default async function JoinLeaguePage({ params, searchParams }: Props) {
         <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
           {ctx.capacity.unclaimed === 0 && ctx.capacity.teamCount >= ctx.league.maxTeams
             ? "This league is full."
-            : "This league is private. Ask the commissioner for an invite or their invite link."}
+            : "This league is invite only. Ask the commissioner for an invite or their invite link."}
         </p>
       )}
-      {(route === "public" || route === "invited" || route === "code") && (
+      {(route === "open" || route === "invited" || route === "code") && (
         <JoinChoice
           leagueId={leagueId}
           code={code}

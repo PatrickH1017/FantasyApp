@@ -23,7 +23,7 @@ export default async function JoinPage({ searchParams }: Props) {
       </Link>
       <h1 className="mt-1 text-2xl font-bold">Join a league</h1>
       <p className="mt-1 mb-4 text-sm text-muted">
-        Public leagues with open spots, and leagues someone invited you to. You can also join straight from an invite link.
+        Leagues anyone can join while there&apos;s room, and leagues someone invited you to. You can also join straight from an invite link.
       </p>
 
       <nav className="mb-4 flex gap-4 border-b border-edge" aria-label="Join tabs">
@@ -46,7 +46,7 @@ export default async function JoinPage({ searchParams }: Props) {
 
       {shown.length === 0 ? (
         <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
-          {tab === "open" ? "No public leagues have open spots right now." : "No invitations waiting. Ask a commissioner to invite you, or use their invite link."}
+          {tab === "open" ? "No open leagues have spots right now." : "No invitations waiting. Ask a commissioner to invite you, or use their invite link."}
         </p>
       ) : (
         <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">

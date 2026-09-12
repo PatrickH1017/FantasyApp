@@ -70,6 +70,10 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   leaks page data through streaming). Rules are pure in `src/lib/fantasy/*` with tests;
   `service.ts` is the lifecycle and must stay free of `server-only` (it runs from tsx).
   Standings tiebreaks must be deterministic — never a pairwise head-to-head comparator.
+  Weekly scoring reads `PlayerWeekStat` (simulated lines until a feed exists — a feed
+  should overwrite those rows, never bypass them); lineups freeze with points when scored.
+  The draft room polls `/api/fantasy/draft/[seasonId]` (which runs the clock) — never
+  advance a draft from a page render.
 
 ## Environment
 

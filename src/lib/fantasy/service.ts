@@ -1,14 +1,20 @@
-// The fantasy season lifecycle against the database: open a season, run the draft, build
-// the schedule, score weeks, seed and play the playoffs, crown a champion. Every rule
+// The fantasy season lifecycle against the database: open a season, run the draft (live
+// room with a pick clock, or on autopilot), build the schedule, keep lineups, score weeks
+// from per-player stat lines, move players (free agents, trades), seed and play the
+// playoffs, crown a champion. Every rule
 // (order, tiebreaks, seeding) comes from the pure modules next to this file; this file
 // only reads and writes rows. No auth here — callers (the admin actions today, the
 // commissioner/member actions later) own authorization. No `server-only` import on purpose:
 // like the sync jobs, this also runs from tsx scripts (see CLAUDE.md).
 
+import { Prisma, type FantasyDraftStatus } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { autoPick, rosterSize, shuffle, snakeOrder } from "@/lib/fantasy/draft";
+import { autoPick, rosterSize, shuffle, snakeOrder, type Draftable, type DraftSlot, type RosterSlots } from "@/lib/fantasy/draft";
+import { defaultLineup, lineupTotals, validateLineup, type Assignment, type LineupSlot } from "@/lib/fantasy/lineup";
 import { roundRobin } from "@/lib/fantasy/schedule";
-import { computeStandings, nextPlayoffRound, seedPlayoffs, type ScoredMatchup } from "@/lib/fantasy/standings";
+import { rulesFromRows, scoreStatLine, statLineFromRow, statRowFromLine, type ScoringRules } from "@/lib/fantasy/scoring";
+import { seedFrom, simulateStatLine } from "@/lib/fantasy/simulate";
+import { computeStandings, effectivePlayoffTeams, nextPlayoffRound, seedPlayoffs, type ScoredMatchup } from "@/lib/fantasy/standings";
 
 export type ServiceResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -44,8 +50,18 @@ export async function openSeason(leagueId: string, year: number): Promise<Servic
 // Draft
 // ---------------------------------------------------------------------------------------
 
-/** Draft lottery + an empty snake draft. Draft positions are random. */
-export async function startDraft(seasonId: string): Promise<ServiceResult> {
+export const PICK_CLOCK = { min: 15, max: 600, default: 90 } as const;
+
+function clampClock(seconds: number | undefined): number {
+  return Math.min(PICK_CLOCK.max, Math.max(PICK_CLOCK.min, Math.round(seconds ?? PICK_CLOCK.default)));
+}
+
+function clockFrom(seconds: number, now = Date.now()): Date {
+  return new Date(now + seconds * 1000);
+}
+
+/** Draft lottery + an empty snake draft with the clock running on pick 1. Positions are random. */
+export async function startDraft(seasonId: string, opts: { pickClockSeconds?: number } = {}): Promise<ServiceResult> {
   const season = await prisma.fantasyLeagueSeason.findUnique({
     where: { id: seasonId },
     select: { status: true, draft: { select: { id: true } }, teamSeasons: { select: { id: true } } },
@@ -53,78 +69,225 @@ export async function startDraft(seasonId: string): Promise<ServiceResult> {
   if (!season) return { ok: false, error: "Season not found." };
   if (season.status !== "SETUP" || season.draft) return { ok: false, error: "The draft has already started." };
 
+  const pickClockSeconds = clampClock(opts.pickClockSeconds);
   const order = shuffle(season.teamSeasons.map((t) => t.id));
   await prisma.$transaction([
     ...order.map((id, i) => prisma.fantasyTeamSeason.update({ where: { id }, data: { draftPosition: i + 1 } })),
-    prisma.fantasyDraft.create({ data: { leagueSeasonId: seasonId, status: "IN_PROGRESS" } }),
+    prisma.fantasyDraft.create({
+      data: { leagueSeasonId: seasonId, status: "IN_PROGRESS", pickClockSeconds, clockEndsAt: clockFrom(pickClockSeconds) },
+    }),
     prisma.fantasyLeagueSeason.update({ where: { id: seasonId }, data: { status: "DRAFTING" } }),
   ]);
   return { ok: true };
 }
 
-/**
- * Makes the next `count` picks on autopilot (best available by Sleeper rank, starters
- * first). This is the preview's stand-in for a live draft room; a real room would call
- * `makePick` per human pick and fall back to this on the clock. Finalizes the draft when
- * the last pick lands.
- */
-export async function autoDraft(seasonId: string, count: number): Promise<ServiceResult<{ picked: number; complete: boolean }>> {
+/** Everything a pick needs to know, loaded once per call. */
+type DraftState = {
+  seasonId: string;
+  draft: { id: string; status: FantasyDraftStatus; clockEndsAt: Date | null; pickClockSeconds: number };
+  slots: RosterSlots;
+  /** The whole snake, in order. `order[picks.length]` is on the clock. */
+  order: DraftSlot[];
+  picks: { pickNumber: number; playerId: string; teamSeasonId: string; position: string }[];
+  teams: Map<string, { autoPilot: boolean }>;
+  takenIds: Set<string>;
+  takenByTeam: Map<string, Record<string, number>>;
+};
+
+async function loadDraft(seasonId: string): Promise<DraftState | null> {
   const season = await prisma.fantasyLeagueSeason.findUnique({
     where: { id: seasonId },
     select: {
-      status: true,
       league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true } },
-      draft: { select: { id: true, status: true, picks: { select: { pickNumber: true, playerId: true, teamSeasonId: true, player: { select: { position: true } } } } } },
-      teamSeasons: { select: { id: true, draftPosition: true }, orderBy: { draftPosition: "asc" } },
+      draft: {
+        select: {
+          id: true,
+          status: true,
+          clockEndsAt: true,
+          pickClockSeconds: true,
+          picks: { orderBy: { pickNumber: "asc" }, select: { pickNumber: true, playerId: true, teamSeasonId: true, player: { select: { position: true } } } },
+        },
+      },
+      teamSeasons: { select: { id: true, autoPilot: true }, orderBy: { draftPosition: "asc" } },
     },
   });
-  if (!season?.draft || season.draft.status !== "IN_PROGRESS") return { ok: false, error: "The draft isn't running." };
-
-  const rounds = rosterSize(season.league);
-  const order = season.teamSeasons.map((t) => t.id);
-  const slots = snakeOrder(order, rounds);
-  const made = season.draft.picks;
-  const takenIds = new Set(made.map((p) => p.playerId));
+  if (!season?.draft) return null;
+  const picks = season.draft.picks.map((p) => ({ pickNumber: p.pickNumber, playerId: p.playerId, teamSeasonId: p.teamSeasonId, position: p.player.position }));
   const takenByTeam = new Map<string, Record<string, number>>();
-  for (const p of made) {
+  for (const p of picks) {
     const counts = takenByTeam.get(p.teamSeasonId) ?? {};
-    counts[p.player.position] = (counts[p.player.position] ?? 0) + 1;
+    counts[p.position] = (counts[p.position] ?? 0) + 1;
     takenByTeam.set(p.teamSeasonId, counts);
   }
+  return {
+    seasonId,
+    draft: { id: season.draft.id, status: season.draft.status, clockEndsAt: season.draft.clockEndsAt, pickClockSeconds: season.draft.pickClockSeconds },
+    slots: season.league,
+    order: snakeOrder(
+      season.teamSeasons.map((t) => t.id),
+      rosterSize(season.league),
+    ),
+    picks,
+    teams: new Map(season.teamSeasons.map((t) => [t.id, { autoPilot: t.autoPilot }])),
+    takenIds: new Set(picks.map((p) => p.playerId)),
+    takenByTeam,
+  };
+}
 
-  const board = (
-    await prisma.player.findMany({
-      // Everyone with a rank — the tracked set plus the draft pool (see syncPlayers).
-      where: { searchRank: { not: null }, id: { notIn: [...takenIds] } },
-      orderBy: [{ searchRank: { sort: "asc", nulls: "last" } }, { name: "asc" }],
-      select: { id: true, position: true },
-    })
-  ).slice();
+/** Read through a function so TypeScript doesn't narrow the status the picks just changed. */
+function isComplete(state: DraftState): boolean {
+  return state.draft.status === "COMPLETE";
+}
 
-  let picked = 0;
-  const writes = [];
-  for (const slot of slots.slice(made.length, made.length + count)) {
-    const taken = takenByTeam.get(slot.teamSeasonId) ?? {};
-    const choice = autoPick(board, taken, season.league);
-    // The player pool can be smaller than teams × rounds (the site only tracks ~120
-    // players today). When it runs dry the draft is over — rosters just come up short.
-    if (!choice) break;
-    board.splice(board.indexOf(choice), 1);
-    taken[choice.position] = (taken[choice.position] ?? 0) + 1;
-    takenByTeam.set(slot.teamSeasonId, taken);
-    writes.push(
-      prisma.fantasyDraftPick.create({
-        data: { draftId: season.draft.id, round: slot.round, pickNumber: slot.pickNumber, teamSeasonId: slot.teamSeasonId, playerId: choice.id },
-      }),
-    );
-    picked++;
+function onTheClock(state: DraftState): DraftSlot | null {
+  return state.order[state.picks.length] ?? null;
+}
+
+/** Everyone with a rank (the tracked set plus the draft pool) who hasn't been taken, best first. */
+async function loadBoard(takenIds: Set<string>): Promise<Draftable[]> {
+  return prisma.player.findMany({
+    where: { searchRank: { not: null }, id: { notIn: [...takenIds] } },
+    orderBy: [{ searchRank: { sort: "asc", nulls: "last" } }, { name: "asc" }],
+    select: { id: true, position: true },
+  });
+}
+
+/**
+ * Writes one pick, then either starts the next team's clock or finalizes the draft.
+ * Returns null when this pick number already exists — two people (or a person and the
+ * clock) raced, and the other one won; the unique index on (draft, pickNumber) is the
+ * arbiter.
+ */
+async function recordPick(state: DraftState, slot: DraftSlot, playerId: string, position: string): Promise<{ complete: boolean } | null> {
+  try {
+    await prisma.fantasyDraftPick.create({
+      data: { draftId: state.draft.id, round: slot.round, pickNumber: slot.pickNumber, teamSeasonId: slot.teamSeasonId, playerId },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return null;
+    throw err;
   }
-  if (writes.length > 0) await prisma.$transaction(writes);
+  state.picks.push({ pickNumber: slot.pickNumber, playerId, teamSeasonId: slot.teamSeasonId, position });
+  state.takenIds.add(playerId);
+  const counts = state.takenByTeam.get(slot.teamSeasonId) ?? {};
+  counts[position] = (counts[position] ?? 0) + 1;
+  state.takenByTeam.set(slot.teamSeasonId, counts);
 
-  const boardExhausted = board.length === 0;
-  const complete = made.length + picked >= slots.length || boardExhausted;
-  if (complete) await finalizeDraft(seasonId, season.draft.id);
-  return { ok: true, picked, complete };
+  if (state.picks.length >= state.order.length) {
+    await finalizeDraft(state.seasonId, state.draft.id);
+    state.draft.status = "COMPLETE";
+    state.draft.clockEndsAt = null;
+    return { complete: true };
+  }
+  // A paused draft keeps no clock; picks made while paused (the commissioner filling in)
+  // don't start one either.
+  const clockEndsAt = state.draft.status === "IN_PROGRESS" ? clockFrom(state.draft.pickClockSeconds) : null;
+  await prisma.fantasyDraft.update({ where: { id: state.draft.id }, data: { clockEndsAt } });
+  state.draft.clockEndsAt = clockEndsAt;
+  return { complete: false };
+}
+
+/** A pick made by a person in the draft room, for the team on the clock. */
+export async function makePick(seasonId: string, teamSeasonId: string, playerId: string): Promise<ServiceResult<{ complete: boolean }>> {
+  const state = await loadDraft(seasonId);
+  if (!state) return { ok: false, error: "The draft hasn't started." };
+  if (state.draft.status === "PAUSED") return { ok: false, error: "The draft is paused." };
+  if (state.draft.status !== "IN_PROGRESS") return { ok: false, error: "The draft isn't running." };
+  const slot = onTheClock(state);
+  if (!slot) return { ok: false, error: "The draft is over." };
+  if (slot.teamSeasonId !== teamSeasonId) return { ok: false, error: "It isn't this team's pick." };
+  if (state.takenIds.has(playerId)) return { ok: false, error: "That player has already been drafted." };
+  const player = await prisma.player.findUnique({ where: { id: playerId }, select: { id: true, position: true, searchRank: true } });
+  if (!player || player.searchRank === null) return { ok: false, error: "That player isn't in the draft pool." };
+
+  const result = await recordPick(state, slot, player.id, player.position);
+  if (!result) return { ok: false, error: "That pick was just made — refresh and try again." };
+  return { ok: true, complete: result.complete };
+}
+
+/** Best available for the team on the clock. Shared by the clock, autopilot and the admin buttons. */
+async function autoPickNow(state: DraftState, board: Draftable[]): Promise<{ complete: boolean } | null> {
+  const slot = onTheClock(state);
+  if (!slot) return { complete: true };
+  const choice = autoPick(board, state.takenByTeam.get(slot.teamSeasonId) ?? {}, state.slots);
+  // The pool can run dry before every roster is full; the draft just ends there.
+  if (!choice) {
+    await finalizeDraft(state.seasonId, state.draft.id);
+    state.draft.status = "COMPLETE";
+    return { complete: true };
+  }
+  board.splice(board.indexOf(choice), 1);
+  return recordPick(state, slot, choice.id, choice.position);
+}
+
+/**
+ * The draft room's heartbeat, run on every poll: while the team on the clock is on
+ * autopilot or its clock has run out, pick for it. Each auto pick hands the next team a
+ * fresh clock, so one expired clock means exactly one pick — unless the next teams are
+ * on autopilot too. Does nothing when nothing is due.
+ */
+export async function runDraftClock(seasonId: string, now = new Date()): Promise<ServiceResult<{ picked: number; complete: boolean }>> {
+  const state = await loadDraft(seasonId);
+  if (!state) return { ok: false, error: "The draft hasn't started." };
+  if (state.draft.status !== "IN_PROGRESS") return { ok: true, picked: 0, complete: state.draft.status === "COMPLETE" };
+
+  let board: Draftable[] | null = null;
+  let picked = 0;
+  for (;;) {
+    const slot = onTheClock(state);
+    if (!slot) break;
+    const expired = state.draft.clockEndsAt !== null && state.draft.clockEndsAt.getTime() <= now.getTime();
+    if (!expired && !state.teams.get(slot.teamSeasonId)?.autoPilot) break;
+    board ??= await loadBoard(state.takenIds);
+    const result = await autoPickNow(state, board);
+    if (!result) break; // someone else made this pick between our read and our write
+    picked++;
+    if (result.complete) break;
+  }
+  return { ok: true, picked, complete: isComplete(state) };
+}
+
+/**
+ * The commissioner's fast-forward: the next `count` picks on autopilot regardless of
+ * clocks. Works while paused too (that's how you fill in for a no-show without the room
+ * racing you).
+ */
+export async function autoDraft(seasonId: string, count: number): Promise<ServiceResult<{ picked: number; complete: boolean }>> {
+  const state = await loadDraft(seasonId);
+  if (!state) return { ok: false, error: "The draft hasn't started." };
+  if (state.draft.status === "COMPLETE") return { ok: false, error: "The draft is over." };
+  const board = await loadBoard(state.takenIds);
+  let picked = 0;
+  for (let i = 0; i < count; i++) {
+    const result = await autoPickNow(state, board);
+    if (!result) break;
+    picked++;
+    if (result.complete) break;
+  }
+  return { ok: true, picked, complete: isComplete(state) };
+}
+
+export async function pauseDraft(seasonId: string): Promise<ServiceResult> {
+  const draft = await prisma.fantasyDraft.findUnique({ where: { leagueSeasonId: seasonId }, select: { id: true, status: true } });
+  if (!draft || draft.status !== "IN_PROGRESS") return { ok: false, error: "The draft isn't running." };
+  await prisma.fantasyDraft.update({ where: { id: draft.id }, data: { status: "PAUSED", clockEndsAt: null } });
+  return { ok: true };
+}
+
+/** Back on the clock — whoever's up gets a full clock from now. */
+export async function resumeDraft(seasonId: string): Promise<ServiceResult> {
+  const draft = await prisma.fantasyDraft.findUnique({ where: { leagueSeasonId: seasonId }, select: { id: true, status: true, pickClockSeconds: true } });
+  if (!draft || draft.status !== "PAUSED") return { ok: false, error: "The draft isn't paused." };
+  await prisma.fantasyDraft.update({ where: { id: draft.id }, data: { status: "IN_PROGRESS", clockEndsAt: clockFrom(draft.pickClockSeconds) } });
+  return { ok: true };
+}
+
+/** Autopilot: the team picks the moment it's on the clock (until switched off). */
+export async function setAutoPilot(teamSeasonId: string, on: boolean): Promise<ServiceResult> {
+  const team = await prisma.fantasyTeamSeason.findUnique({ where: { id: teamSeasonId }, select: { id: true } });
+  if (!team) return { ok: false, error: "Team not found." };
+  await prisma.fantasyTeamSeason.update({ where: { id: teamSeasonId }, data: { autoPilot: on } });
+  return { ok: true };
 }
 
 /** Rosters from picks, the regular-season schedule, and the season goes live. */
@@ -148,9 +311,81 @@ async function finalizeDraft(seasonId: string, draftId: string): Promise<void> {
     prisma.fantasyMatchup.createMany({
       data: schedule.map((g) => ({ leagueSeasonId: seasonId, week: g.week, homeTeamSeasonId: g.homeId, awayTeamSeasonId: g.awayId })),
     }),
-    prisma.fantasyDraft.update({ where: { id: draftId }, data: { status: "COMPLETE" } }),
+    prisma.fantasyDraft.update({ where: { id: draftId }, data: { status: "COMPLETE", clockEndsAt: null } }),
     prisma.fantasyLeagueSeason.update({ where: { id: seasonId }, data: { status: "IN_SEASON" } }),
   ]);
+}
+
+// ---------------------------------------------------------------------------------------
+// Lineups
+// ---------------------------------------------------------------------------------------
+
+const lineupPlayerSelect = { id: true, position: true, searchRank: true, injuryStatus: true } as const;
+
+export type LoadedLineup = {
+  week: number;
+  /** Rows exist in the database (an owner saved it, or the week was scored). */
+  saved: boolean;
+  /** The week has been scored: points are final and the lineup can't change. */
+  locked: boolean;
+  entries: { playerId: string; slot: LineupSlot; points: number | null }[];
+};
+
+/**
+ * A team's lineup for one week: the saved rows if there are any, otherwise the default
+ * lineup for the roster as it stands. Locked once any entry has points (the week was
+ * scored) — the roster may have changed since, so a scored lineup is never re-derived.
+ */
+export async function loadLineup(teamSeasonId: string, week: number): Promise<LoadedLineup | null> {
+  const team = await prisma.fantasyTeamSeason.findUnique({
+    where: { id: teamSeasonId },
+    select: {
+      leagueSeason: { select: { league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true, irSlots: true } } } },
+      roster: { select: { player: { select: lineupPlayerSelect } } },
+      lineups: { where: { week }, select: { playerId: true, slot: true, points: true } },
+    },
+  });
+  if (!team) return null;
+  const saved = team.lineups.length > 0;
+  const locked = team.lineups.some((e) => e.points !== null);
+  if (locked) return { week, saved, locked, entries: team.lineups };
+
+  // Roster moves since the save (an add/drop, a trade) leave the saved rows stale: keep
+  // the slots that still apply, bench newcomers, drop anyone gone.
+  const roster = team.roster.map((r) => r.player);
+  const rosterIds = new Set(roster.map((p) => p.id));
+  const savedSlot = new Map(team.lineups.filter((e) => rosterIds.has(e.playerId)).map((e) => [e.playerId, e.slot]));
+  const base = saved ? roster.map((p) => ({ playerId: p.id, slot: savedSlot.get(p.id) ?? ("BN" as LineupSlot) })) : defaultLineup(roster, team.leagueSeason.league);
+  // A stale save can violate the rules (a traded-for RB benched is fine; a slot count isn't
+  // affected) — but if it somehow does, fall back to the default rather than show garbage.
+  const entries = validateLineup(base, roster, team.leagueSeason.league) === null ? base : defaultLineup(roster, team.leagueSeason.league);
+  return { week, saved, locked, entries: entries.map((e) => ({ ...e, points: null })) };
+}
+
+/** Save a week's lineup. Every rostered player, one slot each; refused once the week is scored. */
+export async function saveLineup(teamSeasonId: string, week: number, assignments: Assignment[]): Promise<ServiceResult> {
+  const team = await prisma.fantasyTeamSeason.findUnique({
+    where: { id: teamSeasonId },
+    select: {
+      leagueSeason: { select: { status: true, league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true, irSlots: true, regularSeasonWeeks: true, playoffWeeks: true } } } },
+      roster: { select: { player: { select: lineupPlayerSelect } } },
+      lineups: { where: { week }, select: { points: true } },
+    },
+  });
+  if (!team) return { ok: false, error: "Team not found." };
+  const league = team.leagueSeason.league;
+  if (week < 1 || week > league.regularSeasonWeeks + league.playoffWeeks) return { ok: false, error: "No such week." };
+  if (team.leagueSeason.status === "SETUP" || team.leagueSeason.status === "DRAFTING") return { ok: false, error: "Lineups open once the draft is done." };
+  if (team.lineups.some((e) => e.points !== null)) return { ok: false, error: `Week ${week} has been scored — that lineup is final.` };
+  const roster = team.roster.map((r) => r.player);
+  const problem = validateLineup(assignments, roster, league);
+  if (problem) return { ok: false, error: problem };
+
+  await prisma.$transaction([
+    prisma.fantasyLineupEntry.deleteMany({ where: { teamSeasonId, week } }),
+    prisma.fantasyLineupEntry.createMany({ data: assignments.map((a) => ({ teamSeasonId, week, playerId: a.playerId, slot: a.slot })) }),
+  ]);
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------------------
@@ -167,33 +402,45 @@ export async function setMatchupScore(matchupId: string, homeScore: number, away
 }
 
 /**
- * Preview stand-in for real scoring: each team's best lineup by Sleeper rank produces a
- * plausible score with some noise. Replaced by PlayerSeasonStat × scoring rules once a
- * stats feed exists — nothing downstream (standings, playoffs, history) changes.
+ * Score a week the way a real one is scored: every player's stat line for that NFL week
+ * (PlayerWeekStat — simulated until a feed exists, see simulate.ts) × this league's rules,
+ * summed over each team's starters. Lineups are frozen with each player's points so the
+ * box score is permanent. Manual corrections still go through setMatchupScore.
  */
-export async function simulateWeek(seasonId: string, week: number, random: () => number = Math.random): Promise<ServiceResult<{ scored: number }>> {
+export async function scoreWeek(seasonId: string, week: number): Promise<ServiceResult<{ scored: number }>> {
   const season = await prisma.fantasyLeagueSeason.findUnique({
     where: { id: seasonId },
     select: {
-      league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true } },
+      year: true,
+      league: { select: { scoringRules: { select: { statKey: true, points: true } } } },
       matchups: { where: { week }, select: { id: true, homeTeamSeasonId: true, awayTeamSeasonId: true } },
-      teamSeasons: { select: { id: true, roster: { select: { player: { select: { position: true, searchRank: true } } } } } },
     },
   });
   if (!season) return { ok: false, error: "Season not found." };
   if (season.matchups.length === 0) return { ok: false, error: `No matchups in week ${week}.` };
-
-  const strength = new Map<string, number>();
-  for (const t of season.teamSeasons) strength.set(t.id, lineupStrength(t.roster.map((r) => r.player), season.league));
-  const score = (teamId: string) => Math.round((strength.get(teamId) ?? 80) * (0.7 + random() * 0.6) * 100) / 100;
+  const rules = rulesFromRows(season.league.scoringRules);
 
   // Playoff byes are stored as a team "against itself" and already settled — leave them.
   const games = season.matchups.filter((m) => m.homeTeamSeasonId !== m.awayTeamSeasonId);
+  const teamIds = [...new Set(games.flatMap((m) => [m.homeTeamSeasonId, m.awayTeamSeasonId]))];
+  const totals = new Map<string, number>();
+  for (const teamSeasonId of teamIds) {
+    const lineup = await loadLineup(teamSeasonId, week);
+    if (!lineup) continue;
+    const points = await pointsFor(lineup.entries.map((e) => e.playerId), season.year, week, rules);
+    const entries = lineup.entries.map((e) => ({ ...e, points: points.get(e.playerId) ?? 0 }));
+    await prisma.$transaction([
+      prisma.fantasyLineupEntry.deleteMany({ where: { teamSeasonId, week } }),
+      prisma.fantasyLineupEntry.createMany({ data: entries.map((e) => ({ teamSeasonId, week, playerId: e.playerId, slot: e.slot, points: e.points })) }),
+    ]);
+    totals.set(teamSeasonId, lineupTotals(entries).starters);
+  }
+
   await prisma.$transaction(
     games.map((m) =>
       prisma.fantasyMatchup.update({
         where: { id: m.id },
-        data: { homeScore: score(m.homeTeamSeasonId), awayScore: score(m.awayTeamSeasonId) },
+        data: { homeScore: totals.get(m.homeTeamSeasonId) ?? 0, awayScore: totals.get(m.awayTeamSeasonId) ?? 0 },
       }),
     ),
   );
@@ -201,25 +448,29 @@ export async function simulateWeek(seasonId: string, week: number, random: () =>
   return { ok: true, scored: games.length };
 }
 
-/** A rough expected weekly score: better-ranked starters are worth more. Preview only. */
-function lineupStrength(
-  players: { position: string; searchRank: number | null }[],
-  slots: { qbSlots: number; rbSlots: number; wrSlots: number; teSlots: number; flexSlots: number },
-): number {
-  // Rank 1 ≈ 19 pts, rank 100 ≈ 9, deep bench ≈ 3: seven starters land around 90–140.
-  const value = (rank: number | null) => Math.max(3, 19 - (rank ?? 400) / 10);
-  const byPos = (pos: string) =>
-    players.filter((p) => p.position === pos).sort((a, b) => (a.searchRank ?? 999) - (b.searchRank ?? 999));
-  const starters: number[] = [];
-  const pool: { position: string; searchRank: number | null }[] = [];
-  for (const [pos, n] of [["QB", slots.qbSlots], ["RB", slots.rbSlots], ["WR", slots.wrSlots], ["TE", slots.teSlots]] as const) {
-    const list = byPos(pos);
-    starters.push(...list.slice(0, n).map((p) => value(p.searchRank)));
-    if (pos !== "QB") pool.push(...list.slice(n));
+
+/**
+ * Each player's points for one NFL week under one league's rules. Stat lines come from
+ * PlayerWeekStat; a player without a row for that week gets a simulated one written
+ * (once, globally — the next league to score him reads the same line).
+ */
+async function pointsFor(playerIds: string[], season: number, week: number, rules: ScoringRules): Promise<Map<string, number>> {
+  const [players, rows] = await Promise.all([
+    prisma.player.findMany({ where: { id: { in: playerIds } }, select: lineupPlayerSelect }),
+    prisma.playerWeekStat.findMany({ where: { season, week, playerId: { in: playerIds } } }),
+  ]);
+  const existing = new Map(rows.map((r) => [r.playerId, r]));
+  const missing = players.filter((p) => !existing.has(p.id));
+  if (missing.length > 0) {
+    const created = missing.map((p) => ({ playerId: p.id, season, week, ...statRowFromLine(simulateStatLine(p, seedFrom(p.id, season, week))), simulated: true }));
+    // Two leagues scoring the same week at once can both try to write a player's line;
+    // the lines are identical (same seed), so skipping duplicates is exact.
+    await prisma.playerWeekStat.createMany({ data: created, skipDuplicates: true });
+    for (const row of created) existing.set(row.playerId, { ...row, updatedAt: new Date() });
   }
-  pool.sort((a, b) => (a.searchRank ?? 999) - (b.searchRank ?? 999));
-  starters.push(...pool.slice(0, slots.flexSlots).map((p) => value(p.searchRank)));
-  return starters.reduce((a, b) => a + b, 0);
+  const points = new Map<string, number>();
+  for (const [playerId, row] of existing) points.set(playerId, scoreStatLine(statLineFromRow(row), rules));
+  return points;
 }
 
 /** Standings columns on FantasyTeamSeason are a cache of the matchups — rebuild them. */
@@ -286,12 +537,9 @@ export async function startPlayoffs(seasonId: string): Promise<ServiceResult> {
 
   const table = computeStandings(season.teamSeasons.map((t) => t.id), season.matchups.map(toScored));
   const bySeed = new Map(table.map((s) => [s.rank, s.teamId]));
-  let pairings;
-  try {
-    pairings = seedPlayoffs(season.league.playoffTeams);
-  } catch (err) {
-    return { ok: false, error: (err as Error).message };
-  }
+  const size = effectivePlayoffTeams(season.league.playoffTeams, season.teamSeasons.length);
+  if (!size) return { ok: false, error: "Playoffs need at least four teams." };
+  const pairings = seedPlayoffs(size);
   const week = season.league.regularSeasonWeeks + 1;
 
   await prisma.$transaction([
@@ -313,7 +561,7 @@ export async function startPlayoffs(seasonId: string): Promise<ServiceResult> {
     ...table.map((s) =>
       prisma.fantasyTeamSeason.update({
         where: { id: s.teamId },
-        data: { madePlayoffs: s.rank <= season.league.playoffTeams, finalRank: s.rank > season.league.playoffTeams ? s.rank : null },
+        data: { madePlayoffs: s.rank <= size, finalRank: s.rank > size ? s.rank : null },
       }),
     ),
     prisma.fantasyLeagueSeason.update({ where: { id: seasonId }, data: { status: "PLAYOFFS" } }),
@@ -392,6 +640,105 @@ export async function advancePlayoffs(seasonId: string): Promise<ServiceResult<{
 }
 
 // ---------------------------------------------------------------------------------------
+// Roster moves: free agents and trades
+// ---------------------------------------------------------------------------------------
+
+/** Roster size a team may carry: starters + bench, plus IR only for players ruled out. */
+async function rosterRoom(teamSeasonId: string) {
+  const team = await prisma.fantasyTeamSeason.findUnique({
+    where: { id: teamSeasonId },
+    select: {
+      leagueSeasonId: true,
+      leagueSeason: { select: { status: true, league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, benchSlots: true, irSlots: true } } } },
+      roster: { select: { playerId: true, player: { select: lineupPlayerSelect } } },
+    },
+  });
+  if (!team) return null;
+  const max = rosterSize(team.leagueSeason.league);
+  return { ...team, max, size: team.roster.length };
+}
+
+/**
+ * Pick up a free agent, dropping someone if the roster is full. Anyone with a rank who
+ * isn't on a roster in this season is a free agent — first come, first served (waiver
+ * priority is future scope).
+ */
+export async function addFreeAgent(teamSeasonId: string, playerId: string, dropPlayerId: string | null): Promise<ServiceResult<{ added: string; dropped: string | null }>> {
+  const team = await rosterRoom(teamSeasonId);
+  if (!team) return { ok: false, error: "Team not found." };
+  if (team.leagueSeason.status !== "IN_SEASON" && team.leagueSeason.status !== "PLAYOFFS") return { ok: false, error: "Roster moves open once the season is under way." };
+  if (team.roster.some((r) => r.playerId === playerId)) return { ok: false, error: "He's already on your roster." };
+  const [player, rostered] = await Promise.all([
+    prisma.player.findUnique({ where: { id: playerId }, select: { id: true, name: true, searchRank: true } }),
+    prisma.fantasyRosterEntry.findFirst({ where: { playerId, teamSeason: { leagueSeasonId: team.leagueSeasonId } }, select: { teamSeason: { select: { name: true } } } }),
+  ]);
+  if (!player || player.searchRank === null) return { ok: false, error: "That player isn't in the player pool." };
+  if (rostered) return { ok: false, error: `${player.name} is on ${rostered.teamSeason.name}.` };
+  if (dropPlayerId && !team.roster.some((r) => r.playerId === dropPlayerId)) return { ok: false, error: "That player isn't on your roster." };
+  if (!dropPlayerId && team.size >= team.max) return { ok: false, error: `Your roster is full (${team.max}) — drop someone to make room.` };
+
+  let droppedName: string | null = null;
+  if (dropPlayerId) {
+    droppedName = (await prisma.player.findUnique({ where: { id: dropPlayerId }, select: { name: true } }))?.name ?? null;
+  }
+  await prisma.$transaction([
+    ...(dropPlayerId ? [prisma.fantasyRosterEntry.delete({ where: { teamSeasonId_playerId: { teamSeasonId, playerId: dropPlayerId } } })] : []),
+    prisma.fantasyRosterEntry.create({ data: { teamSeasonId, playerId, acquiredVia: "FREE_AGENT" } }),
+    // Unscored lineups that still list the dropped player go stale; loadLineup() heals them.
+  ]);
+  return { ok: true, added: player.name, dropped: droppedName };
+}
+
+/** Release a player to free agency. */
+export async function dropPlayer(teamSeasonId: string, playerId: string): Promise<ServiceResult<{ dropped: string }>> {
+  const team = await rosterRoom(teamSeasonId);
+  if (!team) return { ok: false, error: "Team not found." };
+  if (team.leagueSeason.status !== "IN_SEASON" && team.leagueSeason.status !== "PLAYOFFS") return { ok: false, error: "Roster moves open once the season is under way." };
+  const entry = team.roster.find((r) => r.playerId === playerId);
+  if (!entry) return { ok: false, error: "That player isn't on this roster." };
+  const name = (await prisma.player.findUnique({ where: { id: playerId }, select: { name: true } }))?.name ?? "Player";
+  await prisma.fantasyRosterEntry.delete({ where: { teamSeasonId_playerId: { teamSeasonId, playerId } } });
+  return { ok: true, dropped: name };
+}
+
+/**
+ * A trade, executed outright: players move both ways in one transaction. In the preview
+ * the commissioner does this on the members' behalf; a propose/accept flow is what
+ * member permissions bring. Both rosters must fit afterwards.
+ */
+export async function executeTrade(
+  seasonId: string,
+  side: { teamSeasonId: string; playerIds: string[] },
+  other: { teamSeasonId: string; playerIds: string[] },
+): Promise<ServiceResult<{ summary: string }>> {
+  if (side.teamSeasonId === other.teamSeasonId) return { ok: false, error: "Pick two different teams." };
+  if (side.playerIds.length === 0 && other.playerIds.length === 0) return { ok: false, error: "Pick at least one player to trade." };
+  const [a, b] = await Promise.all([rosterRoom(side.teamSeasonId), rosterRoom(other.teamSeasonId)]);
+  if (!a || !b) return { ok: false, error: "Team not found." };
+  if (a.leagueSeasonId !== seasonId || b.leagueSeasonId !== seasonId) return { ok: false, error: "Both teams must be in this season." };
+  if (a.leagueSeason.status !== "IN_SEASON" && a.leagueSeason.status !== "PLAYOFFS") return { ok: false, error: "Trades open once the season is under way." };
+  const aIds = new Set(a.roster.map((r) => r.playerId));
+  const bIds = new Set(b.roster.map((r) => r.playerId));
+  if (side.playerIds.some((id) => !aIds.has(id)) || other.playerIds.some((id) => !bIds.has(id))) return { ok: false, error: "Every player in the trade must be on the team giving him up." };
+  const aAfter = a.size - side.playerIds.length + other.playerIds.length;
+  const bAfter = b.size - other.playerIds.length + side.playerIds.length;
+  if (aAfter > a.max || bAfter > b.max) return { ok: false, error: `Rosters can hold ${a.max} — this trade leaves one side over.` };
+
+  const names = new Map((await prisma.player.findMany({ where: { id: { in: [...side.playerIds, ...other.playerIds] } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+  await prisma.$transaction([
+    prisma.fantasyRosterEntry.deleteMany({ where: { OR: [{ teamSeasonId: side.teamSeasonId, playerId: { in: side.playerIds } }, { teamSeasonId: other.teamSeasonId, playerId: { in: other.playerIds } }] } }),
+    prisma.fantasyRosterEntry.createMany({
+      data: [
+        ...other.playerIds.map((playerId) => ({ teamSeasonId: side.teamSeasonId, playerId, acquiredVia: "TRADE" as const })),
+        ...side.playerIds.map((playerId) => ({ teamSeasonId: other.teamSeasonId, playerId, acquiredVia: "TRADE" as const })),
+      ],
+    }),
+  ]);
+  const list = (ids: string[]) => (ids.length ? ids.map((id) => names.get(id) ?? "?").join(", ") : "nothing");
+  return { ok: true, summary: `${list(side.playerIds)} for ${list(other.playerIds)}` };
+}
+
+// ---------------------------------------------------------------------------------------
 // Membership: invites and joining
 // ---------------------------------------------------------------------------------------
 
@@ -402,7 +749,7 @@ export async function getJoinContext(leagueId: string, viewer: { id: string; ema
     select: {
       id: true,
       name: true,
-      isPublic: true,
+      openJoin: true,
       maxTeams: true,
       inviteCode: true,
       teams: { select: { id: true, name: true, ownerId: true }, orderBy: { createdAt: "asc" } },

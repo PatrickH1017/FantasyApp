@@ -157,6 +157,15 @@ export function headToHead(matchups: ScoredMatchup[], a: string, b: string): Rec
 export type PlayoffPairing = { round: number; homeSeed: number; awaySeed: number | null };
 
 /**
+ * The bracket a league actually gets: its setting, unless fewer teams showed up — then
+ * the biggest supported size that fits (a 4-franchise league set to 6-team playoffs
+ * plays a 4-team bracket). Null when there aren't even four teams.
+ */
+export function effectivePlayoffTeams(playoffTeams: number, teamCount: number): 4 | 6 | 8 | null {
+  return ([8, 6, 4] as const).find((n) => n <= playoffTeams && n <= teamCount) ?? null;
+}
+
+/**
  * Standard playoff structure for 4 or 6 teams: with 6, seeds 1–2 get a first-round bye
  * (`awaySeed: null`), 3v6 and 4v5 play. Seeds are 1-based standings ranks.
  */

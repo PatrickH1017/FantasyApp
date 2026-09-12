@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasRoom, joinRoute, openSpots, resolveInvitee, scoringLabel } from "./membership";
+import { hasRoom, joinRoute, openSpots, resolveInvitee, scoringLabel, visibilityLabel } from "./membership";
 
 describe("capacity", () => {
   it("counts unclaimed franchises plus room to create more", () => {
@@ -14,16 +14,16 @@ describe("joinRoute", () => {
   const room = { teamCount: 4, unclaimed: 2, maxTeams: 12 };
   const full = { teamCount: 12, unclaimed: 0, maxTeams: 12 };
   it("members are members regardless", () => {
-    expect(joinRoute({ isMember: true, isPublic: false, capacity: full, invited: false, codeMatches: false })).toBe("member");
+    expect(joinRoute({ isMember: true, openJoin: false, capacity: full, invited: false, codeMatches: false })).toBe("member");
   });
   it("a full league admits nobody new", () => {
-    expect(joinRoute({ isMember: false, isPublic: true, capacity: full, invited: true, codeMatches: true })).toBeNull();
+    expect(joinRoute({ isMember: false, openJoin: true, capacity: full, invited: true, codeMatches: true })).toBeNull();
   });
-  it("invite beats code beats public", () => {
-    expect(joinRoute({ isMember: false, isPublic: true, capacity: room, invited: true, codeMatches: true })).toBe("invited");
-    expect(joinRoute({ isMember: false, isPublic: true, capacity: room, invited: false, codeMatches: true })).toBe("code");
-    expect(joinRoute({ isMember: false, isPublic: true, capacity: room, invited: false, codeMatches: false })).toBe("public");
-    expect(joinRoute({ isMember: false, isPublic: false, capacity: room, invited: false, codeMatches: false })).toBeNull();
+  it("invite beats code beats open-join", () => {
+    expect(joinRoute({ isMember: false, openJoin: true, capacity: room, invited: true, codeMatches: true })).toBe("invited");
+    expect(joinRoute({ isMember: false, openJoin: true, capacity: room, invited: false, codeMatches: true })).toBe("code");
+    expect(joinRoute({ isMember: false, openJoin: true, capacity: room, invited: false, codeMatches: false })).toBe("open");
+    expect(joinRoute({ isMember: false, openJoin: false, capacity: room, invited: false, codeMatches: false })).toBeNull();
   });
 });
 
@@ -41,5 +41,13 @@ describe("scoringLabel", () => {
     expect(scoringLabel({ reception: 0.5 })).toBe("Half PPR");
     expect(scoringLabel({ reception: 1 })).toBe("PPR");
     expect(scoringLabel({ reception: 0.75 })).toBe("0.75 per reception");
+  });
+});
+
+describe("visibilityLabel", () => {
+  it("reads both switches, in the viewing-then-joining order the forms use", () => {
+    expect(visibilityLabel({ isPublic: false, openJoin: false })).toBe("Private to view · invite only to join");
+    expect(visibilityLabel({ isPublic: true, openJoin: false })).toBe("Public to view · invite only to join");
+    expect(visibilityLabel({ isPublic: false, openJoin: true })).toBe("Private to view · anyone can join");
   });
 });

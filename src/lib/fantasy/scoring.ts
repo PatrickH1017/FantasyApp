@@ -87,3 +87,37 @@ export function rulesToRows(rules: ScoringRules): { statKey: StatKey; points: nu
     rules[statKey] !== undefined ? [{ statKey, points: rules[statKey]! }] : [],
   );
 }
+
+/**
+ * The PlayerWeekStat / PlayerSeasonStat columns are plural nouns ("passingTds"); the
+ * scoring keys are per-unit ("passingTd"). One mapping, used both ways.
+ */
+export const STAT_COLUMNS = {
+  passingYards: "passingYards",
+  passingTd: "passingTds",
+  interception: "interceptions",
+  rushingYards: "rushingYards",
+  rushingTd: "rushingTds",
+  reception: "receptions",
+  receivingYards: "receivingYards",
+  receivingTd: "receivingTds",
+  fumbleLost: "fumblesLost",
+  twoPointConversion: "twoPointConversions",
+} as const satisfies Record<StatKey, string>;
+
+export type StatColumn = (typeof STAT_COLUMNS)[StatKey];
+export type StatRow = Record<StatColumn, number>;
+
+/** A database stat row → the StatLine scoreStatLine() takes. */
+export function statLineFromRow(row: Partial<StatRow>): StatLine {
+  const line: StatLine = {};
+  for (const key of STAT_KEYS) line[key] = row[STAT_COLUMNS[key]] ?? 0;
+  return line;
+}
+
+/** The reverse: a StatLine → the columns to write. Missing keys become 0. */
+export function statRowFromLine(line: StatLine): StatRow {
+  const row = {} as StatRow;
+  for (const key of STAT_KEYS) row[STAT_COLUMNS[key]] = line[key] ?? 0;
+  return row;
+}

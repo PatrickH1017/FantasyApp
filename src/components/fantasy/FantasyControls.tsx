@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
 import {
@@ -9,7 +10,6 @@ import {
   beginPlayoffs,
   createLeague,
   deleteLeague,
-  draftNext,
   enterScore,
   inviteMember,
   joinFantasyLeague,
@@ -123,6 +123,12 @@ export function CreateLeagueForm() {
         </label>
         {field("Regular-season weeks", "regularSeasonWeeks", 14, 17)}
         {field("Playoff weeks", "playoffWeeks", 3, 4)}
+        <VisibilitySelect name="isPublic" label="Viewing" defaultValue={false} />
+        <VisibilitySelect name="openJoin" label="Joining" defaultValue={false} />
+        <label className="block text-xs text-muted">
+          Max teams
+          <input name="maxTeams" type="number" min={2} max={12} defaultValue={12} className={`${inputClass} mt-1 w-full`} />
+        </label>
       </div>
       <details className="text-sm">
         <summary className="cursor-pointer text-muted">Roster construction (QB 1 · RB 2 · WR 2 · TE 1 · FLEX 1 · Bench 6 · IR 1)</summary>
@@ -223,23 +229,18 @@ export function SeasonControls({
   const nextWeek = unscoredWeeks[0];
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {status === "SETUP" && (
-        <ActionButton action={() => beginDraft(leagueId, year, seasonId)} primary>
-          Run the draft lottery &amp; open the draft
-        </ActionButton>
-      )}
+      {status === "SETUP" && <StartDraftForm leagueId={leagueId} year={year} seasonId={seasonId} />}
       {status === "DRAFTING" && (
         <>
-          <ActionButton action={() => draftNext(leagueId, year, seasonId, 1)}>Auto-pick next</ActionButton>
-          <ActionButton action={() => draftNext(leagueId, year, seasonId, 12)}>Auto-pick a round</ActionButton>
-          <ActionButton action={() => draftNext(leagueId, year, seasonId, picksLeft)} primary confirm={`Auto-draft all ${picksLeft} remaining picks?`}>
-            Auto-draft the rest ({picksLeft})
-          </ActionButton>
+          <Link href={`/fantasy/${leagueId}/${year}/draft`} className={primaryClass}>
+            Enter the draft room →
+          </Link>
+          <span className="text-sm text-muted">{picksLeft} picks to go</span>
         </>
       )}
       {status === "IN_SEASON" && nextWeek !== undefined && (
         <ActionButton action={() => simulateWeekScores(leagueId, year, seasonId, nextWeek)} primary>
-          Simulate week {nextWeek}
+          Score week {nextWeek}
         </ActionButton>
       )}
       {status === "IN_SEASON" && nextWeek === undefined && (
@@ -249,7 +250,7 @@ export function SeasonControls({
       )}
       {status === "PLAYOFFS" && !playoffRoundScored && nextWeek !== undefined && (
         <ActionButton action={() => simulateWeekScores(leagueId, year, seasonId, nextWeek)} primary>
-          Simulate this playoff round
+          Score this playoff round
         </ActionButton>
       )}
       {status === "PLAYOFFS" && playoffRoundScored && (
@@ -261,23 +262,105 @@ export function SeasonControls({
   );
 }
 
-/** Commissioner: public/private + capacity. */
-export function VisibilityForm({ leagueId, isPublic, maxTeams, teamCount }: { leagueId: string; isPublic: boolean; maxTeams: number; teamCount: number }) {
+const CLOCKS = [30, 60, 90, 120, 180] as const;
+
+/** Setup → draft: pick the clock, run the lottery, land in the room. */
+function StartDraftForm({ leagueId, year, seasonId }: { leagueId: string; year: number; seasonId: string }) {
+  const [clock, setClock] = useState<number>(90);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="text-sm text-muted">
+        Pick clock{" "}
+        <select value={clock} onChange={(e) => setClock(Number(e.target.value))} className={`${inputClass} py-1.5`}>
+          {CLOCKS.map((s) => (
+            <option key={s} value={s}>
+              {s < 60 ? `${s}s` : `${s / 60} min`}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          setError(null);
+          startTransition(async () => {
+            const result = await beginDraft(leagueId, year, seasonId, clock);
+            if (!result.ok) setError(result.error);
+            else router.push(`/fantasy/${leagueId}/${year}/draft`);
+          });
+        }}
+        className={primaryClass}
+      >
+        {pending ? "Drawing the order…" : "Run the lottery & open the draft room"}
+      </button>
+      {error && (
+        <span role="alert" className="text-xs text-danger">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One Public/Private switch. Two of these per league: "Viewing" (can outsiders see the
+ * league — and its close games on the homepage) and "Joining" (can anyone claim a spot,
+ * or invite only). Submits "true"/"false"; the action reads it with flag().
+ */
+const VISIBILITY_OPTIONS = {
+  isPublic: { private: "Private — members only", public: "Public — anyone can follow along" },
+  openJoin: { private: "Private — invite only", public: "Public — anyone can join" },
+} as const;
+
+function VisibilitySelect({ name, label, defaultValue }: { name: keyof typeof VISIBILITY_OPTIONS; label: string; defaultValue: boolean }) {
+  const o = VISIBILITY_OPTIONS[name];
+  return (
+    <label className="block text-xs text-muted">
+      {label}
+      <select name={name} defaultValue={String(defaultValue)} className={`${inputClass} mt-1 w-full`}>
+        <option value="false">{o.private}</option>
+        <option value="true">{o.public}</option>
+      </select>
+    </label>
+  );
+}
+
+/** Commissioner: who can see it, who can join it, and capacity. */
+export function VisibilityForm({
+  leagueId,
+  isPublic,
+  openJoin,
+  maxTeams,
+  teamCount,
+}: {
+  leagueId: string;
+  isPublic: boolean;
+  openJoin: boolean;
+  maxTeams: number;
+  teamCount: number;
+}) {
   const [state, action, pending] = useActionState<FantasyFormState, FormData>(setLeagueVisibility.bind(null, leagueId), {});
   return (
-    <form action={action} className="flex flex-wrap items-end gap-3">
-      <label className="flex items-center gap-2 text-sm">
-        <input name="isPublic" type="checkbox" defaultChecked={isPublic} className="h-4 w-4 accent-[var(--accent)]" />
-        Public — listed on Open leagues while there&apos;s room
-      </label>
-      <label className="block text-xs text-muted">
-        Max teams
-        <input name="maxTeams" type="number" min={Math.max(2, teamCount)} max={12} defaultValue={maxTeams} className={`${inputClass} mt-1 block w-20`} />
-      </label>
-      <button type="submit" disabled={pending} className={quietClass}>
-        {pending ? "Saving…" : "Save"}
-      </button>
-      <FormStatus state={state} />
+    <form action={action} className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+        {/* key= so a fresh save shows the saved value rather than a stale default */}
+        <VisibilitySelect key={`v${isPublic}`} name="isPublic" label="Viewing" defaultValue={isPublic} />
+        <VisibilitySelect key={`j${openJoin}`} name="openJoin" label="Joining" defaultValue={openJoin} />
+        <label className="block text-xs text-muted">
+          Max teams
+          <input name="maxTeams" type="number" min={Math.max(2, teamCount)} max={12} defaultValue={maxTeams} className={`${inputClass} mt-1 block w-full sm:w-20`} />
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={pending} className={quietClass}>
+          {pending ? "Saving…" : "Save"}
+        </button>
+        <FormStatus state={state} />
+      </div>
     </form>
   );
 }

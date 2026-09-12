@@ -446,14 +446,19 @@ PlayerSeasonStat      playerId (Player), season (year), gamesPlayed,
   No separate "Award" table — matches the project's existing recompute-over-store
   philosophy (Decision §3) rather than inventing redundant stored state.
 
-**Membership (built 2026-09-12):** `FantasyLeague.isPublic` + `maxTeams` (≤ 12) and a
+**Membership (built 2026-09-12):** two separate Public/Private switches per league, set at
+creation and on the league page — `isPublic` is who can *see* it (anyone, or members only;
+this is also what feeds the homepage Top matches tab) and `openJoin` is who can *join* it
+(anyone while there's room, or invite only). A friends league that people can spectate is
+public-to-view + invite-only-to-join; the owner asked for them to be independent. Plus
+`maxTeams` (≤ 12) and a
 `FantasyInvite` table (by user *or* by email, so friends who haven't signed up yet can be
 invited; accepted invites keep `acceptedAt`). Three ways in, decided by `joinRoute()` in
 `src/lib/fantasy/membership.ts`: already a member → league page; invited → claim; invite
-link `/fantasy/join/{id}?code=` (per-league `inviteCode`, regenerable) → claim; public with
-room → claim. Claiming means picking an unowned franchise or naming a new one
+link `/fantasy/join/{id}?code=` (per-league `inviteCode`, regenerable) → claim; open-join
+with room → claim. Claiming means picking an unowned franchise or naming a new one
 (`joinLeague()` in `service.ts`, one team per user per league by unique index).
-`/fantasy/join` has two tabs — **Open** (public leagues with room you're not in) and
+`/fantasy/join` has two tabs — **Open** (open-join leagues with room you're not in) and
 **Invited** (invites addressed to you by user id or by your account email). All of it still
 sits behind the admin gate until launch; the queries/actions are written for real members.
 
@@ -461,12 +466,47 @@ sits behind the admin gate until launch; the queries/actions are written for rea
 (`FantasyMatchupVote`, one per user per game) and the closest/most-upvoted ones show up in
 the homepage "Top matches" tab (§8). Private leagues stay private everywhere.
 
-**Not built yet, deliberately:** real scoring (`PlayerSeasonStat` × `FantasyScoringRule`
-per week — `scoreStatLine()` is ready, the stats feed is not), a live draft room (the
-engine has `autoPick`; the room needs human picks on a clock), lineups (starters vs bench
-each week), waivers/trades, and commissioner/member permissions replacing the admin gate
-(the join flow exists; it's just not reachable by non-admins). Going public = those, in
-roughly that order.
+**The rest of the season, built 2026-09-12 (owner: "make the fantasy feel complete, just
+missing the real live data"):**
+
+- **Live draft room** (`/fantasy/{league}/{year}/draft`, `DraftRoom.tsx`). The lottery
+  opens the room with a pick clock (15s–10min, chosen at start). Whose turn it is is
+  derived (picks made + snake order); `FantasyDraft.clockEndsAt` is the one stored fact.
+  The room polls `GET /api/fantasy/draft/{seasonId}` every 3s; that handler runs
+  `runDraftClock()` — an expired clock or a team on autopilot (`FantasyTeamSeason.autoPilot`)
+  gets a best-available pick right there — then returns the state. Human picks go through
+  `makePick()`; a race between two pickers (or a picker and the clock) is settled by the
+  unique index on (draft, pickNumber): the loser sees "that pick was just made". Pause /
+  resume, per-team autopilot, and the commissioner's auto-pick / auto-draft-the-rest all
+  live in the room. It's a poll, not a socket, on purpose: no extra infrastructure, and 3s
+  is plenty for a draft.
+- **Weekly lineups** (`FantasyLineupEntry`, `lineup.ts`). One row per rostered player per
+  week with a slot (QB/RB/WR/TE/FLEX/BN/IR). No rows = the default lineup (best by rank per
+  slot, ruled-out players benched) — an owner who never touches it still fields a team.
+  `validateLineup()` is the whole rulebook (eligibility, slot counts, IR only for players
+  ruled out); the editor runs it live and the action runs it again. When a week is scored
+  the rows are frozen with each player's points, so a box score is permanent however the
+  roster changes later. Roster moves after a save leave it stale; `loadLineup()` heals
+  that (newcomers to the bench, departures dropped) rather than refusing.
+- **Stat-based scoring** (`PlayerWeekStat`, `simulate.ts`, `scoreWeek()`). A week is scored
+  the way a real one is: each starter's stat line for that NFL week × the league's rules,
+  summed. The stat lines are the only fake part — generated deterministically from Sleeper
+  rank and a seed of (player, season, week), so a player has the same week in every league,
+  and flagged `simulated`. A real feed writes the same rows and clears the flag; nothing
+  downstream changes. Calibrated so half-PPR averages land where they do in real life
+  (QB1 ≈ 26, RB1 ≈ 19, WR1 ≈ 16, TE1 ≈ 11; a starting seven ≈ 100–120).
+- **Box scores** (`/fantasy/{league}/{year}/matchups/{id}`): both lineups side by side with
+  points once scored ("lineups" before). Seasons scored before lineups existed (the demo
+  league's 2026) show totals only.
+- **Roster moves**: free agents (anyone ranked and unrostered in the season; first come,
+  first served, drop-to-make-room when full) and trades executed on the spot by the
+  commissioner (both rosters must fit). Waiver priority and a propose/accept trade flow are
+  what member permissions bring.
+
+**Not built yet, deliberately:** a real stats feed (`PlayerWeekStat.simulated = false`),
+waiver priority, trade proposals between members, and commissioner/member permissions
+replacing the admin gate (the join flow and the per-team rules exist; they're just not
+reachable by non-admins). Going public = those.
 
 ### 3. Score denormalization: keep it, but recompute instead of increment
 

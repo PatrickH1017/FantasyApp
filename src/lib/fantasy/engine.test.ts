@@ -4,6 +4,7 @@ import { roundRobin } from "./schedule";
 import { SCORING_PRESETS, rulesFromRows, rulesToRows, scoreStatLine } from "./scoring";
 import {
   computeStandings,
+  effectivePlayoffTeams,
   headToHead,
   nextPlayoffRound,
   notableMatchups,
@@ -194,5 +195,15 @@ describe("standings tiebreak is deterministic under circular head-to-head", () =
     const table = computeStandings(["w", "x", "y", "z"], g2).map((s) => s.teamId);
     // w: 2-1, x: 2-1, y: 1-2, z: 1-2.  w vs x: x lost to w → w ahead of x. y vs z: y beat z → y ahead.
     expect(table).toEqual(["w", "x", "y", "z"]);
+  });
+});
+
+describe("effectivePlayoffTeams", () => {
+  it("uses the league's setting when enough teams exist, else the biggest bracket that fits", () => {
+    expect(effectivePlayoffTeams(6, 10)).toBe(6);
+    expect(effectivePlayoffTeams(8, 8)).toBe(8);
+    expect(effectivePlayoffTeams(6, 4)).toBe(4);
+    expect(effectivePlayoffTeams(8, 7)).toBe(6);
+    expect(effectivePlayoffTeams(6, 3)).toBeNull();
   });
 });
