@@ -1,10 +1,13 @@
 // The League Winner bracket engine: seeding, tallying, advancing, crowning. Used by the
-// admin Server Actions (src/lib/actions/league-winner.ts) and by the hourly job, which
-// advances any round whose clock has run out. No session checks live here — callers own
-// authorization. The pure rules (seed order, tiebreaks) are in src/lib/league-winner.ts.
+// admin Server Actions (src/lib/actions/league-winner.ts) and by the hourly job, whose
+// runBracketClock() starts a bracket when its date arrives and advances rounds whose clock
+// has run out. No session checks live here — callers own authorization. The pure rules
+// (schedule, seed order, tiebreaks) are in src/lib/league-winner.ts.
 
 import { prisma } from "@/lib/prisma";
 import {
+  bracketDue,
+  bracketRoundCloseAt,
   bracketSizeFor,
   buildFirstRound,
   canStartBracket,
@@ -13,8 +16,6 @@ import {
   rankForSeeding,
   roundCount,
 } from "@/lib/league-winner";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type BracketResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -43,24 +44,30 @@ export async function crownWrites(year: number, playerId: string) {
 
 /**
  * Seeds the most-picked players into round 1 and opens voting. The bracket shrinks to
- * whatever the picks can fill (5 distinct players → a 4-player bracket).
+ * whatever the picks can fill (5 distinct players → a 4-player bracket). The season's own
+ * schedule (`bracketMaxSize`, `bracketRoundDays`, `bracketStartsAt`) is used unless
+ * overridden; `startsAt` becomes the anchor every round's close is computed from.
  */
 export async function startBracket(
   year: number,
-  opts: { maxSize: number; roundDays: number },
+  opts: { maxSize?: number; roundDays?: number; startsAt?: Date; now?: Date } = {},
 ): Promise<BracketResult<{ size: number }>> {
   const season = await prisma.season.findUnique({ where: { year } });
   if (!season) return { ok: false, error: "No season yet." };
-  if (!canStartBracket(season)) {
+  const now = opts.now ?? new Date();
+  if (!canStartBracket(season, now)) {
     return { ok: false, error: "Picks are still being accepted — lock them (or wait for the deadline) first." };
   }
+  const maxSize = opts.maxSize ?? season.bracketMaxSize;
+  const roundDays = opts.roundDays ?? season.bracketRoundDays;
+  const startsAt = opts.startsAt ?? now;
 
   const groups = await prisma.leagueWinnerPick.groupBy({
     by: ["playerId"],
     where: { seasonYear: year },
     _count: { _all: true },
   });
-  const size = bracketSizeFor(groups.length, opts.maxSize);
+  const size = bracketSizeFor(groups.length, maxSize);
   if (size === 0) {
     return {
       ok: false,
@@ -98,10 +105,12 @@ export async function startBracket(
       where: { year },
       data: {
         status: "BRACKET",
+        bracketStartsAt: startsAt,
+        bracketMaxSize: maxSize,
         bracketSize: size,
         bracketRound: 1,
-        bracketRoundDays: opts.roundDays,
-        bracketRoundClosesAt: new Date(Date.now() + opts.roundDays * DAY_MS),
+        bracketRoundDays: roundDays,
+        bracketRoundClosesAt: bracketRoundCloseAt(startsAt, 1, roundDays, now),
       },
     }),
   ]);
@@ -116,7 +125,8 @@ export async function cancelBracket(year: number): Promise<BracketResult> {
     prisma.bracketMatch.deleteMany({ where: { seasonYear: year } }),
     prisma.season.update({
       where: { year },
-      data: { status: "LOCKED", bracketSize: null, bracketRound: 0, bracketRoundClosesAt: null },
+      // bracketStartsAt is cleared too, otherwise the clock would start it again next tick.
+      data: { status: "LOCKED", bracketSize: null, bracketRound: 0, bracketRoundClosesAt: null, bracketStartsAt: null },
     }),
   ]);
   return { ok: true };
@@ -197,31 +207,53 @@ export async function advanceBracketRound(
       where: { year },
       data: {
         bracketRound: round + 1,
-        bracketRoundClosesAt: new Date(now.getTime() + season.bracketRoundDays * DAY_MS),
+        bracketRoundClosesAt: bracketRoundCloseAt(
+          season.bracketStartsAt ?? now,
+          round + 1,
+          season.bracketRoundDays,
+          now,
+        ),
       },
     }),
   ]);
   return { ok: true, outcome: "advanced", round: round + 1 };
 }
 
+export type BracketClockResult = { started: number[]; advanced: number[]; crowned: number[] };
+
 /**
- * For the hourly job: advance any bracket whose current round has run out of time. Each
- * advance opens a fresh window, so one tick moves a season on by at most one round.
+ * For the hourly job: start any bracket whose date has come, and advance any round whose
+ * clock has run out. Each advance opens a fresh window, so one tick moves a season on by
+ * at most one round. Errors are logged per season and never thrown — the job carries on.
  */
-export async function advanceDueBracketRounds(now: Date = new Date()): Promise<{ advanced: number[]; crowned: number[] }> {
+export async function runBracketClock(now: Date = new Date()): Promise<BracketClockResult> {
+  const result: BracketClockResult = { started: [], advanced: [], crowned: [] };
+
+  const waiting = await prisma.season.findMany({
+    where: { status: { in: ["PREDICTIONS", "LOCKED"] }, bracketRound: 0, bracketStartsAt: { lte: now } },
+    select: { year: true, status: true, predictionsCloseAt: true, bracketStartsAt: true, bracketRound: true },
+  });
+  for (const season of waiting) {
+    if (!bracketDue(season, now)) continue;
+    const started = await startBracket(season.year, { startsAt: season.bracketStartsAt ?? now, now });
+    if (!started.ok) {
+      console.error(`[bracket] could not start ${season.year}: ${started.error}`);
+      continue;
+    }
+    result.started.push(season.year);
+  }
+
   const due = await prisma.season.findMany({
     where: { status: "BRACKET", bracketRoundClosesAt: { lte: now } },
     select: { year: true },
   });
-  const advanced: number[] = [];
-  const crowned: number[] = [];
   for (const { year } of due) {
-    const result = await advanceBracketRound(year);
-    if (!result.ok) {
-      console.error(`[bracket] could not advance ${year}: ${result.error}`);
+    const advanced = await advanceBracketRound(year);
+    if (!advanced.ok) {
+      console.error(`[bracket] could not advance ${year}: ${advanced.error}`);
       continue;
     }
-    (result.outcome === "crowned" ? crowned : advanced).push(year);
+    (advanced.outcome === "crowned" ? result.crowned : result.advanced).push(year);
   }
-  return { advanced, crowned };
+  return result;
 }

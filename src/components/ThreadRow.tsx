@@ -5,6 +5,7 @@ import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationCont
 import { plural } from "@/lib/format";
 import { canDelete, type Actor } from "@/lib/permissions";
 import type { ThreadSummary } from "@/lib/queries/threads";
+import { SEED_FLAIR, type SeedKind } from "@/lib/seed-kinds";
 
 type Props = {
   thread: ThreadSummary;
@@ -92,14 +93,35 @@ export function ThreadMeta({
   );
 }
 
+/**
+ * Flair for a seeded thread: says what kind of update it is and, for the event kinds,
+ * that it came from the data feeds ("Official · Injury") rather than a user.
+ */
+export function SeedFlair({ kind }: { kind: SeedKind | null }) {
+  const flair = kind ? SEED_FLAIR[kind] : null;
+  if (!flair) {
+    return (
+      <span className="rounded bg-accent-soft px-1 py-px text-[10px] font-bold uppercase tracking-wide text-accent">
+        auto
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded px-1.5 py-px text-[10px] font-bold uppercase tracking-wide ${flair.className}`}
+    >
+      <span aria-hidden="true">{flair.icon}</span>
+      {flair.label}
+    </span>
+  );
+}
+
 function AuthorLabel({ thread }: { thread: ThreadSummary }) {
   if (thread.isSystemSeeded) {
     return (
-      <span className="inline-flex items-center gap-1">
-        <span className="rounded bg-accent-soft px-1 py-px text-[10px] font-bold uppercase tracking-wide text-accent">
-          auto
-        </span>
-        LeagueWinner bot
+      <span className="inline-flex items-center gap-1.5">
+        <SeedFlair kind={thread.seedKind} />
+        <span>LeagueWinner bot</span>
       </span>
     );
   }

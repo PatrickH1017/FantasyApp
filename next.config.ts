@@ -1,9 +1,24 @@
 import type { NextConfig } from "next";
 
+// Baseline security headers for every response. No Content-Security-Policy yet: Next's
+// inline runtime scripts need nonces for a strict one, which is a separate piece of work
+// (see README "Adding things later").
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+];
+
 const nextConfig: NextConfig = {
   images: {
     // Player headshots come straight from Sleeper's CDN (see src/lib/sleeper.ts).
     remotePatterns: [{ protocol: "https", hostname: "sleepercdn.com" }],
+  },
+
+  async headers() {
+    return [{ source: "/(.*)", headers: securityHeaders }];
   },
 
   // The dev server refuses to serve its JavaScript to any hostname other than localhost,

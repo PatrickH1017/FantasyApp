@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { deleteComment, deleteThread, setModerator } from "@/lib/actions/moderation";
+import { deleteComment, deleteThread, setBanned, setModerator } from "@/lib/actions/moderation";
 import type { Role } from "@/lib/permissions";
 import { ROLE_LABEL } from "@/lib/permissions";
 
@@ -119,6 +119,57 @@ export function ModeratorToggle({ userId, isModerator }: { userId: string; isMod
         className="rounded-lg border border-edge bg-card px-3 py-1.5 text-sm font-medium hover:border-accent disabled:opacity-60"
       >
         {state ? "Remove moderator" : "Make moderator"}
+      </button>
+      {error && (
+        <span role="alert" className="text-xs text-danger">
+          {error}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Mod/admin toggle on another user's profile: suspend or reinstate the account. */
+export function BanToggle({ userId, isBanned }: { userId: string; isBanned: boolean }) {
+  const [state, setState] = useState(isBanned);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const router = useRouter();
+
+  function click() {
+    const next = !state;
+    if (
+      !window.confirm(
+        next
+          ? "Suspend this account? They'll be signed out everywhere and won't be able to post, vote or sign in. Their content stays."
+          : "Reinstate this account?",
+      )
+    )
+      return;
+    setError(null);
+    setState(next);
+    startTransition(async () => {
+      const result = await setBanned(userId, next);
+      if (!result.ok) {
+        setState(!next);
+        setError(result.error);
+      } else {
+        router.refresh();
+      }
+    });
+  }
+
+  return (
+    <span className="inline-flex items-center gap-2">
+      <button
+        type="button"
+        onClick={click}
+        disabled={pending}
+        className={`rounded-lg border border-edge bg-card px-3 py-1.5 text-sm font-medium disabled:opacity-60 ${
+          state ? "hover:border-accent" : "text-muted hover:border-danger hover:text-danger"
+        }`}
+      >
+        {state ? "Reinstate account" : "Suspend account"}
       </button>
       {error && (
         <span role="alert" className="text-xs text-danger">

@@ -7,6 +7,7 @@ import {
   cancelLeagueWinnerBracket,
   declareLeagueWinner,
   openSeason,
+  setBracketSchedule,
   setBracketRoundClose,
   setPredictionsState,
   startLeagueWinnerBracket,
@@ -33,13 +34,26 @@ type Props = {
   distinctPicked: number;
   suggestedYear: number;
   suggestedCloseAt: Date;
+  /** Default bracket start for a new season: the Tuesday before Week 15. */
+  suggestedBracketStartAt: Date;
 };
 
 /** Admin-only controls: open a season, lock/reopen picks, run the bracket, crown the winner. */
-export function LeagueWinnerAdmin({ season, standings, distinctPicked, suggestedYear, suggestedCloseAt }: Props) {
+export function LeagueWinnerAdmin({
+  season,
+  standings,
+  distinctPicked,
+  suggestedYear,
+  suggestedCloseAt,
+  suggestedBracketStartAt,
+}: Props) {
   const [openState, openAction, openPending] = useActionState<AdminFormState, FormData>(openSeason, {});
   const [bracketState, bracketAction, bracketPending] = useActionState<AdminFormState, FormData>(
     startLeagueWinnerBracket,
+    {},
+  );
+  const [scheduleState, scheduleAction, schedulePending] = useActionState<AdminFormState, FormData>(
+    setBracketSchedule,
     {},
   );
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +61,7 @@ export function LeagueWinnerAdmin({ season, standings, distinctPicked, suggested
   const [roundCloseAt, setRoundCloseAt] = useState(
     toLocalInput(season?.bracketRoundClosesAt ?? suggestedCloseAt),
   );
-  const [maxSize, setMaxSize] = useState(DEFAULT_BRACKET_SIZE);
+  const [maxSize, setMaxSize] = useState(season?.bracketMaxSize ?? DEFAULT_BRACKET_SIZE);
   const [winnerId, setWinnerId] = useState(standings[0]?.player.id ?? "");
   const [pending, startTransition] = useTransition();
   const router = useRouter();
@@ -89,6 +103,36 @@ export function LeagueWinnerAdmin({ season, standings, distinctPicked, suggested
             Eligible if outside preseason top…
             <input name="minRank" type="number" min={1} max={500} defaultValue={60} className={`${inputClass} mt-1 w-full`} />
           </label>
+          <label className="block text-xs text-muted">
+            Bracket starts by itself on
+            <input
+              name="bracketStartsAt"
+              type="datetime-local"
+              defaultValue={toLocalInput(suggestedBracketStartAt)}
+              className={`${inputClass} mt-1 w-full`}
+            />
+          </label>
+          <label className="block text-xs text-muted">
+            Bracket size
+            <select name="bracketMaxSize" defaultValue={DEFAULT_BRACKET_SIZE} className={`${inputClass} mt-1 block w-full`}>
+              {BRACKET_SIZES.map((n) => (
+                <option key={n} value={n}>
+                  {n} players
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs text-muted">
+            Days per round
+            <input
+              name="bracketRoundDays"
+              type="number"
+              min={1}
+              max={14}
+              defaultValue={DEFAULT_ROUND_DAYS}
+              className={`${inputClass} mt-1 w-full`}
+            />
+          </label>
           <div className="flex items-center gap-3 sm:col-span-3">
             <button
               type="submit"
@@ -98,7 +142,9 @@ export function LeagueWinnerAdmin({ season, standings, distinctPicked, suggested
               {openPending ? "Opening…" : "Open predictions"}
             </button>
             <span className="text-xs text-muted">
-              Snapshots every player&apos;s current Sleeper rank as their preseason rank.
+              Snapshots every player&apos;s current Sleeper rank as their preseason rank. Defaults: the
+              bracket starts the Tuesday before Week 15 with 8 players, one round per week — the
+              fantasy playoffs.
             </span>
           </div>
           {openState.error && (
@@ -143,14 +189,23 @@ export function LeagueWinnerAdmin({ season, standings, distinctPicked, suggested
             )}
           </div>
 
-          {/* Bracket: the normal way a season ends. */}
-          <form action={bracketAction} className="space-y-2 rounded-lg border border-edge p-3">
+          {/* Bracket: starts itself on the scheduled date; the buttons change or skip the wait. */}
+          <form className="space-y-2 rounded-lg border border-edge p-3">
             <div className="text-xs font-semibold uppercase tracking-wide text-muted">Bracket</div>
             <div className="flex flex-wrap items-end gap-2">
               <label className="block text-xs text-muted">
+                Starts by itself on
+                <input
+                  name="bracketStartsAt"
+                  type="datetime-local"
+                  defaultValue={toLocalInput(season.bracketStartsAt ?? suggestedBracketStartAt)}
+                  className={`${inputClass} mt-1 block`}
+                />
+              </label>
+              <label className="block text-xs text-muted">
                 Up to
                 <select
-                  name="maxSize"
+                  name="bracketMaxSize"
                   value={maxSize}
                   onChange={(e) => setMaxSize(Number(e.target.value))}
                   className={`${inputClass} mt-1 block`}
@@ -165,35 +220,51 @@ export function LeagueWinnerAdmin({ season, standings, distinctPicked, suggested
               <label className="block text-xs text-muted">
                 Days per round
                 <input
-                  name="roundDays"
+                  name="bracketRoundDays"
                   type="number"
                   min={1}
                   max={14}
-                  defaultValue={DEFAULT_ROUND_DAYS}
+                  defaultValue={season.bracketRoundDays}
                   className={`${inputClass} mt-1 block w-24`}
                 />
               </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="submit"
-                disabled={bracketPending || !season.canStartBracket || effectiveSize === 0}
+                formAction={scheduleAction}
+                disabled={schedulePending || bracketPending}
+                className={`${buttonClass} hover:border-accent`}
+              >
+                {schedulePending ? "Saving…" : "Save schedule"}
+              </button>
+              <button
+                type="submit"
+                formAction={bracketAction}
+                disabled={bracketPending || schedulePending || !season.canStartBracket || effectiveSize === 0}
                 className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-fg hover:opacity-90 disabled:opacity-60"
               >
-                {bracketPending ? "Starting…" : "Start the bracket"}
+                {bracketPending ? "Starting…" : "Start now"}
               </button>
             </div>
             <p className="text-xs text-muted">
+              {season.bracketStartsAt
+                ? `Scheduled: the hourly job starts it once ${season.bracketStartsAt.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })} has passed and picks are locked. `
+                : "No automatic start scheduled — save a date, or start it by hand. "}
               {!season.canStartBracket
-                ? "Lock predictions first (or wait for the deadline)."
+                ? "Picks are still open; “Start now” waits for the deadline (or lock them above)."
                 : effectiveSize === 0
-                  ? `Only ${distinctPicked} player${distinctPicked === 1 ? "" : "s"} picked — not enough for a bracket.`
-                  : `${distinctPicked} different players have picks → ${effectiveSize === 8 ? "an" : "a"} ${effectiveSize}-player bracket, seeded by pick count. The hourly job advances each round when its time is up; you can also advance by hand.`}
+                  ? `Only ${distinctPicked} player${distinctPicked === 1 ? "" : "s"} picked so far — not enough for a bracket.`
+                  : `${distinctPicked} different players have picks → ${effectiveSize === 8 ? "an" : "a"} ${effectiveSize}-player bracket, seeded by pick count, one round per ${season.bracketRoundDays} days.`}
             </p>
-            {bracketState.error && (
+            {(scheduleState.error || bracketState.error) && (
               <p role="alert" className="text-sm text-danger">
-                {bracketState.error}
+                {scheduleState.error ?? bracketState.error}
               </p>
             )}
-            {bracketState.success && <p className="text-sm text-accent">{bracketState.success}</p>}
+            {(scheduleState.success || bracketState.success) && (
+              <p className="text-sm text-accent">{scheduleState.success ?? bracketState.success}</p>
+            )}
           </form>
 
           {/* Escape hatch: no bracket, just name the winner. */}

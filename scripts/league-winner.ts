@@ -5,7 +5,7 @@
 //   npm run league-winner            # print the current season, standings, bracket
 //   npm run league-winner advance    # tally any round whose clock has run out
 import "dotenv/config";
-import { advanceDueBracketRounds } from "@/lib/bracket";
+import { runBracketClock } from "@/lib/bracket";
 import { bracketRoundOpen, predictionsOpen, roundCount, roundName } from "@/lib/league-winner";
 import { prisma } from "@/lib/prisma";
 
@@ -13,7 +13,7 @@ const which = (process.argv[2] ?? "status").toLowerCase();
 
 async function main() {
   if (which === "advance") {
-    console.log(await advanceDueBracketRounds());
+    console.log(await runBracketClock());
     return;
   }
   if (which !== "status") {

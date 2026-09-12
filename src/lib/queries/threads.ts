@@ -4,6 +4,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ThreadSort, TopWindow } from "@/lib/validation";
+import { OFFICIAL_SEED_PREFIXES, seedKind, type SeedKind } from "@/lib/seed-kinds";
 
 /** The viewer's own vote on a thread: +1, -1, or 0 when they haven't voted. */
 export type ViewerVote = 1 | -1 | 0;
@@ -16,6 +17,8 @@ export type ThreadSummary = {
   score: number;
   createdAt: Date;
   isSystemSeeded: boolean;
+  /** For seeded threads: what kind of update it is (drives the flair). Null for user posts. */
+  seedKind: SeedKind | null;
   sourceUrl: string | null;
   commentCount: number;
   author: { id: string; displayName: string; role: AuthorRole; badges: BadgeView[] } | null;
@@ -55,6 +58,7 @@ export function threadSelect(viewerId: string | null) {
     score: true,
     createdAt: true,
     isSystemSeeded: true,
+    seedKey: true,
     sourceUrl: true,
     author: { select: { id: true, displayName: true, role: true, badges: { select: { badge: true, label: true } } } },
     _count: { select: { comments: true } },
@@ -77,6 +81,7 @@ export function toSummary(row: ThreadRow): ThreadSummary {
     score: row.score,
     createdAt: row.createdAt,
     isSystemSeeded: row.isSystemSeeded,
+    seedKind: seedKind(row.seedKey),
     sourceUrl: row.sourceUrl,
     commentCount: row._count.comments,
     author: row.author,
@@ -129,6 +134,30 @@ export async function listTopThreads({
       OR: [{ score: { gt: 0 } }, { comments: { some: {} } }],
     },
     orderBy: [{ score: "desc" }, { createdAt: "desc" }],
+    take: limit,
+    select: threadSelect(viewerId),
+  });
+  return rows.map(toSummary);
+}
+
+/**
+ * Homepage "News & Injury": the seeded threads that report something that happened —
+ * injury designations, clearances, team changes, headlines — newest first, no vote
+ * threshold. The intro and "most added" seeds are left out on purpose (see seed-kinds.ts).
+ */
+export async function listRecentOfficialThreads({
+  viewerId = null,
+  limit = 8,
+}: {
+  viewerId?: string | null;
+  limit?: number;
+} = {}): Promise<ThreadSummary[]> {
+  const rows = await prisma.thread.findMany({
+    where: {
+      isSystemSeeded: true,
+      OR: OFFICIAL_SEED_PREFIXES.map((prefix) => ({ seedKey: { startsWith: prefix } })),
+    },
+    orderBy: { createdAt: "desc" },
     take: limit,
     select: threadSelect(viewerId),
   });

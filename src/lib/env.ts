@@ -43,6 +43,8 @@ export const env = {
 
   /** Public origin used in emailed links, e.g. https://leaguewinner.app. Derived from the request when unset. */
   appUrl: process.env.APP_URL ?? "",
+  /** Absolute origin for sitemap/robots/Open Graph: APP_URL in production, localhost otherwise. */
+  baseUrl: (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, ""),
 
   /** Outbound email (password resets). Unset in dev = emails print to the terminal. */
   resendApiKey: process.env.RESEND_API_KEY ?? "",

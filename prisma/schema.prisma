@@ -31,6 +31,8 @@ model User {
   // MODERATOR is granted by the admin. The single ADMIN is not stored: it's whichever
   // account's email matches ADMIN_EMAIL (see src/lib/auth.ts), so there can only be one.
   role        UserRole  @default(USER)
+  // Suspended by a moderator or the admin: can still read, cannot sign in or write.
+  bannedAt    DateTime?
   createdAt   DateTime  @default(now())
   sessions    Session[]
   threads     Thread[]
@@ -69,13 +71,17 @@ model Season {
   createdAt          DateTime     @default(now())
   picks              LeagueWinnerPick[]
 
-  // Phase 2 — the bracket. Started by the admin once picks are locked: the `bracketSize`
-  // most-picked players are seeded into single-elimination matches (see BracketMatch).
-  // Each round stays open for `bracketRoundDays`; once `bracketRoundClosesAt` passes, the
-  // hourly job (or the admin) tallies the votes and advances. Round 0 = not started.
+  // Phase 2 — the bracket. Starts by itself at `bracketStartsAt` (the hourly job; default
+  // is the Tuesday before Week 15, when fantasy playoffs begin) — or earlier if the admin
+  // says so. The `bracketMaxSize` most-picked players are seeded into single-elimination
+  // matches (see BracketMatch); `bracketSize` is what the picks could actually fill. Round
+  // r closes at bracketStartsAt + r × bracketRoundDays (7 = one round per fantasy week),
+  // stored in `bracketRoundClosesAt` so the admin can nudge it. Round 0 = not started.
+  bracketStartsAt      DateTime?
+  bracketMaxSize       Int       @default(8)
   bracketSize          Int?
   bracketRound         Int       @default(0)
-  bracketRoundDays     Int       @default(4)
+  bracketRoundDays     Int       @default(7)
   bracketRoundClosesAt DateTime?
   matches              BracketMatch[]
 }

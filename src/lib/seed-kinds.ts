@@ -1,0 +1,48 @@
+// What kind of thing a system-seeded thread is, read off its seedKey prefix (Thread has no
+// separate "kind" column — the builders in src/lib/sync/seeds.ts encode it in the key).
+// Client-safe: drives the flair pill on every thread row and the homepage News & Injury
+// feed. Tested in seed-kinds.test.ts.
+
+export type SeedKind = "injury" | "injury-cleared" | "team" | "news" | "trending" | "intro";
+
+const PREFIXES: [string, SeedKind][] = [
+  ["injury-cleared:", "injury-cleared"], // before "injury:" — it's the longer prefix
+  ["injury:", "injury"],
+  ["team:", "team"],
+  ["espn:", "news"],
+  ["trending-add:", "trending"],
+  ["intro:", "intro"],
+];
+
+export function seedKind(seedKey: string | null | undefined): SeedKind | null {
+  if (!seedKey) return null;
+  return PREFIXES.find(([prefix]) => seedKey.startsWith(prefix))?.[1] ?? null;
+}
+
+/**
+ * The kinds that report something that happened to a player — an injury designation, a
+ * clearance, a team change, a headline. The intro thread and the "most added" stat blurb
+ * are seeded too, but they aren't news. Used by the News & Injury feed.
+ */
+export const OFFICIAL_KINDS: readonly SeedKind[] = ["injury", "injury-cleared", "team", "news"];
+export const OFFICIAL_SEED_PREFIXES: readonly string[] = PREFIXES.filter(([, kind]) =>
+  OFFICIAL_KINDS.includes(kind),
+).map(([prefix]) => prefix);
+
+export type SeedFlair = {
+  /** Pill text. Official kinds carry the word so it reads as "from the feeds, not a user". */
+  label: string;
+  icon: string;
+  /** Tailwind classes from the design tokens in globals.css — no raw colours. */
+  className: string;
+  official: boolean;
+};
+
+export const SEED_FLAIR: Record<SeedKind, SeedFlair> = {
+  injury: { label: "Official · Injury", icon: "🩹", className: "bg-danger/10 text-danger", official: true },
+  "injury-cleared": { label: "Official · Cleared", icon: "✅", className: "bg-accent-soft text-accent", official: true },
+  team: { label: "Official · Team change", icon: "🔁", className: "bg-down/10 text-down", official: true },
+  news: { label: "Official · News", icon: "📰", className: "bg-up/10 text-up", official: true },
+  trending: { label: "Trending", icon: "🔥", className: "bg-accent-soft text-accent", official: false },
+  intro: { label: "Discussion", icon: "💬", className: "bg-hover text-muted", official: false },
+};

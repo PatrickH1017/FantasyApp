@@ -8,7 +8,7 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { RelativeTime } from "@/components/RelativeTime";
 import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
-import { seasonYearFor, suggestedCloseDate } from "@/lib/league-winner";
+import { seasonYearFor, suggestedBracketStart, suggestedCloseDate } from "@/lib/league-winner";
 import { isAdmin } from "@/lib/permissions";
 import {
   countDistinctPicked,
@@ -90,6 +90,7 @@ export default async function LeagueWinnerPage() {
             distinctPicked={distinctPicked}
             suggestedYear={suggestedYear}
             suggestedCloseAt={suggestedCloseDate(suggestedYear)}
+            suggestedBracketStartAt={suggestedBracketStart(suggestedYear)}
           />
         </div>
       )}
@@ -278,8 +279,10 @@ function StatusLine({ season }: { season: SeasonView }) {
       <>
         <span className="font-medium">Predictions are locked.</span>{" "}
         <span className="text-muted">
-          {plural(season.totalPicks, "pick")} are in. The bracket opens in December, when the fantasy
-          playoffs start.
+          {plural(season.totalPicks, "pick")} are in.{" "}
+          {season.bracketStartsAt
+            ? `The bracket opens ${closeFormat.format(season.bracketStartsAt)} — the ${season.bracketMaxSize} most-picked players, one round every ${season.bracketRoundDays === 7 ? "week" : plural(season.bracketRoundDays, "day")}.`
+            : "The bracket opens in December, when the fantasy playoffs start."}
         </span>
       </>
     );

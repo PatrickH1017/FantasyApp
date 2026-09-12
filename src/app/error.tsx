@@ -17,8 +17,15 @@ export default function ErrorPage({
     <main className="mx-auto max-w-md px-4 py-16 text-center">
       <h1 className="text-2xl font-bold">Something went wrong</h1>
       <p className="mt-2 text-sm text-muted">
-        Usually this means the database isn&apos;t reachable. Check DATABASE_URL and try again.
+        {process.env.NODE_ENV === "development"
+          ? "Usually this means the database isn't reachable. Check DATABASE_URL and try again."
+          : "That's on us, not you. Give it a moment and try again."}
       </p>
+      {error.digest && (
+        <p className="mt-1 text-xs text-muted" title="Quote this if you contact us">
+          Error id: {error.digest}
+        </p>
+      )}
       <button
         type="button"
         onClick={reset}

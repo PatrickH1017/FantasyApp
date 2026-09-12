@@ -46,7 +46,38 @@ export function canStartBracket(
 
 export const BRACKET_SIZES = [4, 8, 16] as const;
 export const DEFAULT_BRACKET_SIZE = 8;
-export const DEFAULT_ROUND_DAYS = 4;
+/** One round per fantasy week: an 8-player bracket spans Weeks 15–17, the fantasy playoffs. */
+export const DEFAULT_ROUND_DAYS = 7;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A round never gets less than this, even if the clock is being caught up on. */
+const MIN_ROUND_MS = 2 * DAY_MS;
+
+/**
+ * The bracket starts itself once picks are no longer accepted and its start date has
+ * arrived. (Started early by the admin, `bracketStartsAt` is simply moved to "now".)
+ */
+export function bracketDue(
+  season: { status: SeasonPhase; predictionsCloseAt: Date; bracketStartsAt: Date | null; bracketRound: number },
+  now: Date = new Date(),
+): boolean {
+  return (
+    season.bracketRound === 0 &&
+    season.bracketStartsAt !== null &&
+    season.bracketStartsAt.getTime() <= now.getTime() &&
+    canStartBracket(season, now)
+  );
+}
+
+/**
+ * When round `round` closes: anchored to the schedule (start + round × days) so a late
+ * cron tick doesn't shift the whole bracket — but never sooner than MIN_ROUND_MS from now,
+ * so catching up after an outage can't burn through rounds nobody voted in.
+ */
+export function bracketRoundCloseAt(startsAt: Date, round: number, roundDays: number, now: Date = new Date()): Date {
+  const scheduled = startsAt.getTime() + round * roundDays * DAY_MS;
+  return new Date(Math.max(scheduled, now.getTime() + MIN_ROUND_MS));
+}
 
 /**
  * How many players make the bracket: the largest power of two that the number of distinct

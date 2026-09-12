@@ -28,8 +28,18 @@ export default function PrivacyPage() {
           set. Your team is public unless you switch it to private.
         </li>
         <li>
+          <strong>League Winner:</strong> your pick and your bracket votes. Picks are shown in
+          aggregate (&ldquo;12 people picked X&rdquo;); if your pick wins, your name is listed
+          among the people who called it and you get a badge.
+        </li>
+        <li>
           <strong>A session cookie</strong> so you stay signed in. No advertising or
           third-party tracking cookies.
+        </li>
+        <li>
+          <strong>Short-lived abuse counters:</strong> how many sign-in, sign-up, and
+          password-reset attempts came from an email address or IP address in the last hour,
+          so the site can slow down guessing. They expire automatically.
         </li>
       </ul>
       <h2>What we don&apos;t do</h2>

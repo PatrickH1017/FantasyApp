@@ -2,7 +2,7 @@
 // under the players they mention. Protected by CRON_SECRET — see src/lib/cron.ts.
 import { isAuthorizedCronRequest, unauthorizedResponse } from "@/lib/cron";
 import { syncNews, syncTrending } from "@/lib/sync";
-import { advanceDueBracketRounds } from "@/lib/bracket";
+import { runBracketClock } from "@/lib/bracket";
 import { pruneRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ async function handle(request: Request) {
   // Housekeeping that fits naturally on the hourly tick: expired rate-limit windows, and
   // any League Winner bracket round whose clock has run out.
   await pruneRateLimits().catch((err) => console.error("[sync/news] prune failed", err));
-  const bracket = await advanceDueBracketRounds().catch((err) => {
+  const bracket = await runBracketClock().catch((err) => {
     console.error("[sync/news] bracket advance failed", err);
     return { error: String(err) };
   });

@@ -46,6 +46,7 @@ repeat.
 | `npm run lint` / `typecheck` / `test` | ESLint, `tsc --noEmit`, Vitest |
 | `npm run sync [all\|players\|news\|trending]` | Run the seeding jobs from the terminal |
 | `npm run league-winner [status\|advance]` | Print the League Winner season and bracket, or tally a round whose clock has run out |
+| `npm run icons` | Regenerate the PNG app icons from `public/icon.svg` |
 | `npm run db:migrate` | `prisma migrate deploy` (apply committed migrations) |
 | `npm run db:migrate:dev` | `prisma migrate dev` (create a new migration after editing the schema) |
 | `npm run db:studio` | Prisma Studio — browse/edit rows |
@@ -61,7 +62,7 @@ Documented inline in [.env.example](.env.example). Only `DATABASE_URL` is requir
 prisma/schema.prisma          data model (comments explain each field)
 prisma/migrations/            committed SQL migrations — never edit an applied one
 src/app/                      routes (App Router)
-  page.tsx                    homepage: trending strip + searchable player list
+  page.tsx                    homepage: trending strip, Top posts | News & Injury tabs, searchable player list
   players/[playerId]/         player page: header, new-thread form, Top/Recent tabs
   players/[playerId]/threads/[threadId]/   thread + flat comments
   welcome/                    sign in / create account (email + password)
@@ -75,6 +76,9 @@ src/app/                      routes (App Router)
   api/players[/id]            read-only JSON — same queries the pages use
 src/proxy.ts                  renews the session cookie on every visit (sliding expiry)
 src/components/               UI. Client components are marked "use client"; the rest are server
+  MobileTabBar.tsx            fixed bottom tabs on phones (Players / Winner / Alerts / You); hidden from `sm` up
+src/app/manifest.ts, robots.ts, sitemap.ts   PWA manifest ("Add to Home Screen"), crawler rules, sitemap of player pages
+public/icon.svg               the app icon; `npm run icons` rasterizes it into the PNG sizes the manifest and iOS need
 src/lib/
   prisma.ts                   Prisma client singleton (driver adapter)
   env.ts                      every env var the app reads, with defaults
@@ -93,6 +97,7 @@ src/lib/
   sync/                       the jobs: players.ts, trending.ts, news.ts + pure seeds.ts
   sleeper.ts, espn.ts         external API clients
   teams.ts, format.ts, injury.ts   pure helpers (injury.ts = status → ring/badge/pill styles)
+  seed-kinds.ts               seedKey prefix → kind + flair ("Official · Injury" …); which kinds the News & Injury feed shows
 scripts/sync.ts               CLI entry for the jobs
 scripts/league-winner.ts      CLI: inspect the season and bracket, or advance a due round
 vercel.json                   cron schedules
@@ -123,24 +128,46 @@ Rules of thumb that keep this easy to extend:
 
 1. Create a Supabase project. Copy the **transaction pooler** URI (port 6543) into
    `DATABASE_URL` and the **session/direct** URI into `DIRECT_URL`.
-2. Import the repo into Vercel. Set `DATABASE_URL`, `DIRECT_URL`, and `CRON_SECRET`
-   (any long random string) as environment variables.
-3. Run migrations once from your machine against the production database:
-   `DIRECT_URL=... npm run db:migrate` — or add `prisma migrate deploy` to the build command.
-4. Deploy. `vercel.json` registers two crons: the player sync daily at 09:00 UTC and the
-   news sync hourly.
+2. Import the repo into Vercel. Set the build command to `npm run build:vercel` (it runs
+   `prisma migrate deploy` before `next build`, so every deploy applies pending
+   migrations) and add these environment variables:
+
+   | Variable | Required | What it does |
+   | --- | --- | --- |
+   | `DATABASE_URL`, `DIRECT_URL` | yes | Supabase pooler / direct connections |
+   | `CRON_SECRET` | yes | protects `/api/sync/*`; Vercel Cron sends it automatically |
+   | `ADMIN_EMAIL` | yes | the one admin account (opens seasons, makes mods) |
+   | `APP_URL` | yes | `https://your-domain` — used in emailed links and Open Graph tags |
+   | `RESEND_API_KEY`, `EMAIL_FROM` | for password reset | without them "forgot password" says it isn't available yet |
+   | `NEXT_PUBLIC_CONTACT_EMAIL` | recommended | shown on the contact page |
+
+3. Deploy. `vercel.json` registers two crons: the player sync daily at 09:00 UTC and the
+   news sync hourly (which also prunes rate-limit windows and runs the League Winner
+   bracket clock).
    - **Hobby plan:** Vercel only allows *daily* crons. Either change the news schedule to
      daily in `vercel.json`, or keep it hourly by enabling the GitHub Actions workflow
      (`.github/workflows/sync.yml`) instead — see the comment at the top of that file.
-5. Hit `https://<app>/api/sync/players` once with `Authorization: Bearer <CRON_SECRET>`
+4. Hit `https://<app>/api/sync/players` once with `Authorization: Bearer <CRON_SECRET>`
    to populate the database (or run `npm run sync` locally pointed at production).
+5. Sign in with the `ADMIN_EMAIL` account and open the season from `/league-winner`.
+
+### Launch checklist
+
+- [ ] Read `/privacy` and `/terms` — they're honest starter text, but they're yours now.
+- [ ] `APP_URL` matches the real domain (emails and share previews use it).
+- [ ] Password reset works end to end (Resend domain verified, `EMAIL_FROM` on that domain).
+- [ ] `ADMIN_EMAIL` is you; make a second trusted account a moderator from their profile.
+- [ ] Cron is actually firing — check the Vercel Cron log or the GitHub Actions run.
+- [ ] Optional hardening not done yet: a strict Content-Security-Policy (needs nonces for
+      Next's inline scripts) and email verification on sign-up (sign-ups are rate-limited
+      per IP, but any address is accepted).
 
 ## Adding things later
 
 - **Nested comments:** add `parentId String?` to `Comment`, migrate, render recursively.
 - **Profile pagination:** `listUserThreads` / `listUserComments` take a `limit` (default 50);
   add a cursor param and a "load more" link when someone's history outgrows that.
-- **Moderation tools:** bans (`User.bannedAt`, checked in `getCurrentUser`), an audit
+- **Moderation tools:** bans are done (`User.bannedAt`, checked in `getCurrentUser`); next an audit
   log (`ModerationEvent` written from `actions/moderation.ts`), and a `/mod` queue page.
 - **Push notifications:** `web-push` + a service worker + a `PushSubscription` table; a
   sender that reads unread `Notification` rows. Production of the rows is already done.

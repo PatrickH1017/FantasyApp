@@ -35,6 +35,9 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
 - Sync jobs (`src/lib/sync/*`) must not import `server-only` (they also run via tsx from
   `scripts/sync.ts`). Seed builders in `seeds.ts` are pure — add tests when adding one.
 - Every auto-created thread needs a unique `seedKey`; inserts go through `insertSeeds()`.
+  The key's prefix is the thread's *kind* (`injury:`, `espn:` …) — `src/lib/seed-kinds.ts`
+  maps it to the flair and decides what the homepage News & Injury feed shows. A new seed
+  kind needs a prefix entry there (and a test) or it renders with the generic "auto" pill.
 - Injury status is shown ESPN-style *on the headshot* (`PlayerAvatar injuryStatus` →
   colored ring + corner letter). Only use the `InjuryBadge` text pill where there is room
   for the full word (player page header). Colors/codes live in `src/lib/injury.ts`.
@@ -51,10 +54,12 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
 - League Winner: rules (eligibility, seeding, tiebreaks, labels) are pure in
   `src/lib/league-winner.ts` and tested; the bracket engine is `src/lib/bracket.ts`
   (server, no auth — the Server Actions in `actions/league-winner.ts` check the admin and
-  call it; the hourly job calls `advanceDueBracketRounds()`). Never advance a round from
+  call it; the hourly job calls `runBracketClock()`). Never advance a round from
   a page render. `npm run league-winner` prints the state; see DESIGN_NOTES §7.
-- The owner wants the product molded around a phone app — design new screens phone-first
-  (stacked cards, big tap targets, no hover-only affordances). Check layouts at 375px.
+- The owner wants the product molded around a phone app — design new screens phone-first.
+  Phones get a fixed bottom tab bar (`MobileTabBar`); pages need no extra bottom padding
+  (the layout adds it). The manifest/icons come from `src/app/manifest.ts` + `npm run icons`.
+  Stacked cards, big tap targets, no hover-only affordances. Check layouts at 375px.
 
 ## Environment
 

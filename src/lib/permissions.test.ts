@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canChangeRole, canDelete, canModerate, isAdmin } from "./permissions";
+import { canBan, canChangeRole, canDelete, canModerate, isAdmin } from "./permissions";
 
 const user = { id: "u1", role: "USER" as const };
 const mod = { id: "m1", role: "MODERATOR" as const };
@@ -28,5 +28,26 @@ describe("permissions", () => {
     expect(canChangeRole(mod, "u1")).toBe(false);
     expect(canChangeRole(admin, "u1")).toBe(true);
     expect(canChangeRole(admin, "a1")).toBe(false);
+  });
+});
+
+describe("canBan", () => {
+  const admin = { id: "a", role: "ADMIN" as const };
+  const mod = { id: "m", role: "MODERATOR" as const };
+  const user = { id: "u", role: "USER" as const };
+
+  it("mods and the admin can suspend regular users; users can't", () => {
+    expect(canBan(mod, user)).toBe(true);
+    expect(canBan(admin, user)).toBe(true);
+    expect(canBan(user, { id: "x", role: "USER" })).toBe(false);
+    expect(canBan(null, user)).toBe(false);
+  });
+
+  it("nobody suspends themselves or the admin; only the admin suspends a mod", () => {
+    expect(canBan(mod, mod)).toBe(false);
+    expect(canBan(admin, admin)).toBe(false);
+    expect(canBan(mod, admin)).toBe(false);
+    expect(canBan(mod, { id: "m2", role: "MODERATOR" })).toBe(false);
+    expect(canBan(admin, mod)).toBe(true);
   });
 });

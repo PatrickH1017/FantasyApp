@@ -26,6 +26,10 @@ export type SeasonView = {
   winner: PlayerSummary | null;
   /** Bracket (Phase 2). `bracketRound` is 0 until it starts. */
   canStartBracket: boolean;
+  /** When the hourly job will start the bracket by itself (null = not scheduled). */
+  bracketStartsAt: Date | null;
+  bracketMaxSize: number;
+  bracketRoundDays: number;
   bracketSize: number | null;
   bracketRound: number;
   bracketTotalRounds: number;
@@ -62,6 +66,9 @@ export async function getCurrentSeason(): Promise<SeasonView | null> {
     totalPicks: season._count.picks,
     winner: season.winner,
     canStartBracket: canStartBracket(season),
+    bracketStartsAt: season.bracketStartsAt,
+    bracketMaxSize: season.bracketMaxSize,
+    bracketRoundDays: season.bracketRoundDays,
     bracketSize: season.bracketSize,
     bracketRound: season.bracketRound,
     bracketTotalRounds: totalRounds,

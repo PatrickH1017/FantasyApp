@@ -92,12 +92,13 @@ export async function signIn(_prev: AuthFormState, formData: FormData): Promise<
 
   const user = await prisma.user.findUnique({
     where: { email: parsed.data.email },
-    select: { id: true, passwordHash: true },
+    select: { id: true, passwordHash: true, bannedAt: true },
   });
   // Same message for "no such email" and "wrong password" so the form doesn't reveal
   // which emails have accounts.
   const ok = user?.passwordHash ? await verifyPassword(parsed.data.password, user.passwordHash) : false;
   if (!user || !ok) return { error: "Email or password didn't match.", values };
+  if (user.bannedAt) return { error: "This account has been suspended.", values };
 
   await createSession(user.id);
   redirect(safeNextPath(formData.get("next")));

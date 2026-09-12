@@ -35,9 +35,12 @@ Built:
 - Homepage "Your team" is a filter, not a link list: tap a player chip to see only their
   posts, tap again to clear, tap several for the union. Client-side over a payload of the
   latest 5 threads per rostered player, so it's instant.
-- Homepage "Top posts": highest-scored threads across all players, 24h / week / all-time.
+- Homepage "Top posts": highest-scored threads across all players, 24h / week / all-time —
+  with a "News & Injury" tab beside it: the official injury / clearance / team-change /
+  headline posts newest-first, each carrying a kind flair (see Decisions §8).
 - Roles: one admin (the account whose email is `ADMIN_EMAIL`) who can make/unmake
-  moderators from a profile page; mods and the admin can delete any thread or comment;
+  moderators from a profile page; mods and the admin can delete any thread or comment
+  and suspend accounts;
   authors can delete their own. Badges next to names.
 - Site footer (Explore / About / Contact / Legal) and starter About, Contact, Privacy,
   Terms pages. Links and contact details live in `src/lib/site.ts`.
@@ -168,7 +171,12 @@ admin can delete anyone's; only the admin grants or removes moderator (never on 
 account). All checks live in `src/lib/permissions.ts` and are enforced in the Server
 Actions — the buttons are just conveniences.
 
-**Not yet:** an audit log of moderator actions, user bans, and a moderation queue. The
+**Bans:** moderators and the admin can suspend an account from its profile (`User.bannedAt`).
+A suspended user is signed out everywhere, can't sign in, and reads as a visitor to every
+Server Action — their content stays. Mods can't suspend mods or the admin; only the admin
+can suspend a mod. Rules in `canBan()`.
+
+**Not yet:** an audit log of moderator actions and a moderation queue. The
 natural next step is a `ModerationEvent` table written from `actions/moderation.ts`.
 
 Mods and the admin can delete from any list (homepage Top posts, feeds, profiles, player
@@ -186,12 +194,16 @@ starting in most leagues and winning championships; the community names one of t
    players and can change it until the deadline. The homepage banner and header link
    point here; "Most picked" standings are public the whole time (social proof, not a
    secret ballot).
-2. **Bracket** (December, when fantasy playoffs start). The admin starts it once picks are
-   locked: the most-picked players are seeded into a single-elimination bracket (4, 8 or
-   16; it shrinks to what the picks can fill). Each round is open for a few days; one vote
-   per user per match, changeable until the round closes. When the final is tallied the
-   winner is crowned, the season is `COMPLETE`, and everyone whose pick matched gets the
-   `🏆 Called it <year>` badge next to their name everywhere.
+2. **Bracket** (the fantasy playoffs, Weeks 15–17). It starts **by itself** on
+   `Season.bracketStartsAt` — default the Tuesday before Week 15 — once picks are locked:
+   the 8 most-picked players (`bracketMaxSize`; 4/8/16, shrinking to what the picks can
+   fill) are seeded into a single-elimination bracket. One round per week
+   (`bracketRoundDays` = 7): Quarterfinals in Week 15, Semis in Week 16, the Final in
+   championship Week 17. One vote per user per match, changeable until the round closes.
+   When the final is tallied the winner is crowned, the season is `COMPLETE`, and everyone
+   whose pick matched gets the `🏆 Called it <year>` badge next to their name everywhere.
+   The admin can change the schedule, start early, extend a round, or cancel — but
+   nothing *requires* them to touch it.
 
 **Eligibility — "drafted late" without draft data.** There is no league-wide ADP feed, so
 the proxy is Sleeper's `searchRank` **snapshotted when predictions open**
@@ -208,11 +220,15 @@ match goes to the better seed. The owner floated *average PPG* as the tiebreak; 
 needs a stats source (Sleeper has a stats endpoint) and is deliberately on hold —
 `decideMatch()` is the one place to change when it arrives.
 
-**Who advances the rounds.** `Season.bracketRoundClosesAt` is the clock. The hourly job
-(`/api/sync/news` → `advanceDueBracketRounds()`) tallies any round that has run out, and
-the admin can advance, extend, or cancel by hand. Each advance opens a fresh window, so a
-late cron tick moves the bracket on by one round, never several. Nothing advances on a
-page view — reads stay pure.
+**Who runs the clock.** The hourly job (`/api/sync/news` → `runBracketClock()`) does two
+things: starts any bracket whose `bracketStartsAt` has passed, and tallies any round
+whose `bracketRoundClosesAt` has. Round closes are anchored to the start date
+(start + round × days) so a late cron tick doesn't shift the whole schedule, with a
+two-day floor so catching up after an outage can't burn through rounds nobody voted in.
+Each advance opens one window, so one tick moves a season on by one round, never
+several. Nothing starts or advances on a page view — reads stay pure. On Vercel Hobby the
+cron is daily, so a round may open up to a day late; the GitHub Actions schedule
+(`.github/workflows/sync.yml`) makes it hourly for free.
 
 **Why a bracket rather than one final vote.** A single "pick the winner" poll in December
 is decided by whoever has the most fans on the site that week. A bracket spreads the
@@ -228,6 +244,58 @@ Older titles just carry the year. Past seasons are listed at the bottom of the p
 **Not yet:** notifications when a bracket round opens (a new `NotificationType` + a
 dispatcher call from `startBracket`/`advanceBracketRound`); the PPG tiebreak; multiple
 picks per user (one is the point — it's a call, not a portfolio).
+
+### 8. Homepage posts: a "News & Injury" tab next to Top Posts
+
+**Decision:** Add a second tab to the homepage "Top posts" section, alongside the
+existing time-window picker: **Top Posts** (unchanged — vote-ranked, all threads, 24h /
+week / all-time) and **News & Injury** (new — recency-sorted, system-seeded threads
+only, no window picker needed since it's already newest-first).
+
+**Why paired with Top Posts, not the trending strip:** both Top Posts and News & Injury
+are lists of individual posts rendered through `ThreadList`/`ThreadRow`; the trending
+strip is a horizontally-scrolling row of *player* cards, a different shape entirely.
+Swapping between two post-list views in one section is a natural tab; swapping a
+post-list in for a player-card strip would not be.
+
+**Why it's needed at all:** Top Posts today already blends real user threads and
+system-seeded threads together, ranked purely by score. A genuine injury update can
+lose out to popular chatter, or simply take time to accumulate votes — so the one place
+that's supposed to be reliably about "what actually happened to a player" isn't. A
+recency-first feed scoped to *only* official updates guarantees visibility regardless of
+vote count.
+
+**Scope — not simply `isSystemSeeded: true`.** That flag also covers two seed kinds that
+aren't news and would just add noise to this feed: the one-time "season discussion"
+intro thread posted when a player's page is first tracked (`seedKey` prefix `intro:`),
+and the Sleeper "most added" callout (`seedKey` prefix `trending-add:`, which is a stat
+blurb, not an update, and already factors into the trending strip's own scoring). This
+feed should filter to the seed kinds that are actual events: `injury:`, `injury-cleared:`,
+`team:`, and `espn:` (see the seed builders in `src/lib/sync/seeds.ts` — each one's
+`seedKey` prefix identifies its kind, since `Thread` has no separate "kind" column).
+
+**Built (Sept 2026).** The seed kind lives in `src/lib/seed-kinds.ts` (`seedKind()` reads the
+`seedKey` prefix; `OFFICIAL_SEED_PREFIXES` is the feed's filter), the query is
+`listRecentOfficialThreads()`, the tab is `?posts=news` on the homepage. Every seeded thread
+now carries a kind-specific **flair** instead of the generic "auto" pill — "Official ·
+Injury" (red), "Official · Cleared" (green), "Official · Team change" (indigo), "Official ·
+News" (orange), plus "Trending" and "Discussion" for the two non-news seeds — so the
+official posts are recognisable in every list, not just on this tab.
+
+**How it was wired:**
+- New query in `src/lib/queries/threads.ts`, e.g. `listRecentOfficialThreads(limit,
+  viewerId)` — same shape as `listTopThreads`, reusing `threadSelect()`/`toSummary()`
+  per the project convention (every thread list goes through those two). `where:
+  { isSystemSeeded: true, seedKey: { startsWith: ... } }` OR'd across the four prefixes
+  above; `orderBy: { createdAt: "desc" }`. `seedKey` *is* selected by `threadSelect()`
+  (the flair needs it) but exposed on `ThreadSummary` only as the derived `seedKind`.
+- UI: a small tab control in `src/app/page.tsx` next to the "Top posts" heading (same
+  spot the 24h/Week/All-time links live today), styled like the Top/Recent tabs in
+  `SortTabs.tsx`. The window picker only makes sense for the Top Posts tab — hide it (or
+  no-op it) when News & Injury is selected.
+- Rendering is otherwise free: `ThreadRow` already badges system-seeded posts ("auto" +
+  bot author label) and shows the "source ↗" link when `sourceUrl` is set, so News &
+  Injury needs no new row component.
 
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
@@ -373,9 +441,25 @@ Practical checklist for that Sunday:
 3. **ESPN dependency.** The news feed is unofficial. If it changes, `SEED_ESPN_NEWS=false`
    turns it off with no other effect; the Sleeper-only seeds keep running.
 4. **Mobile app — the next big push.** The owner wants the product molded around an app;
-   most users will be on phones. Today it is a responsive web app whose writes are Server
-   Actions + cookie sessions. Path: PWA manifest first ("Add to Home Screen"), then a
-   JSON write API with token auth as the seam for React Native/Expo (the read API and
-   `validation.ts` already exist for that). Every new screen is designed phone-first.
+   most users will be on phones. Done so far (Sept 2026): a web app manifest + icons
+   (`src/app/manifest.ts`, `npm run icons`), theme colours and safe-area viewport so "Add
+   to Home Screen" opens LeagueWinner full-screen with its own icon, and a fixed bottom
+   tab bar on phones (`MobileTabBar`: Players / Winner / Alerts / You) so the main
+   surfaces are one thumb away. Every new screen is designed phone-first.
+
+   Remaining path, in order:
+   1. **Polish the installed experience** — a "Install LeagueWinner" hint for iOS Safari
+      (no install prompt there), pull-to-refresh feel via `router.refresh()`, and moving
+      the desktop header's sign-in/user menu into the "You" tab on phones.
+   2. **JSON write API + token auth** — the seam a native client needs. Every Server
+      Action already lives in `src/lib/actions/*` with its own `getCurrentUser()` check;
+      expose the same functions under `/api/v1/*` with a bearer token (`Session.tokenHash`
+      already stores hashed random tokens — a native client just keeps the token instead of
+      a cookie). `getCurrentUser()` grows an "or Authorization header" branch.
+   3. **React Native / Expo app** sharing `src/lib/validation.ts`, the API types, and the
+      design tokens. Push notifications land here (`web-push` on the web, Expo push on
+      native), reading the same `Notification` rows.
 5. **League Winner tiebreak.** Ties in a bracket match go to the better seed. The owner's
    preferred tiebreak is average PPG; that needs a stats feed — see §7.
+6. **"News & Injury" homepage tab.** Built — see §8. Possible follow-up: the same tab on
+   player pages (a "News" filter next to Top/Recent), if people want it there too.

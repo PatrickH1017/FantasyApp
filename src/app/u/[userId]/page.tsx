@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FollowButton } from "@/components/FollowButton";
-import { ModeratorToggle, RoleBadge } from "@/components/ModerationControls";
+import { BanToggle, ModeratorToggle, RoleBadge } from "@/components/ModerationControls";
 import { AccountCard } from "@/components/AccountCard";
 import { AlertSettings } from "@/components/AlertSettings";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
@@ -12,7 +12,7 @@ import { RosterList } from "@/components/RosterList";
 import { ThreadList } from "@/components/ThreadList";
 import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
-import { canChangeRole, type Actor } from "@/lib/permissions";
+import { canBan, canChangeRole, type Actor } from "@/lib/permissions";
 import { listNotificationRules } from "@/lib/queries/notifications";
 import { listPlayers } from "@/lib/queries/players";
 import { getRoster } from "@/lib/queries/roster";
@@ -90,6 +90,12 @@ export default async function ProfilePage({ params, searchParams }: Props) {
             )}
             {canChangeRole(viewer, profile.id) && profile.role !== "ADMIN" && (
               <ModeratorToggle userId={profile.id} isModerator={profile.role === "MODERATOR"} />
+            )}
+            {profile.bannedAt && (
+              <span className="rounded-md bg-hover px-2 py-0.5 text-xs font-medium text-danger">suspended</span>
+            )}
+            {canBan(viewer, { id: profile.id, role: profile.role }) && (
+              <BanToggle userId={profile.id} isBanned={profile.bannedAt !== null} />
             )}
           </div>
           <p className="mt-1 text-sm text-muted">

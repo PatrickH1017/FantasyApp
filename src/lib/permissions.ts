@@ -31,3 +31,14 @@ export const ROLE_LABEL: Record<Role, string | null> = {
   MODERATOR: "mod",
   ADMIN: "admin",
 };
+
+/**
+ * Suspend / reinstate an account: moderators and the admin, never themselves, never the
+ * admin, and only the admin can act on a moderator.
+ */
+export function canBan(actor: Actor, target: { id: string; role: Role }): boolean {
+  if (!canModerate(actor) || actor!.id === target.id) return false;
+  if (target.role === "ADMIN") return false;
+  if (target.role === "MODERATOR") return isAdmin(actor);
+  return true;
+}

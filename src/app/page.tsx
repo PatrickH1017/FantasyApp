@@ -8,13 +8,13 @@ import { listPlayers } from "@/lib/queries/players";
 import { getTrendingPlayers } from "@/lib/queries/trending";
 import { getCurrentSeason } from "@/lib/queries/league-winner";
 import { getRoster, listRosterFeedPerPlayer } from "@/lib/queries/roster";
-import { listTopThreads } from "@/lib/queries/threads";
+import { listRecentOfficialThreads, listTopThreads } from "@/lib/queries/threads";
 import { listFollowingFeed } from "@/lib/queries/users";
-import { topWindowSchema, type TopWindow } from "@/lib/validation";
+import { homePostsTabSchema, topWindowSchema, type TopWindow } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
-type Props = { searchParams: Promise<{ top?: string }> };
+type Props = { searchParams: Promise<{ top?: string; posts?: string }> };
 
 /** "Sep 30" in US Eastern — the deadline dates in the League Winner banner. */
 function shortDate(d: Date): string {
@@ -28,7 +28,9 @@ const TOP_WINDOWS: { value: TopWindow; label: string }[] = [
 ];
 
 export default async function HomePage({ searchParams }: Props) {
-  const topWindow = topWindowSchema.parse((await searchParams).top);
+  const sp = await searchParams;
+  const topWindow = topWindowSchema.parse(sp.top);
+  const postsTab = homePostsTabSchema.parse(sp.posts);
   const user = await getCurrentUser();
   const viewer = user ? { id: user.id, role: user.role } : null;
   const [trending, players, feed, roster, rosterFeed, topThreads, season] = await Promise.all([
@@ -37,7 +39,9 @@ export default async function HomePage({ searchParams }: Props) {
     user ? listFollowingFeed(user.id, 8) : Promise.resolve([]),
     user ? getRoster(user.id) : Promise.resolve([]),
     user ? listRosterFeedPerPlayer(user.id, 5) : Promise.resolve([]),
-    listTopThreads({ window: topWindow, viewerId: user?.id ?? null, limit: 8 }),
+    postsTab === "news"
+      ? listRecentOfficialThreads({ viewerId: user?.id ?? null, limit: 10 })
+      : listTopThreads({ window: topWindow, viewerId: user?.id ?? null, limit: 8 }),
     getCurrentSeason(),
   ]);
 
@@ -98,29 +102,57 @@ export default async function HomePage({ searchParams }: Props) {
       )}
 
       <section className="mb-8">
-        <div className="mb-2 flex items-end justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Top posts</h2>
-          <div className="flex gap-1" role="group" aria-label="Time window">
-            {TOP_WINDOWS.map((w) => (
+        {/* Two views of one list: vote-ranked Top posts, or the official News & Injury feed
+            (newest first, so it needs no time window). Plain links — works without JS. */}
+        <div className="mb-2 flex items-end justify-between gap-3 border-b border-edge">
+          <nav className="flex gap-4" aria-label="Posts">
+            {(
+              [
+                { value: "top", label: "Top posts", href: topWindow === "week" ? "/" : `/?top=${topWindow}` },
+                { value: "news", label: "News & Injury", href: "/?posts=news" },
+              ] as const
+            ).map((t) => (
               <Link
-                key={w.value}
-                href={w.value === "week" ? "/" : `/?top=${w.value}`}
-                aria-pressed={topWindow === w.value}
-                className={`rounded-full px-2.5 py-0.5 text-xs ${
-                  topWindow === w.value ? "bg-accent text-accent-fg" : "text-muted hover:bg-hover hover:text-fg"
+                key={t.value}
+                href={t.href}
+                aria-current={postsTab === t.value ? "page" : undefined}
+                className={`-mb-px border-b-2 px-1 pb-2 text-sm font-semibold uppercase tracking-wide ${
+                  postsTab === t.value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
                 }`}
               >
-                {w.label}
+                {t.label}
               </Link>
             ))}
-          </div>
+          </nav>
+          {postsTab === "top" ? (
+            <div className="mb-2 flex gap-1" role="group" aria-label="Time window">
+              {TOP_WINDOWS.map((w) => (
+                <Link
+                  key={w.value}
+                  href={w.value === "week" ? "/" : `/?top=${w.value}`}
+                  aria-pressed={topWindow === w.value}
+                  className={`rounded-full px-2.5 py-0.5 text-xs ${
+                    topWindow === w.value ? "bg-accent text-accent-fg" : "text-muted hover:bg-hover hover:text-fg"
+                  }`}
+                >
+                  {w.label}
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <span className="mb-2 hidden text-xs text-muted sm:inline">injuries, clearances, moves, headlines</span>
+          )}
         </div>
         <ThreadList
           threads={topThreads}
           isSignedIn={Boolean(user)}
           showPlayer
           viewer={viewer}
-          emptyMessage="Nothing has been voted up in this window yet — be the first."
+          emptyMessage={
+            postsTab === "news"
+              ? "No official updates yet — the news bot posts them as they happen."
+              : "Nothing has been voted up in this window yet — be the first."
+          }
         />
       </section>
 

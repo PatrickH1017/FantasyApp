@@ -11,6 +11,8 @@ export type UserProfile = {
   displayName: string;
   role: Role;
   badges: { badge: string; label: string; awardedAt: Date }[];
+  /** Set while the account is suspended (shown to moderators; the user reads as signed out). */
+  bannedAt: Date | null;
   createdAt: Date;
   threadCount: number;
   commentCount: number;
@@ -38,6 +40,7 @@ export async function getUserProfile(
         email: true,
         role: true,
         badges: { select: { badge: true, label: true, awardedAt: true }, orderBy: { awardedAt: "desc" } },
+        bannedAt: true,
         createdAt: true,
         isRosterPublic: true,
         _count: {
@@ -60,6 +63,7 @@ export async function getUserProfile(
     displayName: user.displayName,
     role: resolveRole(user),
     badges: user.badges,
+    bannedAt: user.bannedAt,
     createdAt: user.createdAt,
     threadCount: user._count.threads,
     commentCount: user._count.comments,

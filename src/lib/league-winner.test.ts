@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  bracketDue,
+  bracketRoundCloseAt,
   bracketRoundOpen,
   bracketSeedOrder,
   bracketSizeFor,
@@ -139,5 +141,34 @@ describe("title labels", () => {
     expect(titleLabel(2026, 2026)).toBe("2026 League Winner");
     expect(titleLabel(2026, 2027)).toBe("Last year's League Winner (2026)");
     expect(titleLabel(2026, 2028)).toBe("2026 League Winner");
+  });
+});
+
+describe("bracket schedule", () => {
+  const base = { status: "LOCKED" as const, predictionsCloseAt: new Date("2026-10-06T06:00:00Z"), bracketRound: 0 };
+  const start = new Date("2026-12-08T06:00:00Z");
+
+  it("starts by itself once the date arrives and picks are locked", () => {
+    expect(bracketDue({ ...base, bracketStartsAt: start }, new Date("2026-12-08T07:00:00Z"))).toBe(true);
+    expect(bracketDue({ ...base, bracketStartsAt: start }, new Date("2026-12-07T07:00:00Z"))).toBe(false);
+    expect(bracketDue({ ...base, bracketStartsAt: null }, new Date("2026-12-08T07:00:00Z"))).toBe(false);
+    expect(bracketDue({ ...base, bracketStartsAt: start, bracketRound: 1 }, new Date("2026-12-08T07:00:00Z"))).toBe(false);
+    // Picks still open (deadline in the future) → wait.
+    expect(
+      bracketDue(
+        { ...base, status: "PREDICTIONS", predictionsCloseAt: new Date("2026-12-20T00:00:00Z"), bracketStartsAt: start },
+        new Date("2026-12-08T07:00:00Z"),
+      ),
+    ).toBe(false);
+  });
+
+  it("closes each round one week after the last, anchored to the start date", () => {
+    expect(bracketRoundCloseAt(start, 1, 7, new Date("2026-12-08T06:30:00Z"))).toEqual(new Date("2026-12-15T06:00:00Z"));
+    expect(bracketRoundCloseAt(start, 3, 7, new Date("2026-12-22T09:00:00Z"))).toEqual(new Date("2026-12-29T06:00:00Z"));
+  });
+
+  it("never gives a round less than two days when catching up", () => {
+    const late = new Date("2026-12-20T00:00:00Z"); // round 1 should have closed Dec 15
+    expect(bracketRoundCloseAt(start, 1, 7, late)).toEqual(new Date("2026-12-22T00:00:00Z"));
   });
 });

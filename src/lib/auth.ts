@@ -58,11 +58,13 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     select: {
       expiresAt: true,
       user: {
-        select: { id: true, displayName: true, email: true, passwordHash: true, role: true },
+        select: { id: true, displayName: true, email: true, passwordHash: true, role: true, bannedAt: true },
       },
     },
   });
   if (!session || session.expiresAt.getTime() < Date.now()) return null;
+  // A suspended account reads like a visitor: no writes, no identity.
+  if (session.user.bannedAt) return null;
 
   // Sliding expiry, database half: the proxy renews the cookie on every visit; here the
   // row is pushed out once it's past the halfway point so an active user never expires.

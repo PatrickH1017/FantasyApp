@@ -6,8 +6,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
-import { canChangeRole, canDelete } from "@/lib/permissions";
+import { getCurrentUser, resolveRole } from "@/lib/auth";
+import { canBan, canChangeRole, canDelete } from "@/lib/permissions";
 
 export type ModerationResult = { ok: true } | { ok: false; error: string };
 
@@ -63,6 +63,29 @@ export async function setModerator(userId: string, moderator: boolean): Promise<
     where: { id: userId },
     data: { role: moderator ? "MODERATOR" : "USER" },
   });
+  revalidatePath(`/u/${userId}`);
+  return { ok: true };
+}
+
+/**
+ * Suspend or reinstate an account. Suspended users can still read but are signed out
+ * everywhere, can't sign back in, and can't post, vote, or pick. Their content stays.
+ */
+export async function setBanned(userId: string, banned: boolean): Promise<ModerationResult> {
+  const user = await getCurrentUser();
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, email: true, role: true },
+  });
+  if (!target) return { ok: false, error: "User not found." };
+  if (!canBan(user, { id: target.id, role: resolveRole(target) })) {
+    return { ok: false, error: "You can't suspend that account." };
+  }
+
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: userId }, data: { bannedAt: banned ? new Date() : null } }),
+    ...(banned ? [prisma.session.deleteMany({ where: { userId } })] : []),
+  ]);
   revalidatePath(`/u/${userId}`);
   return { ok: true };
 }
