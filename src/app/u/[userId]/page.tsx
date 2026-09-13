@@ -22,6 +22,7 @@ import {
   getUserProfile,
   listFollowers,
   listFollowing,
+  listPinnedThreads,
   listUserComments,
   listUserThreads,
   type UserSummary,
@@ -53,6 +54,10 @@ export default async function ProfilePage({ params, searchParams }: Props) {
   if (!profile) notFound();
 
   const basePath = `/u/${userId}`;
+  // Whatever this person keeps at the top of their profile — a show's standing question
+  // thread, a group's rules — above the tabs, where it can't be missed.
+  const pinned = await listPinnedThreads(userId, viewer?.id ?? null);
+  const actor: Actor = viewer ? { id: viewer.id, role: viewer.role } : null;
   const tabs: { value: Tab; label: string; count: number }[] = [
     { value: "threads", label: "Threads", count: profile.threadCount },
     { value: "team", label: "Team", count: profile.rosterCount },
@@ -109,6 +114,13 @@ export default async function ProfilePage({ params, searchParams }: Props) {
       </header>
 
       {profile.isViewer && viewer && <AccountCard user={viewer} />}
+
+      {pinned.length > 0 && (
+        <section className="mb-5">
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">📌 Pinned</h2>
+          <ThreadList threads={pinned} isSignedIn={Boolean(viewer)} showPlayer viewer={actor} emptyMessage="" />
+        </section>
+      )}
 
       <nav className="mb-3 flex gap-4 border-b border-edge" aria-label="Profile sections">
         {tabs.map((t) => (

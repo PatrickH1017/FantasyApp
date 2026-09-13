@@ -90,6 +90,21 @@ export function pointsLabel(n: number | null, digits = 1): string {
   return n === null ? "N/A" : n.toFixed(digits);
 }
 
+/**
+ * The line under a league's name: which season this is, and what's at stake in it. A
+ * league's seasons are numbered from its own first one (imported history counts — a
+ * franchise that played four years on ESPN and its fifth here is on season five), so
+ * "season 1" really is the first champion anyone in this league will ever have.
+ */
+export function seasonHypeLine(input: { seasonNumber: number; leagueName: string; champions: number }): string {
+  const { seasonNumber: n, leagueName, champions } = input;
+  if (n <= 1) return `The first season in ${leagueName} history — nobody's name is on the trophy yet.`;
+  if (champions === 0) return `Season ${n} of ${leagueName}, and the trophy is still unclaimed.`;
+  const names = champions === 1 ? "one name on the trophy" : `${champions} names on the trophy`;
+  if (n % 5 === 0) return `${n} seasons of ${leagueName} — ${names} so far.`;
+  return `Season ${n} — ${names}, and everyone else has a year of film on them.`;
+}
+
 export function ordinal(n: number): string {
   const s = ["th", "st", "nd", "rd"];
   const v = n % 100;

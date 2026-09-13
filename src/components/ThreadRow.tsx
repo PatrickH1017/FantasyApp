@@ -2,6 +2,7 @@ import Link from "next/link";
 import { VoteButtons } from "@/components/VoteButtons";
 import { RelativeTime } from "@/components/RelativeTime";
 import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationControls";
+import { PinButton } from "@/components/PinButton";
 import { plural } from "@/lib/format";
 import { canDelete, type Actor } from "@/lib/permissions";
 import type { ThreadSummary } from "@/lib/queries/threads";
@@ -31,6 +32,12 @@ export function ThreadRow({ thread, isSignedIn, showPlayer = false, viewer = nul
           {thread.title}
         </Link>
         <ThreadMeta thread={thread} showPlayer={showPlayer}>
+          {viewer && thread.author?.id === viewer.id && (
+            <>
+              <span aria-hidden="true">·</span>
+              <PinButton threadId={thread.id} pinned={thread.pinnedAt !== null} />
+            </>
+          )}
           {canDelete(viewer, thread.author?.id ?? null) && (
             <>
               <span aria-hidden="true">·</span>
@@ -73,6 +80,11 @@ export function ThreadMeta({
         </>
       )}
       {showPlayer && thread.players.length === 0 && !thread.isSystemSeeded && <span className="rounded bg-hover px-1 py-px text-[10px] font-bold uppercase tracking-wide">General</span>}
+      {thread.pinnedAt && (
+        <span title="Pinned to the author's profile" className="rounded bg-accent-soft px-1 py-px text-[10px] font-bold uppercase tracking-wide text-accent">
+          📌 Pinned
+        </span>
+      )}
       <span aria-hidden="true">·</span>
       <RelativeTime date={thread.createdAt} />
       <span aria-hidden="true">·</span>

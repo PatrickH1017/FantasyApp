@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeImportedRows, pointsLabel, recordLabel, sortImportedTable, validateImportedSeason, type ImportedTeamRow } from "./history";
+import { normalizeImportedRows, pointsLabel, recordLabel, seasonHypeLine, sortImportedTable, validateImportedSeason, type ImportedTeamRow } from "./history";
 
 const row = (teamId: string, over: Partial<ImportedTeamRow> = {}): ImportedTeamRow => ({
   teamId,
@@ -74,5 +74,22 @@ describe("labels and ordering", () => {
       { name: "same-record-more-points", finalRank: null, wins: 12, losses: 2, pointsFor: 950 },
     ]);
     expect(sorted.map((r) => r.name)).toEqual(["first", "second", "same-record-more-points", "good-record", "no-info"]);
+  });
+});
+
+describe("seasonHypeLine", () => {
+  it("makes the first season the first season", () => {
+    const line = seasonHypeLine({ seasonNumber: 1, leagueName: "The Boys League", champions: 0 });
+    expect(line).toContain("first season in The Boys League history");
+  });
+
+  it("counts the names on the trophy, and marks every fifth year", () => {
+    expect(seasonHypeLine({ seasonNumber: 3, leagueName: "X", champions: 1 })).toContain("one name on the trophy");
+    expect(seasonHypeLine({ seasonNumber: 4, leagueName: "X", champions: 3 })).toContain("3 names on the trophy");
+    expect(seasonHypeLine({ seasonNumber: 5, leagueName: "X", champions: 4 })).toContain("5 seasons of X");
+  });
+
+  it("doesn't claim a champion a league hasn't had", () => {
+    expect(seasonHypeLine({ seasonNumber: 2, leagueName: "X", champions: 0 })).toContain("still unclaimed");
   });
 });

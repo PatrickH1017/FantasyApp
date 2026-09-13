@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { deleteComment, deleteThread, setBanned, setModerator } from "@/lib/actions/moderation";
 import type { Role } from "@/lib/permissions";
 import { ROLE_LABEL } from "@/lib/permissions";
@@ -61,7 +62,6 @@ export function DeleteButton({
   const router = useRouter();
 
   function click() {
-    if (!window.confirm(`Delete this ${kind}? This can't be undone.`)) return;
     setError(null);
     startTransition(async () => {
       const result =
@@ -73,14 +73,17 @@ export function DeleteButton({
 
   return (
     <span className={`inline-flex items-center gap-2 ${className}`}>
-      <button
-        type="button"
-        onClick={click}
+      <ConfirmButton
+        question={`Delete this ${kind}?`}
+        detail="This can't be undone."
+        confirmLabel="Delete"
+        danger
+        onConfirm={click}
         disabled={pending}
         className="text-xs text-muted hover:text-danger hover:underline disabled:opacity-60"
       >
         {pending ? "deleting…" : "delete"}
-      </button>
+      </ConfirmButton>
       {error && (
         <span role="alert" className="text-xs text-danger">
           {error}

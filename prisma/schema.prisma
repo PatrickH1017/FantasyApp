@@ -353,11 +353,16 @@ model Thread {
   sourceUrl      String? // Link to the originating headline, when there is one
   score          Int            @default(0) // denormalized: sum of Vote.value, recomputed on every vote write
   createdAt      DateTime       @default(now())
+  // Pinned by its author to the top of their profile: the standing thread a show or a
+  // group keeps going ("post your on-air questions here"). Null = not pinned; the date
+  // orders the few that are.
+  pinnedAt       DateTime?
   votes          Vote[]
   comments       Comment[]
   notifications  Notification[]
   poll           Poll?
 
+  @@index([authorId, pinnedAt])
   @@index([playerId, score])
   @@index([playerId, createdAt])
   @@index([createdAt])

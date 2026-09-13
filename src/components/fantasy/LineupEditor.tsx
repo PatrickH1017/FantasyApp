@@ -7,7 +7,7 @@
 // lights up, so nothing illegal is ever offered. Once a week is scored the lineup is
 // frozen and this is just the box score for one side.
 
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
 import { WeekStatLine } from "@/components/fantasy/WeekStatLine";
@@ -94,9 +94,19 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
   // Stored points once the week is scored; before that, whatever the stat lines say so far.
   const scoring = rows.filter((r) => r.player).map((r) => ({ slot: r.slot, points: r.points ?? r.stat?.points ?? null }));
   const totals = scoring.some((r) => r.points !== null) ? lineupTotals(scoring) : null;
-  // Starters' projected points — null until a projections feed exists.
-  const projectedRows = rows.filter((r) => r.player && isStarterSlot(r.slot) && r.projected != null);
-  const projectedTotal = projectedRows.length > 0 ? Math.round(projectedRows.reduce((a, r) => a + r.projected!, 0) * 100) / 100 : null;
+  // Projected totals — null until a projections feed exists, but the rows are already here.
+  const projectedFor = (starters: boolean) => {
+    const picked = rows.filter((r) => r.player && isStarterSlot(r.slot) === starters && r.projected != null);
+    return picked.length > 0 ? Math.round(picked.reduce((a, r) => a + r.projected!, 0) * 100) / 100 : null;
+  };
+  const projectedTotal = projectedFor(true);
+  const projectedBench = projectedFor(false);
+  // Where the total lines go: under the starters, and under the bench. IR sits below both,
+  // so a roster with an IR slot puts each total above it rather than at the very bottom.
+  const firstBench = rows.findIndex((r) => r.slot === "BN");
+  const firstIr = rows.findIndex((r) => r.slot === "IR");
+  const startersTotalAt = firstBench >= 0 ? firstBench : firstIr;
+  const benchTotalAt = firstBench >= 0 ? firstIr : null;
 
   return (
     <div>
@@ -128,15 +138,17 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
           const starter = isStarterSlot(row.slot);
           // Scored week: the stored points. Otherwise the live line — dashes until he plays.
           const points = row.points ?? row.stat?.points ?? null;
-          const firstBench = row.slot === "BN" && (i === 0 || rows[i - 1].slot !== "BN");
-          const firstIr = row.slot === "IR" && (i === 0 || rows[i - 1].slot !== "IR");
+          const startsBench = row.slot === "BN" && (i === 0 || rows[i - 1].slot !== "BN");
+          const startsIr = row.slot === "IR" && (i === 0 || rows[i - 1].slot !== "IR");
           const target = canLand(row);
           const isMover = row.player?.id === moving;
           const dimmed = mover !== null && !target && !isMover;
           return (
+            <Fragment key={row.key}>
+            {i === startersTotalAt && <TotalRow label="Total" projected={projectedTotal} points={totals?.starters ?? null} strong />}
+            {benchTotalAt !== null && i === benchTotalAt && <TotalRow label="Bench total" projected={projectedBench} points={totals?.bench ?? null} />}
             <li
-              key={row.key}
-              className={`flex items-center gap-3 px-3 py-2 transition-colors ${starter ? "" : "bg-hover/40"} ${firstBench || firstIr ? "border-t-2 border-edge" : ""} ${
+              className={`flex items-center gap-3 px-3 py-2 transition-colors ${starter ? "" : "bg-hover/40"} ${startsBench || startsIr ? "border-t-2 border-edge" : ""} ${
                 target ? "bg-accent-soft/40" : ""
               } ${dimmed ? "opacity-40" : ""}`}
             >
@@ -180,31 +192,36 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
                 {points === null ? "—" : points.toFixed(1)}
               </span>
             </li>
+            </Fragment>
           );
         })}
+        {/* Nothing below the starters (no bench, no IR) — the total closes the table. */}
+        {startersTotalAt < 0 && rows.length > 0 && <TotalRow label="Total" projected={projectedTotal} points={totals?.starters ?? null} strong />}
+        {benchTotalAt === -1 && <TotalRow label="Bench total" projected={projectedBench} points={totals?.bench ?? null} />}
         {rows.length === 0 && <li className="px-4 py-8 text-center text-sm text-muted">No players on the roster.</li>}
       </ul>
-
-      <p className="mt-2 flex flex-wrap items-baseline justify-end gap-x-4 text-sm">
-        <span className="text-muted">
-          Projected <span className="tabular-nums text-fg">{projectedTotal === null ? "—" : projectedTotal.toFixed(1)}</span>
-        </span>
-        {totals && (
-          <>
-            {/* Before the week is final this is what the starters have piled up so far. */}
-            <span>
-              <span className="font-semibold tabular-nums">{totals.starters.toFixed(1)}</span> <span className="text-muted">{lineup.locked ? "starters" : "so far"}</span>
-            </span>
-            <span className="text-muted tabular-nums">{totals.bench.toFixed(1)} on the bench</span>
-          </>
-        )}
-      </p>
       {status.kind === "error" && (
         <p role="alert" className="mt-2 text-sm text-danger">
           {status.message}
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * A totals line inside the table, under the group it sums — the way ESPN closes the
+ * starters and then the bench. Dashes until someone has played, so the row is in the same
+ * place all week instead of appearing halfway through a Sunday.
+ */
+function TotalRow({ label, projected, points, strong = false }: { label: string; projected: number | null; points: number | null; strong?: boolean }) {
+  return (
+    <li className={`flex items-center gap-3 border-t-2 border-edge px-3 py-2 ${strong ? "bg-hover/60" : "bg-hover/30"}`}>
+      <span className="w-12 shrink-0" />
+      <span className={`min-w-0 flex-1 text-[11px] font-semibold uppercase tracking-wide ${strong ? "text-fg" : "text-muted"}`}>{label}</span>
+      <span className="w-14 shrink-0 text-right text-sm tabular-nums text-muted">{projected === null ? "—" : projected.toFixed(1)}</span>
+      <span className={`w-14 shrink-0 text-right text-sm tabular-nums ${strong ? "font-bold" : "text-muted"}`}>{points === null ? "—" : points.toFixed(1)}</span>
+    </li>
   );
 }
 

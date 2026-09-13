@@ -4,6 +4,7 @@ import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationCont
 import { PollCard } from "@/components/PollCard";
 import { RelativeTime } from "@/components/RelativeTime";
 import { ThreadMeta } from "@/components/ThreadRow";
+import { PinButton } from "@/components/PinButton";
 import { VoteButtons } from "@/components/VoteButtons";
 import type { SessionUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
@@ -37,7 +38,14 @@ export function ThreadView({ thread, user }: { thread: ThreadDetail; user: Sessi
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-bold leading-snug">{thread.title}</h1>
           <div className="flex flex-wrap items-center gap-x-3">
-            <ThreadMeta thread={thread} />
+            <ThreadMeta thread={thread}>
+              {user && thread.author?.id === user.id && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <PinButton threadId={thread.id} pinned={thread.pinnedAt !== null} />
+                </>
+              )}
+            </ThreadMeta>
             {canDelete(user, thread.author?.id ?? null) && <DeleteButton kind="thread" id={thread.id} redirectAfter className="mt-1" />}
           </div>
           {(others.length > 0 || (!primary && !thread.isSystemSeeded)) && (

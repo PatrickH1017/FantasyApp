@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { createThreadFor } from "@/lib/services/posts";
+import { createThreadFor, setThreadPinnedFor, type PinThreadResult } from "@/lib/services/posts";
 
 export type ThreadFormState = {
   error?: string;
@@ -37,6 +37,13 @@ export async function createThread(
   const result = await createThreadFor(user, [...(playerId ? [playerId] : []), ...readPlayerIds(formData)], { ...values, poll });
   if (!result.ok) return { error: result.error, values };
   redirect(result.path);
+}
+
+/** Pin one of your own posts to the top of your profile (or take it down). */
+export async function toggleThreadPin(threadId: string, pinned: boolean): Promise<PinThreadResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Sign in to pin a post." };
+  return setThreadPinnedFor(user, threadId, pinned);
 }
 
 /** A post from the homepage: about whichever players were tagged, or none at all. */

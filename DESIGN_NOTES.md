@@ -746,6 +746,187 @@ name, tracked first), people (by display name) and posts (by title) as three lis
 at ten each. No index or search service: at this size Postgres substring search is instant,
 and the page works without JavaScript. Excluded from robots.
 
+### 11. Owner backlog (2026-09-13) — mobile, League Hub copy, profiles/badges, a Trusted role, homepage order
+
+**Answered and built since (2026-09-13).** The list below is still the plan; these four
+are settled:
+
+- **League Hub copy — built.** The header line is now `Commissioner X · Head-to-head points
+  · Half PPR · Season 2`, with the roster breakdown and the week count gone (they live in
+  settings, where people configuring a league need them). Seasons are numbered from the
+  league's own first one, imported history included. Under it sits a line from
+  `seasonHypeLine()` (`src/lib/fantasy/history.ts`, pure and tested) that reads the
+  season number against the number of champions on file — "The first season in The Boys
+  League history — nobody's name is on the trophy yet", "Season 2 — one name on the
+  trophy, and everyone else has a year of film on them", a flourish every fifth season. It
+  never claims a champion the league hasn't had.
+- **Notifications on mobile — the owner means both, in this order:** fix the existing
+  in-app bell/inbox at phone width first, and plan real push for when the native app
+  lands (so the Web Push build isn't done twice).
+- **Analyst / Celebrity / Influencer badges — the admin grants them, nobody else.**
+  (Considered and rejected: letting moderators grant them.) Admin and Moderator keep the
+  gold and silver crowns; analyst gets its own "A", celebrity/influencer a check.
+- **Communities → pinned threads — built, and the Community model was dropped.** The ask
+  was a space a radio show could keep for on-air questions. A `Community` /
+  `CommunityMember` model plus `Thread.communityId` was designed and then thrown away in
+  favour of the owner's own simpler idea: a post's author can **pin** it to the top of
+  their profile (`Thread.pinnedAt`, at most `MAX_PINNED_THREADS` = 3). The show posts
+  "drop your on-air questions here", pins it, and listeners find it above the tabs on the
+  profile and comment — which is the whole flow, with no new space to moderate, no
+  membership to model, and no second home for a post to live in. Only the author pins;
+  moderation powers are about removing things, not promoting them. If pinning turns out
+  not to be enough — several shows, private spaces, per-space moderators — the Community
+  model is the upgrade, and nothing here blocks it.
+
+**Status of the rest: planning only, nothing built.** Owner-submitted list, kept in the owner's own
+HIGH/Moderate/Low grouping plus two items submitted separately (folded into Moderate
+below, since the owner didn't tag them). Each item below is grounded against the current
+code so whoever builds it isn't starting from zero, but nothing has been touched yet.
+
+**HIGH**
+
+- **Notifications on mobile.** As submitted this is ambiguous between two very different
+  jobs — flag this with the owner before starting: (a) the existing in-app 🔔 inbox
+  (`/notifications`, the header bell) doesn't render or behave well on a phone screen, a
+  responsive-CSS fix, or (b) real push notifications (a phone gets a notification when the
+  app isn't open) don't exist at all yet — there is no service worker, no push-subscription
+  table, no Web Push integration anywhere in the codebase (confirmed by search — the only
+  mobile-specific files are `MobileTabBar.tsx`/`MobileNav.tsx`, which are navigation, not
+  delivery). (b) is a real, multi-day build (VAPID keys, a subscription table, a
+  service worker, a sender in the hourly job) — the mobile roadmap already earmarked this
+  for the eventual native app ("Expo push notifications read the same `Notification`
+  rows"), so building browser Web Push now would be duplicate work if the native app
+  arrives first. Don't assume which one was meant.
+- **Mobile layout — "feels like a desktop site and cluttered."** This needs an actual
+  device/375px-viewport pass, not a guess from reading code — `CLAUDE.md` already says
+  "Check layouts at 375px" and this suggests that's regressed or was never done for the
+  newer surfaces. Likely offenders worth checking first: the fantasy pages
+  (`/fantasy/**`) are the newest surface and were built admin-only/functionality-first,
+  so they've had the least phone polish — the League Hub page alone
+  (`src/app/fantasy/[leagueId]/page.tsx`) has a wide info-dense header line, a
+  horizontally-scrolling head-to-head grid, and a 3-column notable-games grid that may
+  not collapse well under 375px. Compare against how much more phone-first the original
+  homepage/player page are (stacked cards, `scroll-strip`/`scroll-hidden` patterns
+  already used elsewhere for exactly this problem).
+
+**Moderate**
+
+- **League Hub: stop explaining the roster, add season number + scoring format, drop "N
+  weeks," hype up the season number.** The line to change is
+  `src/app/fantasy/[leagueId]/page.tsx:55-56` — currently
+  `QB {qbSlots} · RB {rbSlots} · WR {wrSlots} · TE {teSlots} · FLEX {flexSlots} · Bench
+  {benchSlots} · IR {irSlots} · {regularSeasonWeeks} weeks + {playoffTeams}-team
+  playoffs`. Replace with: the scoring format via `scoringStyle(rules)` in
+  `src/lib/fantasy/scoring.ts:180` (already returns "Standard"/"Half PPR"/"PPR", built for
+  exactly this kind of display — falls back to something like "Custom scoring" when the
+  league's rules don't match a preset), and "Season N" — the 1-based position of the
+  current season among `league.seasons` sorted by year (a franchise's first-ever season
+  here is Season 1, no matter what real-world year it is). Drop "N weeks" entirely from
+  this line; roster construction and week count can stay on `/fantasy/{league}/settings`
+  where people configuring the league actually need them — the hub is for people checking
+  in on their league, not administering it.
+  - **The "get amped" idea** — customized messaging keyed to season number (season 1 =
+    "first championship in [League]'s history," presumably something that escalates for
+    milestones later) — is a real content/copy design, not just a data lookup. Suggest a
+    small `seasonHypeLine(seasonNumber, leagueName)` (or similar) helper so the copy lives
+    in one place and can grow (a 5th-season line, a repeat-champion line, etc.) without
+    scattering strings through the page. Exact wording is a creative call for whoever
+    builds it / the owner, not something to lock in here.
+- **Username change.** `toNameKey()` (used at sign-up to enforce unique display names)
+  needs to run again on any change, with the same duplicate-name error path sign-up
+  already has. Check whether `src/lib/actions/auth.ts` already has an account-settings
+  action for this — its `displayName` field currently only appears in what looks like the
+  sign-up form schema — before assuming it needs to be added from scratch.
+- **Profile picture and bio.** Two new nullable `User` columns (`avatarUrl`, `bio` —
+  length-cap the bio, same idea as thread/comment length limits in
+  `src/lib/validation.ts`). No image-upload pipeline exists anywhere in this codebase
+  yet (no blob storage, no S3, nothing) — cheapest v1 is a pasted external image URL
+  (exactly how `Player.photoUrl` already works, no infra needed), with real upload (Vercel
+  Blob is the natural fit given hosting) as a later upgrade if pasting a URL feels too
+  clunky for non-technical users.
+- **Official badges — Admin/Moderator/Analyst/Celebrity/Influencer, written-out tier +
+  icon, both on the profile page and next to the name in the header.** Two genuinely
+  different mechanisms here, not one:
+  - **Admin/Moderator (and Trusted, below)** are already rendered next to the name in two
+    places: `RoleBadge` in `src/components/ModerationControls.tsx:29` (used on threads,
+    profiles, and in `UserMenu.tsx:73` right next to `user.displayName` — confirmed, this
+    is already the exact "top right next to your name" spot). Today it's a plain text
+    pill ("mod"/"admin"); the ask is to reskin it as an icon — gold crown for admin,
+    silver crown for moderator, OSRS-inspired. This is a visual redesign of one component,
+    not new plumbing, but note it needs a third tone once Trusted (below) exists.
+  - **Analyst/Celebrity/Influencer are not permission roles** — they're a purely cosmetic
+    distinction an admin can grant to *any* account regardless of its actual role, which
+    is a different thing from `UserRole`. The existing `UserBadge` model
+    (`{userId, badge, label, awardedAt}`, already used for "🏆 Called it 2026") fits this
+    directly — add three known badge ids ("analyst", "celebrity", "influencer") and give
+    `UserBadges` (`ModerationControls.tsx:10`, currently a generic amber pill for every
+    badge) special icon treatment for these three specifically (a distinct "A" mark for
+    analyst per the owner's request, a checkmark for celebrity/influencer), rather than
+    inventing a new model. Needs a grant/revoke action mirroring `setModerator()`. **Answered
+    2026-09-13: the admin grants them, nobody else** — not moderators, and not Trusted.
+  - Either way, "written out... on the profile page" needs the tier spelled out in text
+    somewhere on `/u/[userId]`, not just the header — check whether that page currently
+    shows `RoleBadge`/badges at all before assuming it needs adding.
+- **A "Trusted" role, ranked between Moderator and Admin.** This extends Decision §6, not
+  a new system. Concretely:
+  - Add `TRUSTED` to the `UserRole` enum (`prisma/schema.prisma`) and to the `Role` union
+    in `src/lib/permissions.ts` (currently `"USER" | "MODERATOR" | "ADMIN"`).
+  - `ROLE_RANK` (`permissions.ts`) becomes `USER: 0, MODERATOR: 1, TRUSTED: 2, ADMIN: 3` —
+    this one change is most of the feature, because `canViewAs()`/`viewableRoles()`
+    already derive entirely from rank. An admin's `viewableRoles()` would then
+    automatically include Trusted, which is exactly the "view as Trusted, only visible to
+    admins" the owner asked for — **no new mechanism needed**, the existing "👁 view as"
+    switch (Decision §6, `lw_view_as` cookie) just starts offering it once the rank exists.
+  - `canModerate()` should include `TRUSTED` (same delete/suspend powers as Moderator —
+    the owner said the *only* difference from Moderator is the promote/demote power below).
+  - `canChangeRole()` currently only lets the admin promote/demote (`isAdmin(actor)`).
+    Extend so Trusted can also flip a user between `USER` and `MODERATOR` — but **not**
+    grant/revoke `TRUSTED` or `ADMIN` itself; that stays admin-only, since the owner
+    described Trusted as personally vetted ("friends and family"), not something Trusted
+    people hand out themselves.
+  - `canBan()`: currently only the admin can suspend a moderator. With rank in place, the
+    natural extension is "you can suspend anyone strictly below your rank" — so Trusted
+    can suspend a Moderator (can't today) but not another Trusted or an Admin — consistent
+    with the rank-based pattern rather than a one-off rule.
+  - `ROLE_LABEL` gets a `"trusted"` entry (for the same `RoleBadge` used above).
+  - Worth deciding alongside this: does Trusted get into `/mods` (the moderators' room,
+    Decision §6) and appear on the `/mods/staff` list between Admins and Moderators? Not
+    asked for explicitly, but follows naturally from "the only difference is the promote
+    power" if Trusted is meant to otherwise function as a moderator day-to-day.
+
+**Low**
+
+- **Fun/award badges** (e.g. an "original user" badge for the first N accounts). Same
+  `UserBadge` model as the tier badges above — a one-time script granting a badge id like
+  `"founding-member"` to the first N users by `createdAt`, no new schema.
+- **Crown on the defending champion** on the scoreboard/matchup pages, "maybe a cinematic"
+  on opening a matchup. Defending champion = whichever `FantasyTeamSeason` has
+  `isChampion` for the *immediately preceding* season in that league (already computed for
+  `history.champions` in `src/lib/fantasy/history.ts`) — render it on `TeamBadge.tsx` and
+  wherever scoreboard/matchup cards show a team name. The "cinematic" is a fun animation
+  on the matchup detail page — pure polish, no data needed, scope it last.
+- **Championship MVP per season, remembered in history.** `FantasyTeamSeason` has no MVP
+  field today. Start with a commissioner-assigned MVP (a nullable `mvpPlayerId` on
+  `FantasyTeamSeason`, set by the commissioner after the season, like the existing history
+  import flow) rather than auto-computing it from stats — auto-computing depends on real
+  (non-simulated) `PlayerWeekStat` data, which per Decision §9 doesn't exist yet.
+- **A yearly recap.** A presentation page over data that already exists once the MVP field
+  above is added: record, points for/against, best/worst matchup (`history.notable` already
+  computes highest-scoring/closest/biggest-blowout games), MVP. Mostly a design/layout task,
+  not new data.
+- **A career recap.** The franchise-level equivalent, over the same `getLeagueHistory()`
+  data already powering the League Hub's "All-time" table (`page.tsx:96-216`) — a
+  dedicated per-franchise page rather than one row in a shared table.
+
+**Also folded in here, submitted without a priority tag:**
+
+- **Homepage: posts above trending, not below.** `src/app/page.tsx` currently renders
+  Trending (~line 110), then Your team, then the Posts tabs (~line 144). Move the Posts
+  section to render first. The owner only mentioned trending, not "Your team," so the
+  minimal-change reading is: **Posts, then Trending, then Your team** — Your team's
+  position relative to the other two is assumed unchanged since it wasn't mentioned;
+  confirm with the owner if that assumption is wrong before building.
+
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
 **Decision:** `Thread.score` stays as a column so "Top" is an index scan
@@ -921,3 +1102,9 @@ Practical checklist for that Sunday:
 7. **Fantasy league hosting.** Foundation built — schema, tested engine, season lifecycle,
    and the admin-only `/fantasy` preview (see §9 for the status list and what going public
    still needs). Constraints unchanged: no paid stats feed, nothing user-facing this season.
+8. **Owner backlog (mobile, League Hub copy, profiles/badges, Trusted role, homepage
+   order).** Planned, nothing built — see §11. Two things in it need an answer from the
+   owner before starting: whether "notifications on mobile" means fixing the existing
+   in-app inbox's mobile layout or building real push notifications from scratch, and
+   whether Analyst/Celebrity/Influencer badges should be grantable by Trusted or
+   admin-only.

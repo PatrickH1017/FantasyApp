@@ -25,6 +25,8 @@ export type ThreadSummary = {
   /** For seeded threads: what kind of update it is (drives the flair). Null for user posts. */
   seedKind: SeedKind | null;
   sourceUrl: string | null;
+  /** When the author pinned it to their profile. Null for everything else. */
+  pinnedAt: Date | null;
   commentCount: number;
   author: { id: string; displayName: string; role: AuthorRole; badges: BadgeView[] } | null;
   viewerVote: ViewerVote;
@@ -76,6 +78,7 @@ export function threadSelect(viewerId: string | null) {
     isSystemSeeded: true,
     seedKey: true,
     sourceUrl: true,
+    pinnedAt: true,
     author: { select: { id: true, displayName: true, role: true, badges: { select: { badge: true, label: true } } } },
     _count: { select: { comments: true } },
     // Filtered relation: only the viewer's own vote row (0 or 1 rows).
@@ -107,6 +110,7 @@ export function toSummary(row: ThreadRow): ThreadSummary {
     isSystemSeeded: row.isSystemSeeded,
     seedKind: seedKind(row.seedKey),
     sourceUrl: row.sourceUrl,
+    pinnedAt: row.pinnedAt,
     commentCount: row._count.comments,
     author: row.author,
     viewerVote: v === 1 || v === -1 ? v : 0,

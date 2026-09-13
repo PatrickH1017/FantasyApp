@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { threadSelect, toSummary, type ThreadSummary } from "@/lib/queries/threads";
 import { resolveRole } from "@/lib/auth";
 import type { Role } from "@/lib/permissions";
+import { MAX_PINNED_THREADS } from "@/lib/validation";
 
 export type UserProfile = {
   id: string;
@@ -75,6 +76,17 @@ export async function getUserProfile(
     viewerFollows: Boolean(viewerFollow),
     isViewer: viewerId === userId,
   };
+}
+
+/** The posts this person keeps at the top of their profile, newest pin first. */
+export async function listPinnedThreads(userId: string, viewerId: string | null = null): Promise<ThreadSummary[]> {
+  const rows = await prisma.thread.findMany({
+    where: { authorId: userId, pinnedAt: { not: null } },
+    orderBy: { pinnedAt: "desc" },
+    take: MAX_PINNED_THREADS,
+    select: threadSelect(viewerId),
+  });
+  return rows.map(toSummary);
 }
 
 export async function listUserThreads(

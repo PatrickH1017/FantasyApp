@@ -14,7 +14,11 @@ type Props = {
   highlightTeamId?: string | null;
 };
 
-/** One week's games as scoreboard cards: home on top, away below, winner bold. */
+/**
+ * One week's games as scoreboard cards: home on top, away below, winner bold. The whole
+ * card opens the box score, ESPN-style — a link stretched across it, with the team names
+ * and the commissioner's score form lifted above so they still do their own thing.
+ */
 export function MatchupList({ matchups, teamById, leagueId, year, editable, highlightTeamId }: Props) {
   return (
     <ul className="grid gap-3 sm:grid-cols-2">
@@ -27,7 +31,7 @@ export function MatchupList({ matchups, teamById, leagueId, year, editable, high
         const awayWon = scored && m.awayScore! > m.homeScore!;
         const mine = highlightTeamId !== null && (m.homeId === highlightTeamId || m.awayId === highlightTeamId);
         return (
-          <li key={m.id} className={`rounded-xl border bg-card p-3 ${mine ? "border-accent" : "border-edge"}`}>
+          <li key={m.id} className={`relative rounded-xl border bg-card p-3 transition-colors ${mine ? "border-accent" : "border-edge hover:border-accent"}`}>
             {bye ? (
               <div className="flex items-center gap-2 text-sm">
                 <TeamBadge team={home} size={22} />
@@ -37,13 +41,21 @@ export function MatchupList({ matchups, teamById, leagueId, year, editable, high
               </div>
             ) : (
               <>
+                {/* Covers the card; anything that needs its own click sits above it. */}
+                <Link
+                  href={`/fantasy/${leagueId}/${year}/matchups/${m.id}`}
+                  aria-label={`${home.name} vs ${away.name} — ${scored ? "box score" : "lineups"}`}
+                  className="absolute inset-0 rounded-xl"
+                />
                 <Row team={home} score={m.homeScore} won={homeWon} lost={awayWon} leagueId={leagueId} year={year} label="vs" />
                 <Row team={away} score={m.awayScore} won={awayWon} lost={homeWon} leagueId={leagueId} year={year} label="@" />
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-edge pt-2 text-xs text-muted">
-                  <Link href={`/fantasy/${leagueId}/${year}/matchups/${m.id}`} className="hover:text-fg hover:underline">
-                    {scored ? `Final · decided by ${Math.abs(m.homeScore! - m.awayScore!).toFixed(1)} · box score` : "Lineups"}
-                  </Link>
-                  {editable && <ScoreForm leagueId={leagueId} year={year} matchupId={m.id} homeScore={m.homeScore} awayScore={m.awayScore} />}
+                  <span>{scored ? `Final · decided by ${Math.abs(m.homeScore! - m.awayScore!).toFixed(1)} · box score` : "Lineups"}</span>
+                  {editable && (
+                    <span className="relative z-10">
+                      <ScoreForm leagueId={leagueId} year={year} matchupId={m.id} homeScore={m.homeScore} awayScore={m.awayScore} />
+                    </span>
+                  )}
                 </div>
               </>
             )}
@@ -59,7 +71,7 @@ function Row({ team, score, won, lost, leagueId, year, label }: { team: TeamSeas
     <div className={`flex items-center gap-2 py-1 text-sm ${lost ? "text-muted" : ""}`}>
       <span className="w-5 shrink-0 text-xs text-muted">{label}</span>
       <TeamBadge team={team} size={22} />
-      <span className="min-w-0 flex-1 truncate">
+      <span className="relative z-10 min-w-0 flex-1 truncate">
         <TeamLink team={team} leagueId={leagueId} year={year} />
       </span>
       {score !== null && <span className={`tabular-nums ${won ? "font-semibold" : ""}`}>{score.toFixed(1)}</span>}

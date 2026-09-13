@@ -4,7 +4,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AddFranchiseForm, FranchiseOwnerControls, OpenSeasonButton, RemoveFranchiseButton } from "@/components/fantasy/FantasyControls";
 import { TeamBadge } from "@/components/fantasy/TeamBadge";
-import { visibilityLabel } from "@/lib/fantasy/membership";
+import { scoringLabel, visibilityLabel } from "@/lib/fantasy/membership";
+import { seasonHypeLine } from "@/lib/fantasy/history";
 import { leagueViewer } from "@/lib/fantasy/viewer";
 import { plural } from "@/lib/format";
 import { seasonYearFor } from "@/lib/league-winner";
@@ -35,7 +36,11 @@ export default async function LeaguePage({ params }: Props) {
 
   const nextYear = league.seasons.length > 0 ? Math.max(...league.seasons.map((s) => s.year)) + 1 : seasonYearFor();
   const openSeason = league.seasons.find((s) => s.status !== "COMPLETE");
-  const s = league.slots;
+  // Seasons are numbered from this league's own first one, imported history included: the
+  // hub is for the people in the league, and they count "our third year", not 2027.
+  const byYear = [...league.seasons].sort((a, b) => a.year - b.year);
+  const current = openSeason ?? byYear.at(-1);
+  const seasonNumber = current ? byYear.findIndex((x) => x.id === current.id) + 1 : 0;
   // All-time sums skip imported seasons entered without the figure; an asterisk says so.
   const record = (f: (typeof history.franchises)[number]) =>
     f.unknownRecords === f.seasons ? "N/A" : `${f.wins}-${f.losses}${f.ties ? `-${f.ties}` : ""}${f.unknownRecords ? "*" : ""}`;
@@ -52,9 +57,12 @@ export default async function LeaguePage({ params }: Props) {
           <Link href={`/u/${league.commissioner.id}`} className="text-fg hover:underline">
             {league.commissioner.displayName}
           </Link>{" "}
-          · QB {s.qbSlots} · RB {s.rbSlots} · WR {s.wrSlots} · TE {s.teSlots} · FLEX {s.flexSlots} · Bench {s.benchSlots} · IR {s.irSlots} ·{" "}
-          {league.regularSeasonWeeks} weeks + {league.playoffTeams}-team playoffs
+          · Head-to-head points · {scoringLabel(league.rules)}
+          {seasonNumber > 0 && ` · Season ${seasonNumber}`}
         </p>
+        {seasonNumber > 0 && (
+          <p className="mt-1 text-sm font-medium text-accent">{seasonHypeLine({ seasonNumber, leagueName: league.name, champions: history.champions.length })}</p>
+        )}
         <p className="mt-1 text-xs text-muted">
           {visibilityLabel(league)} · up to {league.maxTeams} teams ·{" "}
           <Link href={`/fantasy/${league.id}/settings`} className="text-accent hover:underline">

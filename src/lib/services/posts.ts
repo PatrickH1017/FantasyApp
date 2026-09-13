@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import type { SessionUser } from "@/lib/auth";
 import { notifyNewThreads, notifyThreadThreshold, threadEventSelect } from "@/lib/notifications/dispatch";
 import { threadPath } from "@/lib/thread-path";
-import { commentInputSchema, firstIssueMessage, threadInputSchema } from "@/lib/validation";
+import { commentInputSchema, firstIssueMessage, MAX_PINNED_THREADS, threadInputSchema } from "@/lib/validation";
 
 /** Minimum gaps between two posts from the same user. Cheap spam brakes, not real rate limiting. */
 const THREAD_COOLDOWN_MS = 20_000;
@@ -65,6 +65,28 @@ export async function createThreadFor(
   for (const id of tags) revalidatePath(`/players/${id}`);
   revalidatePath("/");
   return { ok: true, threadId: thread.id, playerId, path: threadPath(thread) };
+}
+
+export type PinThreadResult = { ok: true; pinned: boolean } | { ok: false; error: string };
+
+/**
+ * Pin one of your own posts to the top of your profile, or take it down. This is how a
+ * standing thread works — a show's "post your on-air questions here", a group's rules —
+ * without needing a whole communities system: people find it on your profile and comment.
+ * Only the author pins; a moderator's powers are about removing things, not promoting them.
+ */
+export async function setThreadPinnedFor(user: SessionUser, threadId: string, pinned: boolean): Promise<PinThreadResult> {
+  const thread = await prisma.thread.findUnique({ where: { id: threadId }, select: { id: true, authorId: true, playerId: true, pinnedAt: true } });
+  if (!thread) return { ok: false, error: "That post no longer exists." };
+  if (thread.authorId !== user.id) return { ok: false, error: "You can only pin your own posts." };
+  if (pinned && thread.pinnedAt === null) {
+    const already = await prisma.thread.count({ where: { authorId: user.id, pinnedAt: { not: null } } });
+    if (already >= MAX_PINNED_THREADS) return { ok: false, error: `You can pin ${MAX_PINNED_THREADS} posts — unpin one first.` };
+  }
+  await prisma.thread.update({ where: { id: threadId }, data: { pinnedAt: pinned ? new Date() : null } });
+  revalidatePath(`/u/${user.id}`);
+  revalidatePath(threadPath(thread));
+  return { ok: true, pinned };
 }
 
 export type CreateCommentResult =

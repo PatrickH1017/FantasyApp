@@ -4,6 +4,9 @@ import { z } from "zod";
 
 export const DISPLAY_NAME_MIN = 2;
 export const DISPLAY_NAME_MAX = 24;
+/** Posts one person can keep pinned to their profile. A short standing list, not an archive. */
+export const MAX_PINNED_THREADS = 3;
+
 export const THREAD_TITLE_MAX = 140;
 export const THREAD_BODY_MAX = 5000;
 export const COMMENT_BODY_MAX = 2000;
