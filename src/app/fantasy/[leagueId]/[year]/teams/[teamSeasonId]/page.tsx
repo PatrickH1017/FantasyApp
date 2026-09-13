@@ -10,6 +10,7 @@ import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
 import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import { TeamBadgePicker } from "@/components/fantasy/TeamBadgePicker";
 import { TeamHeaderStrip } from "@/components/fantasy/TeamHeaderStrip";
+import { SeasonMvpPicker } from "@/components/fantasy/SeasonMvp";
 import { BestLineupButton, PlayoffPeek } from "@/components/fantasy/RosterTools";
 import { countIncomingTrades, getLineupView, getPlayoffLine, getTeamHeader, getTeamRoster, listSeasonRosters, myTeamSeason, reigningChampionTeamId } from "@/lib/queries/fantasy";
 import { ordinal, pointsLabel, recordLabel } from "@/lib/fantasy/history";
@@ -84,7 +85,19 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
           {t.draftPosition && ` · drafted #${t.draftPosition}`}
           {t.finalRank && ` · finished ${ordinal(t.finalRank)}`}
         </p>
+        {t.mvp && (
+          <p className="mt-1 text-sm">
+            <span className="font-semibold text-accent">🏅 Championship MVP</span>{" "}
+            <span className="text-muted">
+              {t.mvp.name} · {positionLabel(t.mvp.position)}
+            </span>
+          </p>
+        )}
         {canManage && <TeamBadgePicker leagueId={leagueId} year={Number(year)} teamId={t.teamId} logo={t.logo} logoColor={t.logoColor} name={t.name} />}
+        {/* Only the champion has one to name, and only whoever runs the league names it. */}
+        {t.isChampion && canRun && (
+          <SeasonMvpPicker leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} mvp={t.mvp} roster={rosterPlayers} />
+        )}
         </div>
       </header>
 

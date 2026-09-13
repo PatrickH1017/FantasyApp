@@ -875,19 +875,26 @@ so the header doesn't move when it arrives.
   each account picks **one** to wear next to its name, the way staff wear a crown
   (`User.displayBadge`, `bylineBadges()`). Identity marks (Analyst, Verified) always ride
   along; everything else waits its turn on the shelf.
-- **Championship MVP — half built.** `FantasyTeamSeason.mvpPlayerId` exists, `setSeasonMvp`
-  enforces the rules (champions only, and the player has to have finished the season on
-  that roster), `nameSeasonMvp` is the commissioner's action, and the league hub's
-  champions line reads "2025 Fourth & Forever (MVP: Joe Burrow)" once one is named.
-  **Still to build: the picker** on a champion's team page, and the MVP on the team page
-  itself. Nothing calls `nameSeasonMvp` yet.
+- **Championship MVP — built.** `FantasyTeamSeason.mvpPlayerId`, with `setSeasonMvp`
+  enforcing the rules (champions only, and the player has to have finished the season on
+  that roster). The commissioner picks it from a select on the champion's team page; it
+  then shows on that page, on the league hub's champions line ("2025 Fourth & Forever
+  (MVP: Ja'Marr Chase)"), in the season recap and in the franchise's career table. Nobody
+  computes it — there is no stat line honest enough for that yet.
 
-**Next, in order:** the MVP picker (above), then the yearly recap
-(`/fantasy/{league}/{year}/recap`: champion, MVP, final table, the notable games
-`history.notable` already computes) and the career recap for a franchise. Also open: a
-visitor can read the demo league but can't claim a team in it, so there's no "My roster"
-tab for them — worth deciding whether the demo should hand out a team or show one in a
-read-only "manager's eye view".
+**Recaps — built.** `/fantasy/{league}/{year}/recap` tells a season as a story: the
+champion and their MVP, the three games people will bring up (highest scoring, closest,
+biggest blowout — `notableMatchups` over that season's games), the best single week, and
+the final table. `/fantasy/{league}/franchises/{teamId}` is the same idea down the years:
+all-time record, points, titles with the years they came in, and a season-by-season table
+with each year's MVP. The league hub's all-time table links every franchise to it, and the
+standings page links the year's recap.
+
+**That clears the owner's list.** The one thing left from it: a visitor can read the demo
+league but can't claim a team, so there's no "My roster" for them. Two options, neither
+built — let a signed-in visitor claim a demo franchise (needs a reset job, and invites
+griefing), or add a read-only "manager's eye view" of an existing team (no state, nothing
+to reset). The second is the recommendation.
 
 **Status of the rest: planning only, nothing built.** Owner-submitted list, kept in the owner's own
 HIGH/Moderate/Low grouping plus two items submitted separately (folded into Moderate

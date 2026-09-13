@@ -83,9 +83,14 @@ export default async function SeasonPage({ params }: Props) {
           <div className="mb-2 flex items-baseline justify-between gap-2">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Standings</h2>
             {hasGames && (
-              <Link href={`/fantasy/${leagueId}/${year}/scoreboard`} className="text-xs text-accent hover:underline">
-                Scoreboard →
-              </Link>
+              <span className="flex items-center gap-3">
+                <Link href={`/fantasy/${leagueId}/${year}/recap`} className="text-xs text-accent hover:underline">
+                  {year} in review →
+                </Link>
+                <Link href={`/fantasy/${leagueId}/${year}/scoreboard`} className="text-xs text-accent hover:underline">
+                  Scoreboard →
+                </Link>
+              </span>
             )}
           </div>
           <div className="overflow-x-auto rounded-xl border border-edge bg-card">

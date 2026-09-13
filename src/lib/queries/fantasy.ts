@@ -197,7 +197,8 @@ export async function getSeason(leagueId: string, year: number): Promise<SeasonV
 }
 
 export type TeamRoster = {
-  teamSeason: TeamSeasonView;
+  /** The champion's MVP rides along here; every other season has none. */
+  teamSeason: TeamSeasonView & { mvp: { id: string; name: string; position: string } | null };
   season: { id: string; year: number; status: string; imported: boolean; leagueId: string; commissionerId: string; regularSeasonWeeks: number; playoffWeeks: number; rosterMax: number };
   /** Weeks this team has a scored lineup for. */
   scoredWeeks: number[];
@@ -209,6 +210,7 @@ export async function getTeamRoster(teamSeasonId: string): Promise<TeamRoster | 
     where: { id: teamSeasonId },
     select: {
       ...teamSeasonSelect,
+      mvpPlayer: { select: { id: true, name: true, position: true } },
       leagueSeason: {
         select: {
           id: true,
@@ -224,11 +226,11 @@ export async function getTeamRoster(teamSeasonId: string): Promise<TeamRoster | 
     },
   });
   if (!t) return null;
-  const { team, roster, draftPicks, leagueSeason, lineups, ...rest } = t;
+  const { team, roster, draftPicks, leagueSeason, lineups, mvpPlayer, ...rest } = t;
   const badge = { logo: team.logo, logoColor: team.logoColor };
   const pickFor = new Map(draftPicks.map((p) => [p.playerId, { round: p.round, pickNumber: p.pickNumber }]));
   return {
-    teamSeason: { ...rest, owner: team.owner, ...badge },
+    teamSeason: { ...rest, owner: team.owner, ...badge, mvp: mvpPlayer },
     season: {
       id: leagueSeason.id,
       year: leagueSeason.year,

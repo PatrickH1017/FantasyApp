@@ -83,6 +83,11 @@ export default async function LeaguePage({ params }: Props) {
                   <span className="text-xs text-muted">{season.imported ? `imported${season.importedFrom ? ` from ${season.importedFrom}` : ""}` : (STATUS_LABEL[season.status] ?? season.status)}</span>
                   <span className="ml-auto text-sm text-accent">open →</span>
                 </Link>
+                {!season.imported && season.status === "COMPLETE" && (
+                  <Link href={`/fantasy/${league.id}/${season.year}/recap`} className="block border-t border-edge px-3 py-1.5 text-xs text-accent hover:bg-hover">
+                    {season.year} in review →
+                  </Link>
+                )}
               </li>
             ))}
           </ul>
@@ -122,7 +127,10 @@ export default async function LeaguePage({ params }: Props) {
                 {history.franchises.map((f) => (
                   <tr key={f.teamId}>
                     <td className="px-3 py-2 font-medium">
-                      {f.titles > 0 && "🏆".repeat(Math.min(f.titles, 3))} {f.name}
+                      {f.titles > 0 && "🏆".repeat(Math.min(f.titles, 3))}{" "}
+                      <Link href={`/fantasy/${league.id}/franchises/${f.teamId}`} className="hover:underline">
+                        {f.name}
+                      </Link>
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums">{f.seasons}</td>
                     <td className="px-2 py-2 text-right tabular-nums">{record(f)}</td>
