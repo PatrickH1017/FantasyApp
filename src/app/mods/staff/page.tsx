@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RelativeTime } from "@/components/RelativeTime";
-import { ModeratorToggle, RoleBadge } from "@/components/ModerationControls";
+import { RoleControls, RoleBadge } from "@/components/ModerationControls";
 import { plural } from "@/lib/format";
 import { requireModerator } from "@/lib/mods/gate";
-import { isAdmin } from "@/lib/permissions";
+import { assignableRoles, isAdmin, type Role } from "@/lib/permissions";
 import { listStaff, pendingAdminEmails } from "@/lib/queries/mods";
 
 export const dynamic = "force-dynamic";
@@ -16,14 +16,16 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: "Staff · Mod room", robots: { index: false, follow: false } };
 }
 
-/** Who has powers: admins and moderators, with a way to remove a moderator. Admins only. */
+/** Who has powers: admins, trusted members and moderators, with the role picker. Admins only. */
 export default async function StaffPage() {
   const user = await requireModerator();
   // Moderators can see the room; the staff list is the admins' own view.
   if (!isAdmin(user)) notFound();
   const [staff, pending] = await Promise.all([listStaff(), pendingAdminEmails()]);
   const admins = staff.filter((s) => s.role === "ADMIN");
+  const trusted = staff.filter((s) => s.role === "TRUSTED");
   const mods = staff.filter((s) => s.role === "MODERATOR");
+  const actor = { id: user.id, role: user.role };
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
@@ -33,17 +35,18 @@ export default async function StaffPage() {
       <header className="mt-1 mb-5">
         <h1 className="text-2xl font-bold">Staff</h1>
         <p className="mt-1 text-sm text-muted">
-          {plural(admins.length, "admin")} · {plural(mods.length, "moderator")}. Moderators are promoted from a profile page; admins come from the <code className="rounded bg-hover px-1">ADMIN_EMAIL</code> setting, so they can&apos;t be changed here.
+          {plural(admins.length, "admin")} · {plural(trusted.length, "trusted member")} · {plural(mods.length, "moderator")}. Roles are set here or from a profile page; admins come from the <code className="rounded bg-hover px-1">ADMIN_EMAIL</code> setting, so they can&apos;t be changed here.
         </p>
       </header>
 
-      <Section title="Admins" people={admins} canDemote={false} />
+      <Section title="Admins" people={admins} actor={actor} />
       {pending.length > 0 && (
         <p className="mb-6 rounded-xl border border-dashed border-edge px-4 py-3 text-sm text-muted">
           Also in <code className="rounded bg-hover px-1">ADMIN_EMAIL</code> with no account yet: {pending.join(", ")} — whoever signs up with {pending.length === 1 ? "that address" : "those addresses"} becomes an admin.
         </p>
       )}
-      <Section title="Moderators" people={mods} canDemote empty="No moderators yet — promote someone from their profile." />
+      <Section title="Trusted" people={trusted} actor={actor} empty="Nobody yet — trusted members can make and unmake moderators." />
+      <Section title="Moderators" people={mods} actor={actor} empty="No moderators yet — promote someone from their profile." />
     </main>
   );
 }
@@ -51,12 +54,12 @@ export default async function StaffPage() {
 function Section({
   title,
   people,
-  canDemote,
+  actor,
   empty,
 }: {
   title: string;
   people: Awaited<ReturnType<typeof listStaff>>;
-  canDemote: boolean;
+  actor: { id: string; role: Role };
   empty?: string;
 }) {
   return (
@@ -80,7 +83,7 @@ function Section({
                   {p.email ?? "no email"} · joined <RelativeTime date={p.createdAt} /> · {plural(p.threadCount, "post")} · {plural(p.commentCount, "comment")} · {plural(p.ticketCount, "ticket")}
                 </div>
               </div>
-              {canDemote && <ModeratorToggle userId={p.id} isModerator />}
+              <RoleControls userId={p.id} role={p.role} options={assignableRoles(actor, { id: p.id, role: p.role })} />
             </li>
           ))}
         </ul>

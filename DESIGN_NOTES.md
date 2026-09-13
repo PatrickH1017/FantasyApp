@@ -814,6 +814,31 @@ are settled:
   only appears from week 10. Trades sit at one end of that strip and the lineup tool at the
   other.
 
+**Built in the third pass (2026-09-13): the Trusted role and the identity marks.**
+
+- **Trusted.** `UserRole` gained `TRUSTED` and `permissions.ts` gained a rung:
+  `USER 0 · MODERATOR 1 · TRUSTED 2 · ADMIN 3`. Almost everything else fell out of that —
+  "view as" offers Trusted to an admin without a line of code, and suspension became the
+  general rule "you can act on anyone strictly below you", so a trusted member can suspend
+  a moderator and a moderator still can't. Role changes are now `canSetRole` /
+  `assignableRoles`: an admin may set anything below admin, a trusted member may only make
+  and unmake moderators (the rung they sit on is handed out in person), nobody changes
+  their own, and ADMIN can't be set at all because it isn't stored. The old
+  `ModeratorToggle` is gone — one `RoleControls` picker on the profile and in the staff
+  list, showing exactly the roles the viewer may assign. `/mods` and `/mods/staff` now list
+  Admins, Trusted and Moderators in rank order.
+- **The crown has three tiers**: gold for an admin, gold stones on silver for trusted,
+  plain silver for a moderator — so the ladder reads in order without giving the moderator
+  a demotion in appearance.
+- **Identity marks: Analyst and Verified** (the owner dropped the third, "Creator", while
+  we built it). They are deliberately *not* roles: an analyst has no more power than anyone
+  else, so they live in `UserBadge` — the same table as "🏆 Called it 2026" — and granting
+  one gives nothing away. `src/lib/badges.ts` holds the ids, the words and
+  `canGrantBadge`: **admins and trusted members**, not moderators, because it is a claim
+  about who someone is and a moderator's job is removing things rather than vouching.
+  Analyst draws its own "A"; Verified is a check. Two pills on a profile grant and remove
+  them, and `setUserBadge` checks the same rule again server-side.
+
 **Status of the rest: planning only, nothing built.** Owner-submitted list, kept in the owner's own
 HIGH/Moderate/Low grouping plus two items submitted separately (folded into Moderate
 below, since the owner didn't tag them). Each item below is grounded against the current
@@ -898,8 +923,9 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
     `UserBadges` (`ModerationControls.tsx:10`, currently a generic amber pill for every
     badge) special icon treatment for these three specifically (a distinct "A" mark for
     analyst per the owner's request, a checkmark for celebrity/influencer), rather than
-    inventing a new model. Needs a grant/revoke action mirroring `setModerator()`. **Answered
-    2026-09-13: the admin grants them, nobody else** — not moderators, and not Trusted.
+    inventing a new model. Needs a grant/revoke action mirroring the role setter. **Answered 2026-09-13 and built:
+    admins *and* trusted members grant them, moderators don't**, and the set is Analyst and
+    Verified — "Creator" was dropped.
   - Either way, "written out... on the profile page" needs the tier spelled out in text
     somewhere on `/u/[userId]`, not just the header — check whether that page currently
     shows `RoleBadge`/badges at all before assuming it needs adding.

@@ -215,6 +215,9 @@ model NotificationRule {
 enum UserRole {
   USER
   MODERATOR
+  // Ranked above a moderator: the same moderation powers, plus the ability to make and
+  // unmake moderators. Granted by an admin to people they know personally.
+  TRUSTED
 }
 
 enum NotificationRuleType {

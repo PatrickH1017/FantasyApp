@@ -4,7 +4,7 @@ import { threadPath } from "@/lib/thread-path";
 import { TabLink } from "@/components/TabLink";
 import { notFound } from "next/navigation";
 import { FollowButton } from "@/components/FollowButton";
-import { BanToggle, ModeratorToggle, RoleBadge } from "@/components/ModerationControls";
+import { BadgeControls, BanToggle, RoleControls, RoleBadge, StaffMark } from "@/components/ModerationControls";
 import { AccountCard } from "@/components/AccountCard";
 import { ProfileCard } from "@/components/ProfileCard";
 import { AlertSettings } from "@/components/AlertSettings";
@@ -15,7 +15,8 @@ import { RosterList } from "@/components/RosterList";
 import { ThreadList } from "@/components/ThreadList";
 import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
-import { canBan, canChangeRole, type Actor } from "@/lib/permissions";
+import { assignableRoles, canBan, type Actor } from "@/lib/permissions";
+import { canGrantBadge, isStaffBadge, STAFF_BADGES } from "@/lib/badges";
 import { listNotificationRules } from "@/lib/queries/notifications";
 import { listPlayers } from "@/lib/queries/players";
 import { getRoster } from "@/lib/queries/roster";
@@ -75,15 +76,22 @@ export default async function ProfilePage({ params, searchParams }: Props) {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h1 className="text-2xl font-bold leading-tight">{profile.displayName}</h1>
             <RoleBadge role={profile.role} showLabel />
-            {profile.badges.map((b) => (
-              <span
-                key={b.badge}
-                title={`Awarded ${b.awardedAt.toDateString()}`}
-                className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/50 dark:text-amber-100"
-              >
-                {b.label}
-              </span>
-            ))}
+            {profile.badges.map((b) =>
+              isStaffBadge(b.badge) ? (
+                <span key={b.badge} title={STAFF_BADGES[b.badge].description} className="inline-flex items-center gap-1 text-xs font-semibold text-muted">
+                  <StaffMark id={b.badge} />
+                  {STAFF_BADGES[b.badge].label}
+                </span>
+              ) : (
+                <span
+                  key={b.badge}
+                  title={`Awarded ${b.awardedAt.toDateString()}`}
+                  className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/50 dark:text-amber-100"
+                >
+                  {b.label}
+                </span>
+              ),
+            )}
             {profile.isViewer ? (
               <span className="rounded-md bg-hover px-2 py-0.5 text-xs font-medium text-muted">
                 this is you
@@ -96,9 +104,8 @@ export default async function ProfilePage({ params, searchParams }: Props) {
                 isSignedIn={Boolean(viewer)}
               />
             )}
-            {canChangeRole(viewer, profile.id) && profile.role !== "ADMIN" && (
-              <ModeratorToggle userId={profile.id} isModerator={profile.role === "MODERATOR"} />
-            )}
+            <RoleControls userId={profile.id} role={profile.role} options={assignableRoles(actor, { id: profile.id, role: profile.role })} />
+            {canGrantBadge(actor) && <BadgeControls userId={profile.id} held={profile.badges.map((b) => b.badge)} />}
             {profile.bannedAt && (
               <span className="rounded-md bg-hover px-2 py-0.5 text-xs font-medium text-danger">suspended</span>
             )}

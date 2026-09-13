@@ -8,7 +8,8 @@ import { threadParentPath, threadPath } from "@/lib/thread-path";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, resolveRole } from "@/lib/auth";
-import { canBan, canChangeRole, canDelete } from "@/lib/permissions";
+import { canBan, canDelete, canSetRole, isRole, type Role } from "@/lib/permissions";
+import { canGrantBadge, isStaffBadge, STAFF_BADGES } from "@/lib/badges";
 
 export type ModerationResult = { ok: true } | { ok: false; error: string };
 
@@ -52,19 +53,54 @@ export async function deleteComment(commentId: string): Promise<ModerationResult
   return { ok: true };
 }
 
-/** Admin only. Grants or removes moderator status. Cannot touch the admin's own account. */
-export async function setModerator(userId: string, moderator: boolean): Promise<ModerationResult> {
+/**
+ * Move an account between the stored roles. An admin may set any of them; a trusted member
+ * may only make and unmake moderators. ADMIN isn't a stored role, so it can't be set here
+ * at all — permissions.ts refuses it.
+ */
+export async function setUserRole(userId: string, next: Role): Promise<ModerationResult> {
   const user = await getCurrentUser();
-  if (!canChangeRole(user, userId)) return { ok: false, error: "Only the admin can change roles." };
+  if (!isRole(next)) return { ok: false, error: "That isn't a role." };
+
+  const target = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, role: true } });
+  if (!target) return { ok: false, error: "User not found." };
+  if (!canSetRole(user, { id: target.id, role: resolveRole(target) }, next)) {
+    return { ok: false, error: "You can't change that account's role." };
+  }
+  if (next === "ADMIN") return { ok: false, error: "Admins come from the ADMIN_EMAIL setting." };
+
+  await prisma.user.update({ where: { id: userId }, data: { role: next } });
+  revalidatePath(`/u/${userId}`);
+  revalidatePath("/mods/staff");
+  return { ok: true };
+}
+
+/**
+ * Give or take away one of the identity marks (analyst, verified, creator). Admins and
+ * trusted members only — see canGrantBadge. Awards earned by playing (League Winner's
+ * "Called it") are granted by the bracket job, never here.
+ */
+export async function setUserBadge(userId: string, badge: string, on: boolean): Promise<ModerationResult> {
+  const user = await getCurrentUser();
+  if (!canGrantBadge(user)) return { ok: false, error: "Only admins and trusted members hand those out." };
+  if (!isStaffBadge(badge)) return { ok: false, error: "That isn't one of the marks." };
 
   const target = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
   if (!target) return { ok: false, error: "User not found." };
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { role: moderator ? "MODERATOR" : "USER" },
-  });
+  if (on) {
+    await prisma.userBadge.upsert({
+      where: { userId_badge: { userId, badge } },
+      // Store the distinguishing name (Celebrity / Creator); what a reader sees comes from
+      // STAFF_BADGES, so the two can differ without a migration.
+      update: { label: STAFF_BADGES[badge].adminLabel },
+      create: { userId, badge, label: STAFF_BADGES[badge].adminLabel },
+    });
+  } else {
+    await prisma.userBadge.deleteMany({ where: { userId, badge } });
+  }
   revalidatePath(`/u/${userId}`);
+  revalidatePath("/", "layout");
   return { ok: true };
 }
 

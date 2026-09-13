@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canBan, canChangeRole, canDelete, canModerate, canViewAs, isAdmin, viewableRoles } from "./permissions";
+import { assignableRoles, canBan, canChangeRole, canDelete, canModerate, canSetRole, canViewAs, isAdmin, viewableRoles } from "./permissions";
 
 const user = { id: "u1", role: "USER" as const };
 const mod = { id: "m1", role: "MODERATOR" as const };
@@ -24,10 +24,11 @@ describe("permissions", () => {
     expect(canDelete(mod, null)).toBe(true);
   });
 
-  it("only the admin changes roles, and never their own", () => {
-    expect(canChangeRole(mod, "u1")).toBe(false);
-    expect(canChangeRole(admin, "u1")).toBe(true);
-    expect(canChangeRole(admin, "a1")).toBe(false);
+  it("only an admin or a trusted member changes roles, and never their own", () => {
+    const user = { id: "u1", role: "USER" as const };
+    expect(canChangeRole(mod, user)).toBe(false);
+    expect(canChangeRole(admin, user)).toBe(true);
+    expect(canChangeRole(admin, { id: "a1", role: "ADMIN" as const })).toBe(false);
   });
 });
 
@@ -62,8 +63,46 @@ describe("view as", () => {
     expect(canViewAs("ADMIN", "ADMIN")).toBe(false);
   });
   it("lists the previews each role gets", () => {
-    expect(viewableRoles("ADMIN")).toEqual(["MODERATOR", "USER"]);
+    expect(viewableRoles("ADMIN")).toEqual(["TRUSTED", "MODERATOR", "USER"]);
+    expect(viewableRoles("TRUSTED")).toEqual(["MODERATOR", "USER"]);
     expect(viewableRoles("MODERATOR")).toEqual(["USER"]);
     expect(viewableRoles("USER")).toEqual([]);
+  });
+});
+
+describe("trusted members", () => {
+  const admin = { id: "a", role: "ADMIN" as const };
+  const trusted = { id: "t", role: "TRUSTED" as const };
+  const mod = { id: "m", role: "MODERATOR" as const };
+  const user = { id: "u", role: "USER" as const };
+
+  it("moderate like a moderator", () => {
+    expect(canModerate(trusted)).toBe(true);
+    expect(canDelete(trusted, "someone-else")).toBe(true);
+  });
+
+  it("make and unmake moderators, but not other trusted members", () => {
+    expect(canSetRole(trusted, user, "MODERATOR")).toBe(true);
+    expect(canSetRole(trusted, mod, "USER")).toBe(true);
+    expect(canSetRole(trusted, user, "TRUSTED")).toBe(false);
+    expect(canSetRole(trusted, { id: "t2", role: "TRUSTED" }, "USER")).toBe(false);
+    expect(assignableRoles(trusted, user)).toEqual(["USER", "MODERATOR"]);
+    expect(assignableRoles(admin, user)).toEqual(["USER", "MODERATOR", "TRUSTED"]);
+  });
+
+  it("never touch an admin, the admin role, or themselves", () => {
+    expect(canSetRole(admin, { id: "a2", role: "ADMIN" }, "USER")).toBe(false);
+    expect(canSetRole(admin, user, "ADMIN")).toBe(false);
+    expect(canSetRole(trusted, { id: "t", role: "TRUSTED" }, "USER")).toBe(false);
+    expect(assignableRoles(mod, user)).toEqual([]);
+  });
+
+  it("suspend anyone below them and nobody above", () => {
+    expect(canBan(trusted, mod)).toBe(true);
+    expect(canBan(trusted, user)).toBe(true);
+    expect(canBan(trusted, { id: "t2", role: "TRUSTED" })).toBe(false);
+    expect(canBan(trusted, admin)).toBe(false);
+    expect(canBan(mod, trusted)).toBe(false);
+    expect(canBan(mod, user)).toBe(true);
   });
 });

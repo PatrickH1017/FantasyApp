@@ -2,17 +2,26 @@
 // definition — but the Server Action check is the one that counts.
 
 /** Effective role. ADMIN is derived from ADMIN_EMAIL, never stored. */
-export type Role = "USER" | "MODERATOR" | "ADMIN";
+export type Role = "USER" | "MODERATOR" | "TRUSTED" | "ADMIN";
 
 export type Actor = { id: string; role: Role } | null;
+
+/**
+ * The ladder. Nearly every rule below is "outrank the person you're acting on", so adding
+ * a rung here is most of the work of adding a role: "view as" and suspension follow from
+ * it without a line of their own.
+ */
+const ROLE_RANK: Record<Role, number> = { USER: 0, MODERATOR: 1, TRUSTED: 2, ADMIN: 3 };
+
+const rank = (actor: Actor): number => (actor ? ROLE_RANK[actor.role] : -1);
 
 export function isAdmin(actor: Actor): boolean {
   return actor?.role === "ADMIN";
 }
 
-/** Moderators and the admin. */
+/** Moderators, trusted members, and admins. */
 export function canModerate(actor: Actor): boolean {
-  return actor?.role === "MODERATOR" || actor?.role === "ADMIN";
+  return rank(actor) >= ROLE_RANK.MODERATOR;
 }
 
 /** Delete a thread or comment: its author, or anyone who can moderate. */
@@ -21,29 +30,46 @@ export function canDelete(actor: Actor, authorId: string | null): boolean {
   return canModerate(actor) || (authorId !== null && authorId === actor.id);
 }
 
-/** Only the admin changes roles, and never their own. */
-export function canChangeRole(actor: Actor, targetId: string): boolean {
-  return isAdmin(actor) && actor!.id !== targetId;
+/**
+ * Move an account to another role. An admin may set anything below admin; a trusted member
+ * may only make and unmake moderators — the rung they sit on is handed out in person, not
+ * from the app. Nobody changes their own role, and ADMIN is never stored, so it can't be
+ * granted or taken away here at all.
+ */
+export function canSetRole(actor: Actor, target: { id: string; role: Role }, next: Role): boolean {
+  if (!actor || actor.id === target.id) return false;
+  if (next === "ADMIN" || target.role === "ADMIN") return false;
+  if (isAdmin(actor)) return true;
+  if (actor.role === "TRUSTED") return target.role !== "TRUSTED" && next !== "TRUSTED";
+  return false;
+}
+
+/** The roles this actor may put that account into — what a role picker should offer. */
+export function assignableRoles(actor: Actor, target: { id: string; role: Role }): Role[] {
+  return (["USER", "MODERATOR", "TRUSTED"] as Role[]).filter((next) => canSetRole(actor, target, next));
+}
+
+/** Can this actor change that account's role at all? */
+export function canChangeRole(actor: Actor, target: { id: string; role: Role }): boolean {
+  return assignableRoles(actor, target).length > 0;
 }
 
 export const ROLE_LABEL: Record<Role, string | null> = {
   USER: null,
   MODERATOR: "mod",
+  TRUSTED: "trusted",
   ADMIN: "admin",
 };
 
 /**
- * Suspend / reinstate an account: moderators and the admin, never themselves, never the
- * admin, and only the admin can act on a moderator.
+ * Suspend / reinstate an account: anyone who can moderate, acting on someone strictly
+ * below them. So a moderator handles users, a trusted member can also handle moderators,
+ * and nobody can touch an admin or themselves.
  */
 export function canBan(actor: Actor, target: { id: string; role: Role }): boolean {
   if (!canModerate(actor) || actor!.id === target.id) return false;
-  if (target.role === "ADMIN") return false;
-  if (target.role === "MODERATOR") return isAdmin(actor);
-  return true;
+  return ROLE_RANK[target.role] < rank(actor);
 }
-
-const ROLE_RANK: Record<Role, number> = { USER: 0, MODERATOR: 1, ADMIN: 2 };
 
 /** True when `lower` is a strictly less-privileged role than `actual` — what "view as" allows. */
 export function canViewAs(actual: Role, lower: Role): boolean {
@@ -52,9 +78,9 @@ export function canViewAs(actual: Role, lower: Role): boolean {
 
 /** The roles someone may preview the site as (none for a plain user). */
 export function viewableRoles(actual: Role): Role[] {
-  return (["MODERATOR", "USER"] as Role[]).filter((r) => canViewAs(actual, r));
+  return (["TRUSTED", "MODERATOR", "USER"] as Role[]).filter((r) => canViewAs(actual, r));
 }
 
 export function isRole(value: unknown): value is Role {
-  return value === "USER" || value === "MODERATOR" || value === "ADMIN";
+  return value === "USER" || value === "MODERATOR" || value === "TRUSTED" || value === "ADMIN";
 }

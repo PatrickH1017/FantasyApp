@@ -59,7 +59,7 @@ export type StaffMember = {
   id: string;
   displayName: string;
   email: string | null;
-  role: "ADMIN" | "MODERATOR";
+  role: "ADMIN" | "TRUSTED" | "MODERATOR";
   createdAt: Date;
   bannedAt: Date | null;
   threadCount: number;
@@ -71,9 +71,11 @@ export type StaffMember = {
  * Everyone with powers: the stored moderators plus the accounts whose email is in
  * ADMIN_EMAIL (admin is never stored — see resolveRole). Admins first, then mods by name.
  */
+const STAFF_ORDER: Record<StaffMember["role"], number> = { ADMIN: 0, TRUSTED: 1, MODERATOR: 2 };
+
 export async function listStaff(): Promise<StaffMember[]> {
   const rows = await prisma.user.findMany({
-    where: { OR: [{ role: "MODERATOR" }, ...(env.adminEmails.length ? [{ email: { in: env.adminEmails } }] : [])] },
+    where: { OR: [{ role: { in: ["MODERATOR", "TRUSTED"] } }, ...(env.adminEmails.length ? [{ email: { in: env.adminEmails } }] : [])] },
     orderBy: { displayName: "asc" },
     select: {
       id: true,
@@ -98,7 +100,7 @@ export async function listStaff(): Promise<StaffMember[]> {
       ticketCount: u._count.modTickets,
     }))
     .filter((u): u is StaffMember => u.role !== "USER")
-    .sort((a, b) => (a.role === b.role ? a.displayName.localeCompare(b.displayName) : a.role === "ADMIN" ? -1 : 1));
+    .sort((a, b) => STAFF_ORDER[a.role] - STAFF_ORDER[b.role] || a.displayName.localeCompare(b.displayName));
 }
 
 /** Admin emails that have no account yet — they'd become admins the moment they sign up. */
