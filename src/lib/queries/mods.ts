@@ -2,6 +2,8 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import { env } from "@/lib/env";
+import { resolveRole } from "@/lib/auth";
 
 const authorSelect = { select: { id: true, displayName: true, role: true } } as const;
 
@@ -51,4 +53,58 @@ export async function getModTicket(id: string): Promise<ModTicketDetail | null> 
   });
   if (!t) return null;
   return { ...t, commentCount: t.comments.length };
+}
+
+export type StaffMember = {
+  id: string;
+  displayName: string;
+  email: string | null;
+  role: "ADMIN" | "MODERATOR";
+  createdAt: Date;
+  bannedAt: Date | null;
+  threadCount: number;
+  commentCount: number;
+  ticketCount: number;
+};
+
+/**
+ * Everyone with powers: the stored moderators plus the accounts whose email is in
+ * ADMIN_EMAIL (admin is never stored — see resolveRole). Admins first, then mods by name.
+ */
+export async function listStaff(): Promise<StaffMember[]> {
+  const rows = await prisma.user.findMany({
+    where: { OR: [{ role: "MODERATOR" }, ...(env.adminEmails.length ? [{ email: { in: env.adminEmails } }] : [])] },
+    orderBy: { displayName: "asc" },
+    select: {
+      id: true,
+      displayName: true,
+      email: true,
+      role: true,
+      createdAt: true,
+      bannedAt: true,
+      _count: { select: { threads: true, comments: true, modTickets: true } },
+    },
+  });
+  return rows
+    .map((u) => ({
+      id: u.id,
+      displayName: u.displayName,
+      email: u.email,
+      role: resolveRole(u),
+      createdAt: u.createdAt,
+      bannedAt: u.bannedAt,
+      threadCount: u._count.threads,
+      commentCount: u._count.comments,
+      ticketCount: u._count.modTickets,
+    }))
+    .filter((u): u is StaffMember => u.role !== "USER")
+    .sort((a, b) => (a.role === b.role ? a.displayName.localeCompare(b.displayName) : a.role === "ADMIN" ? -1 : 1));
+}
+
+/** Admin emails that have no account yet — they'd become admins the moment they sign up. */
+export async function pendingAdminEmails(): Promise<string[]> {
+  if (env.adminEmails.length === 0) return [];
+  const existing = await prisma.user.findMany({ where: { email: { in: env.adminEmails } }, select: { email: true } });
+  const have = new Set(existing.map((u) => u.email));
+  return env.adminEmails.filter((e) => !have.has(e));
 }

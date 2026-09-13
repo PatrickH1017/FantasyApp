@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { threadPath } from "@/lib/thread-path";
+import { TabLink } from "@/components/TabLink";
 import { notFound } from "next/navigation";
 import { FollowButton } from "@/components/FollowButton";
 import { BanToggle, ModeratorToggle, RoleBadge } from "@/components/ModerationControls";
@@ -111,16 +112,16 @@ export default async function ProfilePage({ params, searchParams }: Props) {
 
       <nav className="mb-3 flex gap-4 border-b border-edge" aria-label="Profile sections">
         {tabs.map((t) => (
-          <Link
+          <TabLink
             key={t.value}
             href={t.value === "threads" ? basePath : `${basePath}?tab=${t.value}`}
-            aria-current={tab === t.value ? "page" : undefined}
+            current={tab === t.value}
             className={`-mb-px border-b-2 px-1 pb-2 text-sm font-medium ${
               tab === t.value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
             }`}
           >
             {t.label} <span className="text-xs text-muted">{t.count}</span>
-          </Link>
+          </TabLink>
         ))}
       </nav>
 

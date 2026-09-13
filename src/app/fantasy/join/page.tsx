@@ -1,6 +1,7 @@
 import { requireFantasyAdmin } from "@/lib/fantasy/gate";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { TabLink } from "@/components/TabLink";
 import { listInvitedLeagues, listOpenLeagues, type JoinableLeague } from "@/lib/queries/fantasy";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -33,14 +34,14 @@ export default async function JoinPage({ searchParams }: Props) {
             ["invited", `Invited${invited.length ? ` (${invited.length})` : ""}`],
           ] as const
         ).map(([value, label]) => (
-          <Link
+          <TabLink
             key={value}
             href={value === "open" ? "/fantasy/join" : "/fantasy/join?tab=invited"}
-            aria-current={tab === value ? "page" : undefined}
+            current={tab === value}
             className={`-mb-px border-b-2 px-1 pb-2 text-sm font-medium ${tab === value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`}
           >
             {label}
-          </Link>
+          </TabLink>
         ))}
       </nav>
 

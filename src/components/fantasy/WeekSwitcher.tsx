@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { TabLink } from "@/components/TabLink";
 
 type Props = {
   /** Every week the season has, in order. */
@@ -27,9 +27,9 @@ export function WeekSwitcher({ weeks, week, regularSeasonWeeks, hrefFor, note }:
           ‹
         </span>
       ) : (
-        <Link href={hrefFor(prev)} aria-label={`Previous: ${label(prev)}`} className={`${arrow} text-muted hover:border-accent hover:text-fg`}>
+        <TabLink href={hrefFor(prev)} aria-label={`Previous: ${label(prev)}`} className={`${arrow} text-muted hover:border-accent hover:text-fg`}>
           ‹
-        </Link>
+        </TabLink>
       )}
       <div className="min-w-0 flex-1 text-center">
         <div className="text-sm font-semibold">{label(week)}</div>
@@ -40,9 +40,9 @@ export function WeekSwitcher({ weeks, week, regularSeasonWeeks, hrefFor, note }:
           ›
         </span>
       ) : (
-        <Link href={hrefFor(next)} aria-label={`Next: ${label(next)}`} className={`${arrow} text-muted hover:border-accent hover:text-fg`}>
+        <TabLink href={hrefFor(next)} aria-label={`Next: ${label(next)}`} className={`${arrow} text-muted hover:border-accent hover:text-fg`}>
           ›
-        </Link>
+        </TabLink>
       )}
     </div>
   );

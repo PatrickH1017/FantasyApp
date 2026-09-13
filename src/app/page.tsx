@@ -2,6 +2,7 @@ import Link from "next/link";
 import { PlayerList } from "@/components/PlayerList";
 import { TeamFeed } from "@/components/TeamFeed";
 import { NewThreadForm } from "@/components/NewThreadForm";
+import { TabLink } from "@/components/TabLink";
 import { ThreadList } from "@/components/ThreadList";
 import { MatchupCard } from "@/components/fantasy/MatchupCard";
 import { TrendingStrip } from "@/components/TrendingStrip";
@@ -35,10 +36,10 @@ function WindowPills({ topWindow }: { topWindow: TopWindow }) {
   return (
     <div className="flex shrink-0 gap-0.5 sm:gap-1" role="group" aria-label="Time window">
       {TOP_WINDOWS.map((w) => (
-        <Link
+        <TabLink
           key={w.value}
           href={w.value === "week" ? "/" : `/?top=${w.value}`}
-          aria-pressed={topWindow === w.value}
+          pressed={topWindow === w.value}
           className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs sm:px-2.5 ${
             topWindow === w.value ? "bg-accent text-accent-fg" : "text-muted hover:bg-hover hover:text-fg"
           }`}
@@ -52,7 +53,7 @@ function WindowPills({ topWindow }: { topWindow: TopWindow }) {
           ) : (
             w.label
           )}
-        </Link>
+        </TabLink>
       ))}
     </div>
   );
@@ -153,16 +154,16 @@ export default async function HomePage({ searchParams }: Props) {
               { value: "news", label: "News & Injury", href: "/?posts=news" },
               ...(matchesTab ? [{ value: "matches", label: "Top matches", href: "/?posts=matches" }] : []),
             ].map((t) => (
-              <Link
+              <TabLink
                 key={t.value}
                 href={t.href}
-                aria-current={postsTab === t.value ? "page" : undefined}
+                current={postsTab === t.value}
                 className={`-mb-px whitespace-nowrap border-b-2 px-0.5 pb-2 text-xs font-semibold uppercase tracking-wide sm:px-1 sm:text-sm ${
                   postsTab === t.value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
                 }`}
               >
                 {t.label}
-              </Link>
+              </TabLink>
             ))}
           </nav>
           {/* Right side on wider screens: the time-window pills (Top) or a hint. On a phone

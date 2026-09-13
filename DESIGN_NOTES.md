@@ -186,6 +186,15 @@ cookie can't escalate. `SessionUser.role` is the effective (lowered) role every 
 `SessionUser.actualRole` is the real one, so the switch always offers the way back. Signing
 out clears it. Bearer (app) requests have no cookie and are unaffected.
 
+**Tabs swap in place (2026-09-12):** every tab-shaped link — homepage posts tabs and window
+pills, a player's Top/Recent, profile tabs, the league nav, week arrows, mod room and join
+tabs — goes through `TabLink`, which renders a real `<a>` (works without JS, middle-click
+still opens a tab) but on a plain click pushes inside a `startTransition` with
+`scroll: false`. `<Link scroll={false}>` alone wasn't enough: the router still swaps in the
+route's loading skeleton, the page briefly gets short, and the browser clamps the scroll to
+the top anyway. A transition keeps the current content on screen until the new list is
+ready, so the position holds.
+
 **The moderators' room (built 2026-09-12, owner's request):** `/mods` is a private ticket
 board for mods and admins — how to handle a situation, an idea for the site, a request for
 an admin's help. `ModTicket` (open/resolved) + `ModTicketComment`; any mod can resolve or
@@ -193,6 +202,11 @@ reopen, the author or an admin can delete. Gated like the fantasy preview (`requ
 first on every page and in `generateMetadata`, so a visitor's 404 carries no title), excluded
 from robots, linked as "🛠 Mods" in the header for mods and admins. Moderators can also open
 the fantasy preview now (to look around; the write actions still check the admin).
+
+**Staff list:** `/mods/staff` (admins only, linked from the mod room) lists everyone with
+powers — admins from `ADMIN_EMAIL` first, then moderators, each with their email, join date
+and activity, and a "Remove moderator" button. Admin emails with no account yet are listed
+separately, since whoever signs up with one becomes an admin.
 
 **Not yet:** an audit log of moderator actions and a moderation queue. The
 natural next step is a `ModerationEvent` table written from `actions/moderation.ts`.

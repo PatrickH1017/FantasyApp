@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { TabLink } from "@/components/TabLink";
 import type { ThreadSort, TopWindow } from "@/lib/validation";
 
 type Props = {
@@ -16,15 +16,15 @@ const WINDOWS: { value: TopWindow; label: string }[] = [
 /** Top / Recent tabs, plus a time-window picker that only applies to Top. Pure links, so it works without JS. */
 export function SortTabs({ basePath, sort, window }: Props) {
   const tab = (value: ThreadSort, label: string) => (
-    <Link
+    <TabLink
       href={value === "top" ? `${basePath}?sort=top&t=${window}` : `${basePath}?sort=recent`}
-      aria-current={sort === value ? "page" : undefined}
+      current={sort === value}
       className={`-mb-px border-b-2 px-1 pb-2 text-sm font-medium ${
         sort === value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
       }`}
     >
       {label}
-    </Link>
+    </TabLink>
   );
 
   return (
@@ -36,16 +36,16 @@ export function SortTabs({ basePath, sort, window }: Props) {
       {sort === "top" && (
         <div className="mb-2 flex gap-1" role="group" aria-label="Time window">
           {WINDOWS.map((w) => (
-            <Link
+            <TabLink
               key={w.value}
               href={`${basePath}?sort=top&t=${w.value}`}
-              aria-pressed={window === w.value}
+              pressed={window === w.value}
               className={`rounded-full px-2.5 py-0.5 text-xs ${
                 window === w.value ? "bg-accent text-accent-fg" : "text-muted hover:bg-hover hover:text-fg"
               }`}
             >
               {w.label}
-            </Link>
+            </TabLink>
           ))}
         </div>
       )}

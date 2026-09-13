@@ -4,8 +4,8 @@
 // My Team / Players / Settings. Scrolls sideways on a phone. Which item is "current" is
 // worked out from the path, so it needs no props beyond the league.
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { TabLink } from "@/components/TabLink";
 import { ManagerViewToggle } from "@/components/fantasy/ManagerViewToggle";
 import type { LeagueNavData } from "@/lib/queries/fantasy";
 
@@ -66,16 +66,16 @@ export function LeagueNav({ league }: { league: LeagueNavData }) {
         {items.map((item) => {
           const active = item.current(pathname);
           return (
-            <Link
+            <TabLink
               key={item.label}
               href={item.href}
-              aria-current={active ? "page" : undefined}
+              current={active}
               className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
                 active ? "border-accent text-fg" : `border-transparent hover:text-fg ${item.emphasis ? "text-accent" : "text-muted"}`
               }`}
             >
               {item.label}
-            </Link>
+            </TabLink>
           );
         })}
       </div>

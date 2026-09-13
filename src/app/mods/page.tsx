@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { NewTicketForm } from "@/components/ModRoomForms";
+import { TabLink } from "@/components/TabLink";
 import { RoleBadge } from "@/components/ModerationControls";
 import { RelativeTime } from "@/components/RelativeTime";
 import { plural } from "@/lib/format";
 import { requireModerator } from "@/lib/mods/gate";
+import { isAdmin } from "@/lib/permissions";
 import { countModTickets, listModTickets } from "@/lib/queries/mods";
 
 export const dynamic = "force-dynamic";
@@ -19,15 +21,22 @@ type Props = { searchParams: Promise<{ show?: string }> };
 
 /** The moderators' room: a private board for tickets between mods and admins. */
 export default async function ModRoomPage({ searchParams }: Props) {
-  await requireModerator();
+  const user = await requireModerator();
   const show = (await searchParams).show === "resolved" ? "RESOLVED" : "OPEN";
   const [tickets, counts] = await Promise.all([listModTickets(show), countModTickets()]);
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
-      <header className="mb-5">
-        <h1 className="text-2xl font-bold">🛠 Mod room</h1>
-        <p className="mt-1 text-sm text-muted">Only moderators and admins can see this. Raise anything: how to handle a situation, an idea for the site, or something you need an admin to do.</p>
+      <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold">🛠 Mod room</h1>
+          <p className="mt-1 text-sm text-muted">Only moderators and admins can see this. Raise anything: how to handle a situation, an idea for the site, or something you need an admin to do.</p>
+        </div>
+        {isAdmin(user) && (
+          <Link href="/mods/staff" className="shrink-0 rounded-lg border border-edge bg-card px-3 py-1.5 text-sm font-medium hover:border-accent">
+            Staff list
+          </Link>
+        )}
       </header>
 
       <NewTicketForm />
@@ -39,9 +48,9 @@ export default async function ModRoomPage({ searchParams }: Props) {
             ["RESOLVED", `Resolved (${counts.resolved})`, "/mods?show=resolved"],
           ] as const
         ).map(([value, label, href]) => (
-          <Link key={value} href={href} aria-current={show === value ? "page" : undefined} className={`-mb-px border-b-2 px-1 pb-2 text-sm font-medium ${show === value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`}>
+          <TabLink key={value} href={href} current={show === value} className={`-mb-px border-b-2 px-1 pb-2 text-sm font-medium ${show === value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`}>
             {label}
-          </Link>
+          </TabLink>
         ))}
       </nav>
 
