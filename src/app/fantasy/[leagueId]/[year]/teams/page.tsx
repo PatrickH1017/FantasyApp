@@ -1,24 +1,24 @@
-import { requireFantasyAdmin } from "@/lib/fantasy/gate";
+import { requireLeagueView } from "@/lib/fantasy/gate";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import { pointsLabel, recordLabel } from "@/lib/fantasy/history";
-import { listSeasonTeams } from "@/lib/queries/fantasy";
+import { listSeasonTeams, reigningChampionTeamId } from "@/lib/queries/fantasy";
 
 type Props = { params: Promise<{ leagueId: string; year: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  await requireFantasyAdmin();
-  const { year } = await params;
+  const { leagueId, year } = await params;
+  await requireLeagueView(leagueId);
   return { title: `Teams · ${year}` };
 }
 
 /** Every team in the season — who owns it, how it's doing, and the way into its roster. */
 export default async function TeamsPage({ params }: Props) {
-  const user = await requireFantasyAdmin();
   const { leagueId, year } = await params;
-  const data = await listSeasonTeams(leagueId, Number(year));
+  const { user } = await requireLeagueView(leagueId);
+  const [data, championTeamId] = await Promise.all([listSeasonTeams(leagueId, Number(year)), reigningChampionTeamId(leagueId, Number(year))]);
   if (!data) notFound();
   const showRoster = !data.imported && data.status !== "SETUP";
 
@@ -30,11 +30,11 @@ export default async function TeamsPage({ params }: Props) {
       </header>
       <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
         {data.teams.map((t) => {
-          const mine = t.owner?.id === user.id;
+          const mine = user !== null && t.owner?.id === user.id;
           return (
             <li key={t.id}>
               <Link href={`/fantasy/${leagueId}/${year}/teams/${t.id}`} className="flex items-center gap-3 px-3 py-2.5 hover:bg-hover">
-                <TeamBadge team={t} size={32} />
+                <TeamBadge team={t} size={32} champion={t.teamId === championTeamId} />
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">
                     {t.isChampion && "🏆 "}

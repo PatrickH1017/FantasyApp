@@ -53,7 +53,9 @@ export function LeagueNav({ league }: { league: LeagueNavData }) {
         emphasis: league.pendingTrades > 0,
       });
     }
-    if (s!.hasDraft || s!.status === "SETUP") {
+    // The draft room and settings are staff-only pages; a visitor reading the demo would
+    // just hit a 404, so they don't go in the bar.
+    if (league.staff && (s!.hasDraft || s!.status === "SETUP")) {
       items.push({
         label: s!.status === "DRAFTING" ? "Draft room" : "Draft",
         href: `${seasonBase}/draft`,
@@ -64,7 +66,9 @@ export function LeagueNav({ league }: { league: LeagueNavData }) {
   }
   items.push({ label: "History", href: `${base}#history`, current: () => false });
   // Settings is the commissioner's page; a manager sees the read-only version of it.
-  items.push({ label: "Settings", href: `${base}/settings`, current: (p) => p.startsWith(`${base}/settings`) || p.startsWith(`${base}/import`) });
+  if (league.staff) {
+    items.push({ label: "Settings", href: `${base}/settings`, current: (p) => p.startsWith(`${base}/settings`) || p.startsWith(`${base}/import`) });
+  }
 
   return (
     // The tabs scroll sideways; the manager-view toggle sits outside that strip so it is

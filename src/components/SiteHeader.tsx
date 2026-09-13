@@ -2,12 +2,16 @@ import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
 import { countUnreadNotifications } from "@/lib/queries/notifications";
 import { SearchBox } from "@/components/SearchBox";
+import { showcaseLeagueId } from "@/lib/fantasy/gate";
+import { canModerate } from "@/lib/permissions";
 import { UserMenu } from "@/components/UserMenu";
 import { Suspense } from "react";
 
 export async function SiteHeader() {
   const user = await getCurrentUser();
-  const unreadCount = user ? await countUnreadNotifications(user.id) : 0;
+  const [unreadCount, demo] = await Promise.all([user ? countUnreadNotifications(user.id) : 0, showcaseLeagueId()]);
+  // Staff reach the preview from the user menu; everyone else gets a plain link to the demo.
+  const demoLink = !canModerate(user) && demo !== null;
 
   return (
     <header className="sticky top-0 z-10 border-b border-edge bg-card/95 backdrop-blur">
@@ -25,6 +29,11 @@ export async function SiteHeader() {
         >
           🏆 League Winner
         </Link>
+        {demoLink && (
+          <Link href="/fantasy" className="hidden rounded-md px-2 py-1 text-sm font-medium text-muted hover:bg-hover hover:text-fg sm:inline">
+            🏟️ Fantasy
+          </Link>
+        )}
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           {/* useSearchParams needs a Suspense boundary in a server-rendered header. */}
           <Suspense fallback={null}>

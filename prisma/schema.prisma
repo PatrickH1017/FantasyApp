@@ -478,6 +478,9 @@ model FantasyLeague {
   // openJoin — who can JOIN it: anyone while there's room (listed on the "Open leagues"
   //   tab of /fantasy/join) or invite only (targeted invite / invite link).
   isPublic           Boolean               @default(false)
+  // The one league anybody may look at: the public demo of how hosting works. Read-only
+  // for everyone but staff — every fantasy write action checks the admin regardless.
+  showcase           Boolean               @default(false)
   openJoin           Boolean               @default(false)
   maxTeams           Int                   @default(12)
   // Roster construction. Plain columns: standard lineups don't need infinite flexibility.

@@ -10,7 +10,8 @@ import { isAdmin } from "@/lib/permissions";
 import { FANTASY_VIEW_COOKIE } from "@/lib/session-cookie";
 
 export type LeagueViewer = {
-  userId: string;
+  /** Null for a signed-out visitor reading the public demo. */
+  userId: string | null;
   /** Would run the league if not in manager view: the admin, or the commissioner. */
   isCommissioner: boolean;
   managerView: boolean;
@@ -22,8 +23,8 @@ export async function managerViewOn(): Promise<boolean> {
   return (await cookies()).get(FANTASY_VIEW_COOKIE)?.value === "manager";
 }
 
-export async function leagueViewer(user: SessionUser, league: { commissionerId: string }): Promise<LeagueViewer> {
-  const isCommissioner = isAdmin(user) || user.id === league.commissionerId;
+export async function leagueViewer(user: SessionUser | null, league: { commissionerId: string }): Promise<LeagueViewer> {
+  const isCommissioner = user !== null && (isAdmin(user) || user.id === league.commissionerId);
   const managerView = isCommissioner && (await managerViewOn());
-  return { userId: user.id, isCommissioner, managerView, canRun: isCommissioner && !managerView };
+  return { userId: user?.id ?? null, isCommissioner, managerView, canRun: isCommissioner && !managerView };
 }

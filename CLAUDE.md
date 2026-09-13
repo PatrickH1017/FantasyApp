@@ -65,9 +65,13 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   Phones get a fixed bottom tab bar (`MobileTabBar`); pages need no extra bottom padding
   (the layout adds it). The manifest/icons come from `src/app/manifest.ts` + `npm run icons`.
   Stacked cards, big tap targets, no hover-only affordances. Check layouts at 375px.
-- Fantasy hosting (`/fantasy`, DESIGN_NOTES §9) is admin-only until next season: every page
-  under it calls `requireFantasyAdmin()` *before fetching anything* (a layout-only gate
-  leaks page data through streaming). Rules are pure in `src/lib/fantasy/*` with tests;
+- Fantasy hosting (`/fantasy`, DESIGN_NOTES §9) is staff-only *except* the one league
+  flagged `showcase` — a read-only public demo. Management pages (settings, import, draft)
+  call `requireFantasyAdmin()`; the read-only ones call `requireLeagueView(leagueId)`,
+  which returns `{ user, staff, demo }` and 404s a visitor anywhere but the demo. Either
+  way it happens *before fetching anything* (a layout-only gate leaks page data through
+  streaming), and every write action still starts with the admin check, which is what makes
+  the demo read-only by construction. `npm run demo-league` rebuilds the demo. Rules are pure in `src/lib/fantasy/*` with tests;
   `service.ts` is the lifecycle and must stay free of `server-only` (it runs from tsx).
   Standings tiebreaks must be deterministic — never a pairwise head-to-head comparator.
   Weekly scoring reads `PlayerWeekStat`; two writers fill it — `simulate.ts` and the stats

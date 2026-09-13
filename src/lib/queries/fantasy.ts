@@ -906,6 +906,20 @@ export async function countIncomingTrades(teamSeasonId: string): Promise<number>
   return prisma.fantasyTradeOffer.count({ where: { toTeamSeasonId: teamSeasonId, status: "PENDING" } });
 }
 
+/**
+ * The franchise that won the season before this one — the crown on a scoreboard. Reads the
+ * most recent *earlier* season that actually crowned someone, so a league that skipped a
+ * year (or imported its history) still shows the right team.
+ */
+export async function reigningChampionTeamId(leagueId: string, year: number): Promise<string | null> {
+  const season = await prisma.fantasyLeagueSeason.findFirst({
+    where: { leagueId, year: { lt: year }, teamSeasons: { some: { isChampion: true } } },
+    orderBy: { year: "desc" },
+    select: { teamSeasons: { where: { isChampion: true }, select: { teamId: true }, take: 1 } },
+  });
+  return season?.teamSeasons[0]?.teamId ?? null;
+}
+
 export type PlayoffLine = {
   /** The week being played; the answer only means anything late in the season. */
   week: number;
@@ -957,6 +971,8 @@ export type LeagueNavData = {
   /** Filled in by the layout: the viewer runs this league (admin or commissioner). */
   isCommissioner?: boolean;
   managerView?: boolean;
+  /** Filled in by the layout: staff, so the management tabs are worth showing. */
+  staff?: boolean;
   /** The season the nav points at: the one under way, else the latest played/imported. */
   season: { year: number; status: string; imported: boolean; hasDraft: boolean } | null;
   /** The viewer's team in that season, if they own one. */

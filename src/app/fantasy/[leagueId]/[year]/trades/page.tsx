@@ -1,4 +1,4 @@
-import { requireFantasyAdmin } from "@/lib/fantasy/gate";
+import { requireLeagueView } from "@/lib/fantasy/gate";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,8 +19,8 @@ type Props = {
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  await requireFantasyAdmin();
-  const { year } = await params;
+  const { leagueId, year } = await params;
+  await requireLeagueView(leagueId);
   return { title: `Trades · ${year}` };
 }
 
@@ -38,14 +38,14 @@ const STATUS: Record<TradeOfferView["status"], string> = {
  * moves the players, and the rules are checked again at that moment.
  */
 export default async function TradesPage({ params, searchParams }: Props) {
-  const user = await requireFantasyAdmin();
   const { leagueId, year } = await params;
+  const { user } = await requireLeagueView(leagueId);
   const sp = await searchParams;
   const [season, league] = await Promise.all([listSeasonTeams(leagueId, Number(year)), getLeague(leagueId)]);
   if (!season || !league) notFound();
 
   const { canRun: canRunAny } = await leagueViewer(user, { commissionerId: league.commissioner.id });
-  const mine = season.teams.find((t) => t.owner?.id === user.id);
+  const mine = user === null ? undefined : season.teams.find((t) => t.owner?.id === user.id);
   const requested = sp.team ? season.teams.find((t) => t.id === sp.team) : undefined;
   const acting = requested && canRunAny ? requested : mine;
   const underway = season.status === "IN_SEASON" || season.status === "PLAYOFFS";

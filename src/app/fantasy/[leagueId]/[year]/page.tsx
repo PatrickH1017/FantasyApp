@@ -1,4 +1,4 @@
-import { requireFantasyAdmin } from "@/lib/fantasy/gate";
+import { requireLeagueView } from "@/lib/fantasy/gate";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,13 +9,13 @@ import { RunSeasonPanel, seasonProgress } from "@/components/fantasy/RunSeasonPa
 import { pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { computeStandings, gameLines } from "@/lib/fantasy/standings";
 import { leagueViewer } from "@/lib/fantasy/viewer";
-import { getSeason, type SeasonView } from "@/lib/queries/fantasy";
+import { getSeason, type SeasonView, reigningChampionTeamId } from "@/lib/queries/fantasy";
 
 type Props = { params: Promise<{ leagueId: string; year: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  await requireFantasyAdmin();
   const { leagueId, year } = await params;
+  await requireLeagueView(leagueId);
   const season = await getSeason(leagueId, Number(year));
   return { title: season ? `${season.league.name} ${season.year}` : "Season" };
 }
@@ -31,13 +31,14 @@ const STEP_LABEL: Record<(typeof STEPS)[number], string> = {
 
 /** Standings: where the season stands and, for the commissioner, what to run next. Games live on the Scoreboard tab. */
 export default async function SeasonPage({ params }: Props) {
-  const user = await requireFantasyAdmin();
   const { leagueId, year } = await params;
+  const { user } = await requireLeagueView(leagueId);
   const season = await getSeason(leagueId, Number(year));
   if (!season) notFound();
   const { canRun } = await leagueViewer(user, { commissionerId: season.commissionerId });
   if (season.imported) return <ImportedSeasonPage season={season} leagueId={leagueId} canRun={canRun} />;
 
+  const championTeamId = await reigningChampionTeamId(leagueId, season.year);
   const teamById = new Map(season.teams.map((t) => [t.id, t]));
   const nameOf = (id: string) => teamById.get(id)?.name ?? "?";
   const { playoffSize } = seasonProgress(season);
@@ -103,14 +104,14 @@ export default async function SeasonPage({ params }: Props) {
                 {standings.map((s) => {
                   const t = teamById.get(s.teamId)!;
                   const inPlayoffs = s.rank <= playoffSize;
-                  const mine = t.owner?.id === user.id;
+                  const mine = user !== null && t.owner?.id === user.id;
                   const lines = gameLines(s.teamId, season.matchups, nameOf, season.currentWeek);
                   return (
                     <tr key={s.teamId} className={inPlayoffs && season.status === "IN_SEASON" ? "" : "text-muted"}>
                       <td className="px-3 py-2 align-top tabular-nums">{s.rank}</td>
                       <td className="px-2 py-2">
                         <div className="flex items-center gap-2">
-                          <TeamBadge team={t} size={22} />
+                          <TeamBadge team={t} size={22} champion={t.teamId === championTeamId} />
                           <TeamLink team={t} leagueId={leagueId} year={season.year} />
                           {t.isChampion && " 🏆"}
                           {mine && <span className="ml-2 rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-accent">you</span>}

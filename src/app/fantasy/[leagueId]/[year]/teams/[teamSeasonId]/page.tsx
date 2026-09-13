@@ -1,4 +1,4 @@
-import { requireFantasyAdmin } from "@/lib/fantasy/gate";
+import { requireLeagueView } from "@/lib/fantasy/gate";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,7 +11,7 @@ import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import { TeamBadgePicker } from "@/components/fantasy/TeamBadgePicker";
 import { TeamHeaderStrip } from "@/components/fantasy/TeamHeaderStrip";
 import { BestLineupButton, PlayoffPeek } from "@/components/fantasy/RosterTools";
-import { countIncomingTrades, getLineupView, getPlayoffLine, getTeamHeader, getTeamRoster, listSeasonRosters, myTeamSeason } from "@/lib/queries/fantasy";
+import { countIncomingTrades, getLineupView, getPlayoffLine, getTeamHeader, getTeamRoster, listSeasonRosters, myTeamSeason, reigningChampionTeamId } from "@/lib/queries/fantasy";
 import { ordinal, pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { positionLabel } from "@/lib/fantasy/positions";
 import { sortRoster } from "@/lib/roster";
@@ -23,21 +23,22 @@ type Props = {
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  await requireFantasyAdmin();
-  const team = await getTeamRoster((await params).teamSeasonId);
+  const { leagueId, teamSeasonId } = await params;
+  await requireLeagueView(leagueId);
+  const team = await getTeamRoster(teamSeasonId);
   return { title: team ? team.teamSeason.name : "Team" };
 }
 
 export default async function TeamSeasonPage({ params, searchParams }: Props) {
-  const user = await requireFantasyAdmin();
   const { leagueId, year, teamSeasonId } = await params;
+  const { user } = await requireLeagueView(leagueId);
   const sp = await searchParams;
   const data = await getTeamRoster(teamSeasonId);
   if (!data || data.season.leagueId !== leagueId) notFound();
   const { teamSeason: t, roster, season, scoredWeeks } = data;
   const { canRun } = await leagueViewer(user, { commissionerId: season.commissionerId });
   // Your own team, or the commissioner's hand on any team.
-  const canManage = canRun || t.owner?.id === user.id;
+  const canManage = canRun || (user !== null && t.owner?.id === user.id);
   const byLineup = sortRoster(roster.map((r) => ({ ...r.player, entry: r })));
 
   const underway = season.status === "IN_SEASON" || season.status === "PLAYOFFS";
@@ -48,17 +49,18 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
   const currentWeek = underway ? (weeks.find((w) => !scoredWeeks.includes(w)) ?? totalWeeks) : (scoredWeeks.at(-1) ?? 1);
   const requested = Number.parseInt(sp.week ?? "", 10);
   const week = Number.isInteger(requested) && requested >= 1 && requested <= totalWeeks ? requested : currentWeek;
-  const [lineup, rosters, header, offersWaiting, myTeamSeasonId, playoffLine] = await Promise.all([
+  const [lineup, rosters, header, offersWaiting, myTeamSeasonId, playoffLine, championTeamId] = await Promise.all([
     underway || (season.status === "COMPLETE" && !season.imported) ? getLineupView(teamSeasonId, week) : null,
     underway ? listSeasonRosters(season.id) : [],
     season.imported ? null : getTeamHeader(teamSeasonId),
     underway ? countIncomingTrades(teamSeasonId) : 0,
-    underway ? myTeamSeason(season.id, user.id) : null,
+    underway && user ? myTeamSeason(season.id, user.id) : null,
     underway ? getPlayoffLine(teamSeasonId) : null,
+    reigningChampionTeamId(leagueId, Number(year)),
   ]);
   // The playoff answer only goes up once the race is real — before that it's noise.
   const showPlayoffs = playoffLine !== null && playoffLine.week >= 10;
-  const isMine = t.owner?.id === user.id;
+  const isMine = user !== null && t.owner?.id === user.id;
   // You can only offer a trade if you have a team to trade from (or run the league).
   const canTrade = underway && (myTeamSeasonId !== null || canRun);
   const tradesHref = `/fantasy/${leagueId}/${year}/trades`;
@@ -71,7 +73,7 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
         ← {year} season
       </Link>
       <header className="mt-1 mb-5 flex items-start gap-3">
-        <TeamBadge team={t} size={44} />
+        <TeamBadge team={t} size={44} champion={t.teamId === championTeamId} />
         <div className="min-w-0">
         <h1 className="text-2xl font-bold">
           {t.isChampion && "🏆 "}

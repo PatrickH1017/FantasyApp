@@ -7,19 +7,21 @@ import type { SessionUser } from "@/lib/auth";
 type Props = {
   user: SessionUser | null;
   unreadCount: number;
+  /** Whether /fantasy has anything to show this person — staff, or a public demo. */
+  fantasy: boolean;
 };
 
 /**
  * Phone navigation: a fixed bottom tab bar, the way apps do it. Hidden from `sm` up, where
  * the header carries the same links. Sits above the home indicator on notched phones.
  */
-export function MobileTabBar({ user, unreadCount }: Props) {
+export function MobileTabBar({ user, unreadCount, fantasy }: Props) {
   const pathname = usePathname();
   const signInHref = `/welcome?next=${encodeURIComponent(pathname)}`;
 
-  // Fantasy shows only for the people who can open it (admins and moderators while it's a
-  // preview); everyone else keeps the four-tab bar.
-  const canSeeFantasy = user?.role === "ADMIN" || user?.role === "MODERATOR";
+  // Fantasy shows for anyone who has something to open: staff get the preview, everyone
+  // else the demo league.
+  const canSeeFantasy = fantasy;
   const tabs: { href: string; label: string; icon: string; active: boolean; badge?: number }[] = [
     { href: "/", label: "Players", icon: "🏈", active: pathname === "/" || pathname.startsWith("/players") },
     ...(canSeeFantasy ? [{ href: "/fantasy", label: "Fantasy", icon: "🏟️", active: pathname.startsWith("/fantasy") }] : []),

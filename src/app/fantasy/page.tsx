@@ -1,3 +1,7 @@
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
+import { canModerate } from "@/lib/permissions";
+import { showcaseLeagueId } from "@/lib/fantasy/gate";
 import { requireFantasyAdmin } from "@/lib/fantasy/gate";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -6,7 +10,6 @@ import { plural } from "@/lib/format";
 import { listMyLeagues } from "@/lib/queries/fantasy";
 
 export async function generateMetadata(): Promise<Metadata> {
-  await requireFantasyAdmin();
   return { title: "Fantasy leagues" };
 }
 
@@ -19,6 +22,12 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export default async function FantasyHomePage() {
+  // A visitor has no leagues of their own to list — send them straight to the demo.
+  const viewer = await getCurrentUser();
+  if (!viewer || !canModerate(viewer)) {
+    const demo = await showcaseLeagueId();
+    if (demo) redirect(`/fantasy/${demo}`);
+  }
   const user = await requireFantasyAdmin();
   const leagues = await listMyLeagues(user.id);
   return (

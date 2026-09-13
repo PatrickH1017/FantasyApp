@@ -839,6 +839,32 @@ are settled:
   Analyst draws its own "A"; Verified is a check. Two pills on a profile grant and remove
   them, and `setUserBadge` checks the same rule again server-side.
 
+**The public demo league (2026-09-13).** Fantasy was staff-only; now one league — the one
+flagged `showcase` — is readable by anyone, so a visitor can see what hosting looks like
+instead of taking our word for it. Three pieces: `requireLeagueView(leagueId)` in
+`gate.ts` (staff get everything, everyone else gets the demo, anything else 404s), a
+banner across the top of the section saying in plain words that it's made up and still
+being built, and `npm run demo-league`, which builds it by *driving the real lifecycle* —
+open a season, draft it, score the weeks, play the bracket out — so what people see is the
+product rather than a mock-up. It runs two seasons: last year played to a champion (so the
+league has history and a crown to defend) and this year three weeks in (so the standings
+mean something and a week is still live).
+
+**It is read-only by construction, not by discipline.** No page hides a button and hopes:
+every fantasy Server Action begins with `requireAdmin()`, so a visitor has nothing to
+press even if they find one. The nav simply stops offering the doors that are locked —
+Draft and Settings only appear for staff.
+
+**Crown on the defending champion.** `reigningChampionTeamId(leagueId, year)` finds the
+most recent *earlier* season that crowned someone, and `TeamBadge champion` wears it: the
+scoreboard, standings, teams list, a team's own page and the box score. A league that
+skipped a year still shows the right team.
+
+**Mini-scoreboard on a box score (owner's request).** Both teams, the score each side has
+(the stored total once a week is scored, the starters added up while it's live), the
+margin, and a projected line that reads as a dash until a feed exists — the shape is there
+so the header doesn't move when it arrives.
+
 **Status of the rest: planning only, nothing built.** Owner-submitted list, kept in the owner's own
 HIGH/Moderate/Low grouping plus two items submitted separately (folded into Moderate
 below, since the owner didn't tag them). Each item below is grounded against the current
