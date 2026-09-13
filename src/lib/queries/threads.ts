@@ -2,9 +2,11 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Prisma, UserRole } from "@/generated/prisma/client";
 import type { ThreadSort, TopWindow } from "@/lib/validation";
 import { OFFICIAL_SEED_PREFIXES, seedKind, type SeedKind } from "@/lib/seed-kinds";
+import { resolveRole } from "@/lib/auth";
+import type { Role } from "@/lib/permissions";
 
 /** The viewer's own vote on a thread: +1, -1, or 0 when they haven't voted. */
 export type ViewerVote = 1 | -1 | 0;
@@ -44,8 +46,12 @@ export type PollView = {
 
 export type BadgeView = { badge: string; label: string };
 
-/** Stored role only; the admin badge is resolved where it's rendered (see resolveRole). */
-export type AuthorRole = "USER" | "MODERATOR";
+/**
+ * The role a byline shows. ADMIN isn't stored — it's whoever's email matches ADMIN_EMAIL —
+ * so it's resolved here, on the server, from an email that never leaves this file: the
+ * select fetches it, toSummary maps it away, and only the resolved role is handed out.
+ */
+export type AuthorRole = Role;
 
 export type CommentView = {
   id: string;
@@ -79,7 +85,7 @@ export function threadSelect(viewerId: string | null) {
     seedKey: true,
     sourceUrl: true,
     pinnedAt: true,
-    author: { select: { id: true, displayName: true, role: true, badges: { select: { badge: true, label: true } } } },
+    author: { select: { id: true, displayName: true, role: true, email: true, badges: { select: { badge: true, label: true } } } },
     _count: { select: { comments: true } },
     // Filtered relation: only the viewer's own vote row (0 or 1 rows).
     votes: viewerId
@@ -112,10 +118,18 @@ export function toSummary(row: ThreadRow): ThreadSummary {
     sourceUrl: row.sourceUrl,
     pinnedAt: row.pinnedAt,
     commentCount: row._count.comments,
-    author: row.author,
+    author: toAuthor(row.author),
     viewerVote: v === 1 || v === -1 ? v : 0,
     poll: row.poll ? toPollView(row.poll) : null,
   };
+}
+
+/** Byline shape: the resolved role, and no email past this point. */
+function toAuthor<T extends { id: string; displayName: string; role: UserRole; email: string | null; badges: BadgeView[] }>(
+  author: T | null,
+): ThreadSummary["author"] {
+  if (!author) return null;
+  return { id: author.id, displayName: author.displayName, role: resolveRole(author), badges: author.badges };
 }
 
 export function toPollView(poll: NonNullable<ThreadRow["poll"]>): PollView {
@@ -239,7 +253,7 @@ export async function getThread(
           body: true,
           createdAt: true,
           author: {
-            select: { id: true, displayName: true, role: true, badges: { select: { badge: true, label: true } } },
+            select: { id: true, displayName: true, role: true, email: true, badges: { select: { badge: true, label: true } } },
           },
         },
       },
@@ -249,6 +263,6 @@ export async function getThread(
   return {
     ...toSummary(row),
     body: row.body,
-    comments: row.comments,
+    comments: row.comments.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, author: toAuthor(c.author)! })),
   };
 }

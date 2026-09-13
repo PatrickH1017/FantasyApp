@@ -26,17 +26,32 @@ export function UserBadges({ badges }: { badges: { badge: string; label: string 
   );
 }
 
-/** Small "mod" / "admin" tag next to a name. Renders nothing for regular users. */
-export function RoleBadge({ role }: { role: Role }) {
+/**
+ * The staff mark next to a name: a gold crown for the admin, silver for a moderator —
+ * the old RuneScape convention, which reads instantly and takes less room than a word.
+ * Drawn rather than an emoji so the two tiers are actually different colours. `showLabel`
+ * spells the tier out, for the profile page where there's room for it.
+ */
+export function RoleBadge({ role, showLabel = false }: { role: Role; showLabel?: boolean }) {
   const label = ROLE_LABEL[role];
   if (!label) return null;
+  const gold = role === "ADMIN";
+  const title = gold ? "Admin" : "Moderator";
   return (
-    <span
-      className={`rounded px-1 py-px text-[10px] font-bold uppercase tracking-wide ${
-        role === "ADMIN" ? "bg-accent text-accent-fg" : "bg-accent-soft text-accent"
-      }`}
-    >
-      {label}
+    <span title={title} className="inline-flex items-center gap-1 align-middle">
+      <svg viewBox="0 0 16 14" width="14" height="12" role="img" aria-label={title} className="shrink-0">
+        <path
+          d="M1.6 4.2 L5.2 8.2 L8 2.6 L10.8 8.2 L14.4 4.2 L13.2 12.4 H2.8 Z"
+          fill={gold ? "#f2c14e" : "#c8ccd4"}
+          stroke={gold ? "#a9761a" : "#7f8791"}
+          strokeWidth="1"
+          strokeLinejoin="round"
+        />
+        <circle cx="1.6" cy="4.2" r="1.3" fill={gold ? "#f7dc8a" : "#e2e5ea"} stroke={gold ? "#a9761a" : "#7f8791"} strokeWidth="0.8" />
+        <circle cx="8" cy="2.6" r="1.4" fill={gold ? "#f7dc8a" : "#e2e5ea"} stroke={gold ? "#a9761a" : "#7f8791"} strokeWidth="0.8" />
+        <circle cx="14.4" cy="4.2" r="1.3" fill={gold ? "#f7dc8a" : "#e2e5ea"} stroke={gold ? "#a9761a" : "#7f8791"} strokeWidth="0.8" />
+      </svg>
+      {showLabel && <span className="text-xs font-semibold text-muted">{title}</span>}
     </span>
   );
 }

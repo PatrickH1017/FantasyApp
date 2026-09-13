@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import { signOut } from "@/lib/actions/auth";
 import type { SessionUser } from "@/lib/auth";
 import { RoleBadge } from "@/components/ModerationControls";
@@ -12,7 +13,17 @@ type Props = {
   unreadCount: number;
 };
 
-/** Right side of the site header. Client component only so it knows the current path for ?next=. */
+/**
+ * Right side of the site header. Client component only so it knows the current path for
+ * ?next=.
+ *
+ * Two layouts, because a signed-in staff account has six things here and a phone is 375px
+ * wide: from `sm` up they sit in a row, and below that they collapse into one button. The
+ * row was quietly forcing the *whole page* wider than the screen on a phone — the browser
+ * then lets you zoom out past the layout, which reads as "the mobile site is broken".
+ * Anything the bottom tab bar already carries (alerts, profile, fantasy) is left out of the
+ * phone menu rather than repeated.
+ */
 export function UserMenu({ user, unreadCount }: Props) {
   const pathname = usePathname();
 
@@ -28,78 +39,153 @@ export function UserMenu({ user, unreadCount }: Props) {
   }
 
   const needsSetup = !user.email || !user.hasPassword;
+  const isStaff = user.role === "ADMIN" || user.role === "MODERATOR";
 
   return (
-    <div className="flex items-center gap-3 text-sm">
-      <ViewAsSwitch actual={user.actualRole} current={user.role} />
-      {(user.role === "ADMIN" || user.role === "MODERATOR") && (
-        <Link
-          href="/mods"
-          title="The moderators' room — tickets between mods and admins"
-          aria-current={pathname.startsWith("/mods") ? "page" : undefined}
-          className={`rounded-md px-2 py-1 text-xs font-medium hover:bg-hover ${pathname.startsWith("/mods") ? "text-accent" : "text-muted hover:text-fg"}`}
-        >
-          🛠 Mods
-        </Link>
-      )}
-      {(user.role === "ADMIN" || user.role === "MODERATOR") && (
-        <Link
-          href="/fantasy"
-          title="Fantasy league hosting — preview for admins and moderators, not visible to anyone else"
-          aria-current={pathname.startsWith("/fantasy") ? "page" : undefined}
-          className={`rounded-md px-2 py-1 text-xs font-medium hover:bg-hover ${
-            pathname.startsWith("/fantasy") ? "text-accent" : "text-muted hover:text-fg"
-          }`}
-        >
-          🏈 Fantasy mode
-        </Link>
-      )}
-      <Link
-        href="/notifications"
-        aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications"}
-        className="relative rounded-md px-1.5 py-1 text-muted hover:bg-hover hover:text-fg"
-      >
-        <span aria-hidden="true">🔔</span>
-        {unreadCount > 0 && (
-          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-accent px-1 text-center text-[10px] font-bold leading-4 text-accent-fg">
-            {unreadCount > 99 ? "99+" : unreadCount}
-          </span>
+    <>
+      <div className="hidden items-center gap-3 text-sm sm:flex">
+        <ViewAsSwitch actual={user.actualRole} current={user.role} />
+        {isStaff && (
+          <Link
+            href="/mods"
+            title="The moderators' room — tickets between mods and admins"
+            aria-current={pathname.startsWith("/mods") ? "page" : undefined}
+            className={`rounded-md px-2 py-1 text-xs font-medium hover:bg-hover ${pathname.startsWith("/mods") ? "text-accent" : "text-muted hover:text-fg"}`}
+          >
+            🛠 Mods
+          </Link>
         )}
-      </Link>
-      <span className="inline-flex items-center gap-1 text-muted">
-        <Link href={`/u/${user.id}`} className="font-medium text-fg hover:underline">
-          {user.displayName}
-        </Link>
-        <RoleBadge role={user.role} />
-      </span>
-      {needsSetup && (
-        <Link
-          href={`/u/${user.id}#account`}
-          title="Add an email and password so you can sign in on any device"
-          className="hidden rounded-md border border-edge px-2 py-1 text-xs text-muted hover:border-accent hover:text-fg sm:inline"
-        >
-          Finish setup
-        </Link>
+        {isStaff && (
+          <Link
+            href="/fantasy"
+            title="Fantasy league hosting — preview for admins and moderators, not visible to anyone else"
+            aria-current={pathname.startsWith("/fantasy") ? "page" : undefined}
+            className={`rounded-md px-2 py-1 text-xs font-medium hover:bg-hover ${
+              pathname.startsWith("/fantasy") ? "text-accent" : "text-muted hover:text-fg"
+            }`}
+          >
+            🏈 Fantasy mode
+          </Link>
+        )}
+        <NotificationBell unreadCount={unreadCount} />
+        <span className="inline-flex items-center gap-1 text-muted">
+          <Link href={`/u/${user.id}`} className="font-medium text-fg hover:underline">
+            {user.displayName}
+          </Link>
+          <RoleBadge role={user.role} />
+        </span>
+        {needsSetup && (
+          <Link
+            href={`/u/${user.id}#account`}
+            title="Add an email and password so you can sign in on any device"
+            className="rounded-md border border-edge px-2 py-1 text-xs text-muted hover:border-accent hover:text-fg"
+          >
+            Finish setup
+          </Link>
+        )}
+        <SignOutForm user={user} pathname={pathname} needsSetup={needsSetup} className="text-muted underline-offset-2 hover:text-fg hover:underline" />
+      </div>
+
+      <PhoneMenu user={user} pathname={pathname} needsSetup={needsSetup} isStaff={isStaff} />
+    </>
+  );
+}
+
+function NotificationBell({ unreadCount }: { unreadCount: number }) {
+  return (
+    <Link
+      href="/notifications"
+      aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications"}
+      className="relative rounded-md px-1.5 py-1 text-muted hover:bg-hover hover:text-fg"
+    >
+      <span aria-hidden="true">🔔</span>
+      {unreadCount > 0 && (
+        <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-accent px-1 text-center text-[10px] font-bold leading-4 text-accent-fg">
+          {unreadCount > 99 ? "99+" : unreadCount}
+        </span>
       )}
-      <form
-        action={signOut}
-        onSubmit={(e) => {
-          // Without an email + password there is no way back into this name.
-          if (
-            needsSetup &&
-            !window.confirm(
-              `Sign out? This account has no email/password yet, so you won't be able to sign back in as "${user.displayName}". Finish setup from your profile first if you want to keep it.`,
-            )
-          ) {
-            e.preventDefault();
-          }
-        }}
+    </Link>
+  );
+}
+
+/** Everything the bottom tab bar doesn't already carry, behind one tap. Phones only. */
+function PhoneMenu({ user, pathname, needsSetup, isStaff }: { user: SessionUser; pathname: string; needsSetup: boolean; isStaff: boolean }) {
+  const [open, setOpen] = useState(false);
+  const item = "block rounded-lg px-2 py-2 text-sm hover:bg-hover";
+  return (
+    <div className="relative sm:hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-label={`Account menu for ${user.displayName}`}
+        className="flex items-center gap-1 rounded-md px-1.5 py-1 text-sm text-muted hover:bg-hover hover:text-fg"
       >
-        <input type="hidden" name="next" value={pathname} />
-        <button type="submit" className="text-muted underline-offset-2 hover:text-fg hover:underline">
-          Sign out
-        </button>
-      </form>
+        <span aria-hidden="true">☰</span>
+        <RoleBadge role={user.role} />
+      </button>
+      {open && (
+        <>
+          <button type="button" aria-label="Close menu" onClick={() => setOpen(false)} className="fixed inset-0 z-30 cursor-default" />
+          <div className="absolute right-0 top-full z-40 mt-1 w-56 rounded-xl border border-edge bg-card p-2 text-left shadow-lg" onClick={() => setOpen(false)}>
+            <Link href={`/u/${user.id}`} className={`${item} font-medium`}>
+              {user.displayName}
+            </Link>
+            {isStaff && (
+              <>
+                <div className="px-2 py-2">
+                  <ViewAsSwitch actual={user.actualRole} current={user.role} />
+                </div>
+                <Link href="/mods" className={`${item} ${pathname.startsWith("/mods") ? "text-accent" : ""}`}>
+                  🛠 Mods
+                </Link>
+              </>
+            )}
+            {needsSetup && (
+              <Link href={`/u/${user.id}#account`} className={`${item} text-accent`}>
+                Finish setup
+              </Link>
+            )}
+            <div className="mt-1 border-t border-edge pt-1">
+              <SignOutForm user={user} pathname={pathname} needsSetup={needsSetup} className={`${item} w-full text-left text-muted`} />
+            </div>
+          </div>
+        </>
+      )}
     </div>
+  );
+}
+
+function SignOutForm({
+  user,
+  pathname,
+  needsSetup,
+  className,
+}: {
+  user: SessionUser;
+  pathname: string;
+  needsSetup: boolean;
+  className: string;
+}) {
+  return (
+    <form
+      action={signOut}
+      onSubmit={(e) => {
+        // Without an email + password there is no way back into this name.
+        if (
+          needsSetup &&
+          !window.confirm(
+            `Sign out? This account has no email/password yet, so you won't be able to sign back in as "${user.displayName}". Finish setup from your profile first if you want to keep it.`,
+          )
+        ) {
+          e.preventDefault();
+        }
+      }}
+    >
+      <input type="hidden" name="next" value={pathname} />
+      <button type="submit" className={className}>
+        Sign out
+      </button>
+    </form>
   );
 }
