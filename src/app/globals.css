@@ -57,12 +57,49 @@
 
 html {
   color-scheme: light dark;
+  /* The first paint happens before body styles land; without this it's a white flash
+     between the splash screen and the page. */
+  background: var(--bg);
+  /* Kills Safari's rubber-band bounce past the top and bottom — the single biggest tell
+     that something is a web page rather than an app. */
+  overscroll-behavior: none;
+  /* No grey flash on tap. Real :active states below do that job properly. */
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
+  overscroll-behavior: none;
+  /* viewportFit: "cover" lets the page under the notch; keep content clear of it on the
+     sides the way the layout already does at the bottom for the tab bar. */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/*
+ * Chrome behaves like chrome: buttons and navigation don't select, don't show the iOS
+ * long-press callout, and press visibly instead. Post bodies, titles and comments are left
+ * alone — people copy those on purpose. Pinch-zoom stays enabled: turning it off buys a
+ * little "native" feel at the cost of an accessibility feature people rely on.
+ */
+button,
+[role="button"],
+nav,
+label {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@media (hover: none) {
+  button:active,
+  [role="button"]:active,
+  nav a:active,
+  a[class*="rounded"]:active {
+    opacity: 0.65;
+  }
 }
 
 /* Filtered lists (homepage "Your team") fade in when the selection changes. */

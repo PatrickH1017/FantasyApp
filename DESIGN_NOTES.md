@@ -896,6 +896,32 @@ built — let a signed-in visitor claim a demo franchise (needs a reset job, and
 griefing), or add a read-only "manager's eye view" of an existing team (no state, nothing
 to reset). The second is the recommendation.
 
+**Built: the "installed app, not a web page" pass (2026-09-13).** All of it lives in
+`globals.css` and the manifest — no component churn:
+
+- `overscroll-behavior: none` on `html` and `body`: no rubber-band bounce past the top or
+  bottom. With the sticky header and the fixed `MobileTabBar` already in place, that gives
+  the locked-frame feel without restructuring the page into an `overflow: hidden` shell
+  (which would have put scroll anchoring and `scroll-mt` behaviour at risk for a smaller
+  gain — deliberately not done).
+- `html { background: var(--bg) }`. Only `body` had it, so the first paint was white
+  before body styles landed — the flash the notes were after. The manifest's
+  `background_color`/`theme_color` stay `#0b0e12`: a manifest takes one colour and can't
+  follow the system theme, so a light-mode install still gets a dark splash for a beat.
+  That one isn't fixable from here; the white flash was, and is gone.
+- No tap highlight (`-webkit-tap-highlight-color: transparent`), with a real press state
+  instead: `:active` drops to 65% opacity, and only under `@media (hover: none)` so a
+  mouse never sees it.
+- Chrome behaves like chrome: `user-select: none` and `-webkit-touch-callout: none` on
+  buttons, `[role="button"]`, `nav` and labels — **not** on content. Verified: a post body
+  reads `user-select: auto`, a nav link and a button read `none`. People copy post text on
+  purpose; nobody long-presses a tab bar to select the word "Players".
+- Safe areas: the bottom was already handled (body padding + the tab bar's own inset); the
+  sides weren't, so `body` now carries `env(safe-area-inset-left/right)` for landscape on
+  a notched phone.
+- `orientation: "portrait"` in the manifest — installed only; a browser tab still rotates.
+- **Not done, on purpose:** pinch-zoom stays enabled (the owner's call, and the right one).
+
 **Status of the rest: planning only, nothing built.** Owner-submitted list, kept in the owner's own
 HIGH/Moderate/Low grouping plus two items submitted separately (folded into Moderate
 below, since the owner didn't tag them). Each item below is grounded against the current
@@ -926,6 +952,36 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   not collapse well under 375px. Compare against how much more phone-first the original
   homepage/player page are (stacked cards, `scroll-strip`/`scroll-hidden` patterns
   already used elsewhere for exactly this problem).
+  - **Making it feel like an installed app, not a web page (owner discussion,
+    2026-09-13), concrete techniques to apply alongside the layout pass above:**
+    - `overscroll-behavior: none` on `html`/`body` — kills Safari's rubber-band bounce
+      past the top/bottom, which is the single biggest visual tell that something is "a
+      web page" rather than an app. Pair with a fixed header and the existing
+      `MobileTabBar` bottom nav, so only the actual content area scrolls — the
+      "locked frame, scrolling middle" structure native apps use.
+    - Safe-area handling (`env(safe-area-inset-*)`) around the notch/home-indicator —
+      per the mobile roadmap this is partly done already; confirm it's applied
+      consistently on every page, not just the ones built first.
+    - Remove the default mobile-browser tap highlight (`-webkit-tap-highlight-color:
+      transparent`) and use real `:active` states instead; disable accidental
+      text-selection/callout on buttons and nav (`-webkit-user-select: none`,
+      `-webkit-touch-callout: none`) while leaving normal text selection on actual post
+      content — native UI chrome doesn't let you long-press-select a button label.
+    - Match the manifest's `theme_color`/`background_color` to what actually renders
+      first on load, so there's no flash of the wrong color between the splash and the
+      page painting.
+    - Consider locking orientation to portrait in the manifest — reduces the
+      "web page reflowing awkwardly on rotate" feeling most native apps don't have.
+    - **Explicitly rejected: disabling pinch-zoom** (`user-scalable=no`). Owner decided
+      this isn't worth it — it's a real accessibility regression (removes a feature
+      people rely on) for a marginal "feels more native" gain. Don't add it.
+    - **Real ceiling, not fixable by CSS — set expectations, don't chase this:** iOS
+      Safari is more restrictive than Android/Chrome about what an installed web app can
+      do — push notifications (see the HIGH item above), haptics, and background
+      behavior all work better in a real native app than even a well-built PWA on
+      iPhone. The techniques above get it very close for a content-and-forms app like
+      this one; "indistinguishable from native on iPhone specifically" is not a
+      realistic bar and isn't worth spending time chasing.
 
 **Moderate**
 

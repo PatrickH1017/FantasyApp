@@ -10,6 +10,9 @@ export default function manifest(): MetadataRoute.Manifest {
     description: SITE.description,
     start_url: "/",
     display: "standalone",
+    // Phone-first, and a rotate that reflows the page is a giveaway. Installed only —
+    // a browser tab still rotates normally.
+    orientation: "portrait",
     background_color: "#0b0e12",
     theme_color: "#0b0e12",
     icons: [
