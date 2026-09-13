@@ -692,6 +692,46 @@ One vote per person, changeable; results always visible. `Poll` / `PollOption` /
 `PollVote`, rides on `threadSelect()` so every list shows "📊 poll · N votes";
 `PollCard` on the thread page; `PUT /api/v1/threads/:id/poll` for the app.
 
+**This week's line on every roster row (2026-09-12).** A lineup, a roster and the
+free-agent list all show the same thing under each name: `Wk 3 · @ BUF · 8 rec, 103 yds`,
+and what it scored in the points column. Before kickoff every number is a dash — a 0.0 next
+to someone who hasn't played is the thing everyone misreads — and the starters' total reads
+"so far" until the week is scored, "starters" once it is. One read does it:
+`getWeekStats(players, season, week, rules)` joins `PlayerWeekStat` to the `NflGame`
+schedule (for the opponent and whether the game is over) and scores each line under *this*
+league's rules. It never writes: only `scoreWeek()` creates simulated lines, so a week
+nobody has played stays honestly empty here instead of inventing numbers a roster would
+then show as if they had happened. `WeekStatLine.tsx` renders it; the summary is the game
+log's `summarizeLine()`, so a player reads the same way everywhere.
+
+**Game log inside a league shows that league's scoring (owner's call).** Three columns of
+Standard / Half / PPR is what a player page wants; inside a league you know what your league
+pays, so the overlay shows one column — plus a **Proj** column next to it, dashes until a
+projections feed exists (the same placeholder the lineup carries). `scoringStyle(rules)`
+maps a league onto one of the three; custom scoring falls back to all three rather than
+claiming to be something it isn't. A legend above the table lists which stats that position's
+line can hold, so a dash is readable.
+
+**Trade offers between managers (2026-09-12).** The commissioner's trade panel executes a
+swap outright; a manager now *asks*. `FantasyTradeOffer` + `FantasyTradeOfferPlayer` hold
+who sent it, who owes an answer, and which players go each way. An offer is a request, so the
+roster rules are checked twice: when it is sent (so nobody is shown a deal that can't happen)
+and again on accept, because rosters move in between — accepting runs the same
+`executeTrade()` the commissioner runs by hand. Accepting also VOIDs every other pending
+offer naming anyone in the deal, and so does dropping or picking up a player: a stale offer
+drops out of the inbox instead of failing later. Ways in: **Trade for** on any player on
+another team's roster (prefills the builder with him), **Trade with X** at the top of that
+team's page, and **Propose a trade** on your own. Ways to know: a count badge on the
+**Trades** tab and a "📨 N trade offers waiting" panel above your roster. The board itself
+(`/fantasy/{league}/{year}/trades`) is waiting-on-you, sent, the builder, and the league's
+settled deals. Actions: `sendTradeOffer` (must act for the team giving) and
+`answerTradeOffer` (the receiver accepts or turns down; the sender withdraws).
+
+**"Are you sure?" without leaving the app.** `window.confirm()` drops an unstyled system
+dialog in front of the page, which on a phone reads like the browser warning you about the
+site. `ConfirmButton` asks in place instead — a small card under the button, Escape or a
+tap outside cancels. Dropping a player and answering a trade both use it.
+
 **Same root cause, still genuinely not fixable for free:** live in-game stats (a paid feed
 polled during games) and same-day injury freshness — Sleeper's dump is pulled once a day
 by design. Nothing to build until a paid plan is chosen.

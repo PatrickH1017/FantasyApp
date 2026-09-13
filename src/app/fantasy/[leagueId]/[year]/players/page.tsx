@@ -5,8 +5,10 @@ import { notFound } from "next/navigation";
 import { AddFreeAgentButton } from "@/components/fantasy/RosterMoves";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
+import { WeekStatLine } from "@/components/fantasy/WeekStatLine";
 import { FANTASY_POSITIONS, positionLabel } from "@/lib/fantasy/positions";
-import { getLeague, getTeamRoster, listFreeAgents, listSeasonTeams } from "@/lib/queries/fantasy";
+import { scoringStyle } from "@/lib/fantasy/scoring";
+import { getLeague, getTeamRoster, getWeekStats, listFreeAgents, listSeasonTeams, seasonWeek, type WeekStat } from "@/lib/queries/fantasy";
 import { leagueViewer } from "@/lib/fantasy/viewer";
 
 type Props = {
@@ -41,7 +43,14 @@ export default async function FreeAgentsPage({ params, searchParams }: Props) {
   const position = POSITIONS.includes(sp.pos ?? "") ? sp.pos : undefined;
   const q = sp.q?.trim() || undefined;
 
-  const [freeAgents, roster] = await Promise.all([listFreeAgents(season.seasonId, { q, position, limit: 40 }), acting ? getTeamRoster(acting.id) : null]);
+  const [freeAgents, roster, clock] = await Promise.all([
+    listFreeAgents(season.seasonId, { q, position, limit: 40 }),
+    acting ? getTeamRoster(acting.id) : null,
+    seasonWeek(season.seasonId),
+  ]);
+  // What each of them has done in the week being played — dashes before they take the field.
+  const stats = clock ? await getWeekStats(freeAgents, clock.year, clock.week, league.rules) : new Map<string, WeekStat>();
+  const scoring = scoringStyle(league.rules);
   const rosterPlayers = roster?.roster.map((r) => ({ id: r.player.id, name: r.player.name, position: r.player.position })) ?? [];
   const full = roster ? roster.roster.length >= roster.season.rosterMax : false;
   const href = `/fantasy/${leagueId}/${year}/players`;
@@ -106,13 +115,14 @@ export default async function FreeAgentsPage({ params, searchParams }: Props) {
             <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">{p.searchRank}</span>
             <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} injuryStatus={p.injuryStatus} />
             <div className="min-w-0 flex-1">
-              <PlayerPeek playerId={p.id} className="block truncate text-sm font-medium hover:underline">
+              <PlayerPeek playerId={p.id} scoring={scoring} className="block truncate text-sm font-medium hover:underline">
                 {p.name}
               </PlayerPeek>
               <div className="text-xs text-muted">
                 {positionLabel(p.position)} · {p.team ?? "FA"}
                 {p.injuryStatus && ` · ${p.injuryStatus}`}
               </div>
+              {clock && <WeekStatLine stat={stats.get(p.id) ?? null} week={clock.week} withPoints />}
             </div>
             {underway && acting && (
               <AddFreeAgentButton leagueId={leagueId} year={Number(year)} teamSeasonId={acting.id} player={{ id: p.id, name: p.name, position: p.position }} roster={rosterPlayers} full={full} />

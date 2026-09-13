@@ -11,6 +11,7 @@ import { GameLog } from "@/components/GameLog";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import type { GameLogRow } from "@/lib/fantasy/gamelog";
 import { positionLabel } from "@/lib/fantasy/positions";
+import type { ScoringStyle } from "@/lib/fantasy/scoring";
 import { RelativeTime } from "@/components/RelativeTime";
 import { SEED_FLAIR, type SeedKind } from "@/lib/seed-kinds";
 
@@ -22,9 +23,9 @@ type Card = {
   threads: CardThread[];
 };
 
-type Props = { playerId: string; children: React.ReactNode; className?: string };
+type Props = { playerId: string; children: React.ReactNode; className?: string; scoring?: ScoringStyle | null };
 
-export function PlayerPeek({ playerId, children, className = "" }: Props) {
+export function PlayerPeek({ playerId, children, className = "", scoring }: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -40,12 +41,12 @@ export function PlayerPeek({ playerId, children, className = "" }: Props) {
       >
         {children}
       </a>
-      {open && <PlayerCardDialog playerId={playerId} onClose={() => setOpen(false)} />}
+      {open && <PlayerCardDialog playerId={playerId} scoring={scoring} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function PlayerCardDialog({ playerId, onClose }: { playerId: string; onClose: () => void }) {
+function PlayerCardDialog({ playerId, scoring, onClose }: { playerId: string; scoring?: ScoringStyle | null; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [card, setCard] = useState<Card | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +115,7 @@ function PlayerCardDialog({ playerId, onClose }: { playerId: string; onClose: ()
           {card ? (
             <>
               {card.news.length > 0 && <ThreadStrip title="Latest news" items={card.news} />}
-              <GameLog season={card.gameLog.season} rows={card.gameLog.rows} position={card.player.position} compact />
+              <GameLog season={card.gameLog.season} rows={card.gameLog.rows} position={card.player.position} scoring={scoring} compact />
               {card.threads.length > 0 && <ThreadStrip title={`More on ${card.player.name}`} items={card.threads} />}
               {card.news.length === 0 && card.threads.length === 0 && <p className="text-center text-sm text-muted">No news or threads yet.</p>}
             </>

@@ -7,7 +7,11 @@ import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import { getMatchupDetail, type MatchupDetail } from "@/lib/queries/fantasy";
 import { weekStatsProvenance } from "@/lib/stats/import";
 
-type Props = { params: Promise<{ leagueId: string; year: string; matchupId: string }> };
+type Props = {
+  params: Promise<{ leagueId: string; year: string; matchupId: string }>;
+  /** `from` is the team page that linked here — so "back" returns there, not to the scoreboard. */
+  searchParams: Promise<{ from?: string }>;
+};
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await requireFantasyAdmin();
@@ -16,11 +20,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 /** The box score: both lineups side by side, points per starter once the week is scored. */
-export default async function MatchupPage({ params }: Props) {
+export default async function MatchupPage({ params, searchParams }: Props) {
   await requireFantasyAdmin();
   const { leagueId, year, matchupId } = await params;
   const m = await getMatchupDetail(matchupId);
   if (!m || m.season.leagueId !== leagueId) notFound();
+  // Only a team that actually played this game may be the way back — no open redirect.
+  const from = (await searchParams).from;
+  const backToTeam = from === m.home.teamSeasonId || from === m.away.teamSeasonId ? from : null;
+  const backName = backToTeam === m.home.teamSeasonId ? m.home.name : m.away.name;
   const provenance = m.scored ? await weekStatsProvenance(m.season.year, m.week) : null;
   const bye = m.home.teamSeasonId === m.away.teamSeasonId;
   const homeWon = m.scored && m.home.score! > m.away.score!;
@@ -28,8 +36,11 @@ export default async function MatchupPage({ params }: Props) {
 
   return (
     <main>
-      <Link href={`/fantasy/${leagueId}/${year}/scoreboard?week=${m.week}`} className="text-sm text-muted hover:underline">
-        ← Scoreboard · week {m.week}
+      <Link
+        href={backToTeam ? `/fantasy/${leagueId}/${year}/teams/${backToTeam}` : `/fantasy/${leagueId}/${year}/scoreboard?week=${m.week}`}
+        className="text-sm text-muted hover:underline"
+      >
+        ← {backToTeam ? backName : `Scoreboard · week ${m.week}`}
       </Link>
       <header className="mt-1 mb-5">
         <div className="text-xs font-semibold uppercase tracking-wide text-muted">

@@ -169,6 +169,22 @@ export function scoreStatLine(stats: StatLine, rules: ScoringRules): number {
   return Math.round(total * 100) / 100;
 }
 
+/** The three scorings everyone knows. A league on anything else has none of them. */
+export type ScoringStyle = "standard" | "halfPpr" | "ppr";
+
+/**
+ * Which one a league's rules read as — the reception value is the whole difference between
+ * them. Custom rules (0.75 a catch, say) return null, and callers fall back to showing all
+ * three rather than claiming a league is something it isn't.
+ */
+export function scoringStyle(rules: ScoringRules): ScoringStyle | null {
+  const r = rules.reception ?? 0;
+  if (r === 0) return "standard";
+  if (r === 0.5) return "halfPpr";
+  if (r === 1) return "ppr";
+  return null;
+}
+
 /** Rows ↔ object: the database stores rules as (statKey, points) rows. */
 export function rulesFromRows(rows: { statKey: string; points: number }[]): ScoringRules {
   const rules: ScoringRules = {};

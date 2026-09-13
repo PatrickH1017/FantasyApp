@@ -27,6 +27,8 @@ import {
   makePick,
   openSeason,
   pauseDraft,
+  proposeTrade,
+  respondToTrade,
   resumeDraft,
   saveLineup,
   scoreWeek,
@@ -263,6 +265,48 @@ export async function makeTrade(leagueId: string, year: number, seasonId: string
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
   const { teamA, teamB, giveA, giveB } = parsed.data;
   const result = await executeTrade(seasonId, { teamSeasonId: teamA, playerIds: giveA }, { teamSeasonId: teamB, playerIds: giveB });
+  refresh(leagueId, year);
+  return result.ok ? { ok: true } : result;
+}
+
+const offerSchema = z.object({
+  toTeamSeasonId: z.string().min(1),
+  give: z.array(z.string().min(1)).max(10),
+  get: z.array(z.string().min(1)).max(10),
+  message: z.string().max(300).optional(),
+});
+
+/** Propose a trade to another manager. Nothing moves until they accept. */
+export async function sendTradeOffer(
+  leagueId: string,
+  year: number,
+  seasonId: string,
+  fromTeamSeasonId: string,
+  input: z.input<typeof offerSchema>,
+): Promise<FantasyResult> {
+  const user = await requireTeamActor(fromTeamSeasonId);
+  if (!user) return { ok: false, error: "That's not your team." };
+  const parsed = offerSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+  const { toTeamSeasonId, give, get, message } = parsed.data;
+  const result = await proposeTrade(
+    seasonId,
+    { teamSeasonId: fromTeamSeasonId, playerIds: give },
+    { teamSeasonId: toTeamSeasonId, playerIds: get },
+    { proposedById: user.id, message },
+  );
+  refresh(leagueId, year);
+  return result.ok ? { ok: true } : result;
+}
+
+/** Answer an offer: the team it was sent to accepts or turns it down; the sender withdraws. */
+export async function answerTradeOffer(leagueId: string, year: number, offerId: string, decision: "ACCEPT" | "REJECT" | "WITHDRAW"): Promise<FantasyResult> {
+  const offer = await prisma.fantasyTradeOffer.findUnique({ where: { id: offerId }, select: { fromTeamSeasonId: true, toTeamSeasonId: true } });
+  if (!offer) return { ok: false, error: "That offer is gone." };
+  // Only the side that can act on it: the receiver answers, the sender takes it back.
+  const actingFor = decision === "WITHDRAW" ? offer.fromTeamSeasonId : offer.toTeamSeasonId;
+  if (!(await requireTeamActor(actingFor))) return { ok: false, error: decision === "WITHDRAW" ? "That offer isn't yours to withdraw." : "That offer was sent to another team." };
+  const result = await respondToTrade(offerId, decision);
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
 }

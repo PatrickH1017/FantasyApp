@@ -3,33 +3,15 @@
 // Roster moves on a team page: pick up a free agent (dropping someone when the roster is
 // full), release a player, and the commissioner's trade panel.
 
-import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { PlayerChecklist, type RosterPlayer } from "@/components/fantasy/PlayerChecklist";
+import { useAction } from "@/components/fantasy/use-action";
 import { makeTrade, pickUpFreeAgent, releasePlayer } from "@/lib/actions/fantasy";
-
-type RosterPlayer = { id: string; name: string; position: string };
 
 const primary = "rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg hover:opacity-90 disabled:opacity-50";
 const quiet = "rounded-lg border border-edge bg-card px-3 py-1.5 text-sm font-medium hover:border-accent disabled:opacity-60";
 const select = "rounded-lg border border-edge bg-card px-2 py-1.5 text-sm outline-none focus:border-accent";
-
-function useAction() {
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const router = useRouter();
-  const run = (action: () => Promise<{ ok: boolean; error?: string }>, after?: () => void) => {
-    setError(null);
-    startTransition(async () => {
-      const result = await action();
-      if (!result.ok) setError(result.error ?? "Something went wrong.");
-      else {
-        after?.();
-        router.refresh();
-      }
-    });
-  };
-  return { error, pending, run };
-}
 
 export function AddFreeAgentButton({
   leagueId,
@@ -90,16 +72,17 @@ export function ReleaseButton({ leagueId, year, teamSeasonId, player, label = "r
   const { error, pending, run } = useAction();
   return (
     <span className="inline-flex items-center gap-2">
-      <button
-        type="button"
+      <ConfirmButton
+        question={`Drop ${player.name}?`}
+        detail="He goes back to the free-agent pool, where anyone in the league can pick him up."
+        confirmLabel="Drop"
+        danger
         disabled={pending}
-        onClick={() => {
-          if (window.confirm(`Drop ${player.name} to free agency?`)) run(() => releasePlayer(leagueId, year, teamSeasonId, player.id));
-        }}
+        onConfirm={() => run(() => releasePlayer(leagueId, year, teamSeasonId, player.id))}
         className="rounded-lg border border-edge px-2 py-0.5 text-xs font-medium text-muted hover:border-danger hover:text-danger disabled:opacity-60"
       >
         {pending ? "…" : label}
-      </button>
+      </ConfirmButton>
       {error && (
         <span role="alert" className="text-xs text-danger">
           {error}
@@ -188,25 +171,5 @@ export function TradePanel({
         {done && <span className="text-sm text-accent">{done}</span>}
       </div>
     </div>
-  );
-}
-
-function PlayerChecklist({ title, players, chosen, onToggle }: { title: string; players: RosterPlayer[]; chosen: Set<string>; onToggle: (id: string) => void }) {
-  return (
-    <fieldset className="rounded-xl border border-edge bg-card p-3">
-      <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">{title}</legend>
-      <ul className="max-h-56 space-y-1 overflow-y-auto text-sm">
-        {players.map((p) => (
-          <li key={p.id}>
-            <label className="flex cursor-pointer items-center gap-2">
-              <input type="checkbox" checked={chosen.has(p.id)} onChange={() => onToggle(p.id)} className="h-4 w-4 accent-[var(--accent)]" />
-              <span className="truncate">{p.name}</span>
-              <span className="text-xs text-muted">{p.position}</span>
-            </label>
-          </li>
-        ))}
-        {players.length === 0 && <li className="text-xs text-muted">Empty roster.</li>}
-      </ul>
-    </fieldset>
   );
 }

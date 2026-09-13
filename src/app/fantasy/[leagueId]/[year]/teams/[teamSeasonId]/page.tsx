@@ -10,7 +10,7 @@ import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
 import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import { TeamBadgePicker } from "@/components/fantasy/TeamBadgePicker";
 import { TeamHeaderStrip } from "@/components/fantasy/TeamHeaderStrip";
-import { getLineupView, getTeamHeader, getTeamRoster, listSeasonRosters } from "@/lib/queries/fantasy";
+import { countIncomingTrades, getLineupView, getTeamHeader, getTeamRoster, listSeasonRosters, myTeamSeason } from "@/lib/queries/fantasy";
 import { ordinal, pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { positionLabel } from "@/lib/fantasy/positions";
 import { sortRoster } from "@/lib/roster";
@@ -47,11 +47,17 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
   const currentWeek = underway ? (weeks.find((w) => !scoredWeeks.includes(w)) ?? totalWeeks) : (scoredWeeks.at(-1) ?? 1);
   const requested = Number.parseInt(sp.week ?? "", 10);
   const week = Number.isInteger(requested) && requested >= 1 && requested <= totalWeeks ? requested : currentWeek;
-  const [lineup, rosters, header] = await Promise.all([
+  const [lineup, rosters, header, offersWaiting, myTeamSeasonId] = await Promise.all([
     underway || (season.status === "COMPLETE" && !season.imported) ? getLineupView(teamSeasonId, week) : null,
     underway ? listSeasonRosters(season.id) : [],
     season.imported ? null : getTeamHeader(teamSeasonId),
+    underway ? countIncomingTrades(teamSeasonId) : 0,
+    underway ? myTeamSeason(season.id, user.id) : null,
   ]);
+  const isMine = t.owner?.id === user.id;
+  // You can only offer a trade if you have a team to trade from (or run the league).
+  const canTrade = underway && (myTeamSeasonId !== null || canRun);
+  const tradesHref = `/fantasy/${leagueId}/${year}/trades`;
   const rosterPlayers = roster.map((r) => ({ id: r.player.id, name: r.player.name, position: r.player.position }));
   const teamHref = `/fantasy/${leagueId}/${year}/teams/${teamSeasonId}`;
 
@@ -83,7 +89,33 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
         </p>
       )}
 
-      {header && <TeamHeaderStrip header={header} leagueId={leagueId} year={Number(year)} regularSeasonWeeks={season.regularSeasonWeeks} />}
+      {header && <TeamHeaderStrip header={header} leagueId={leagueId} year={Number(year)} regularSeasonWeeks={season.regularSeasonWeeks} teamSeasonId={teamSeasonId} />}
+
+      {underway && (canManage || canTrade) && (
+        <div className="mb-6 flex flex-wrap items-center gap-2">
+          {canManage && offersWaiting > 0 && (
+            <Link
+              href={`${tradesHref}?team=${teamSeasonId}`}
+              className="rounded-xl border border-accent bg-accent-soft px-3 py-2 text-sm font-semibold hover:opacity-90"
+            >
+              📨 {offersWaiting} trade {offersWaiting === 1 ? "offer" : "offers"} waiting
+            </Link>
+          )}
+          {canTrade && (
+            <Link
+              href={isMine || !myTeamSeasonId ? `${tradesHref}?team=${teamSeasonId}` : `${tradesHref}?with=${teamSeasonId}`}
+              className="rounded-lg border border-edge bg-card px-3 py-2 text-sm font-medium hover:border-accent"
+            >
+              {isMine || !myTeamSeasonId ? "Propose a trade" : `Trade with ${t.name}`}
+            </Link>
+          )}
+          {canManage && offersWaiting === 0 && (
+            <Link href={`${tradesHref}?team=${teamSeasonId}`} className="text-xs text-muted hover:underline">
+              No offers waiting
+            </Link>
+          )}
+        </div>
+      )}
 
       {lineup && (
         <section className="mb-8">
@@ -125,7 +157,7 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
                 <li key={p.id} className="flex items-center gap-3 px-3 py-2">
                   <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} injuryStatus={p.injuryStatus} />
                   <div className="min-w-0 flex-1">
-                    <PlayerPeek playerId={p.id} className="font-medium hover:underline">
+                    <PlayerPeek playerId={p.id} scoring={lineup?.scoring ?? null} className="font-medium hover:underline">
                       {p.name}
                     </PlayerPeek>
                     <div className="text-xs text-muted">
@@ -133,9 +165,19 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
                       {p.searchRank != null && p.position !== "DEF" && ` · Sleeper #${p.searchRank}`}
                     </div>
                   </div>
-                  <div className="text-right text-xs text-muted">
+                  <div className="flex flex-col items-end gap-1 text-right text-xs text-muted">
                     <div>{p.entry.pick ? `Rd ${p.entry.pick.round}, pick ${p.entry.pick.pickNumber}` : p.entry.acquiredVia.toLowerCase().replace("_", " ")}</div>
-                    {underway && canManage && <ReleaseButton leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} player={{ id: p.id, name: p.name, position: p.position }} label="Drop" />}
+                    <div className="flex items-center gap-1">
+                      {canTrade && !isMine && (
+                        <Link
+                          href={`${tradesHref}?with=${teamSeasonId}&get=${p.id}`}
+                          className="rounded-lg border border-edge px-2 py-0.5 text-xs font-medium hover:border-accent hover:text-fg"
+                        >
+                          Trade for
+                        </Link>
+                      )}
+                      {underway && canManage && <ReleaseButton leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} player={{ id: p.id, name: p.name, position: p.position }} label="Drop" />}
+                    </div>
                   </div>
                 </li>
               ))}

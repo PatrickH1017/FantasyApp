@@ -20,6 +20,8 @@ export type GameLogRow = {
   source: string | null;
   /** "300 yds, 2 TD, 1 INT" — what the position's fans look at. Null until played. */
   summary: string | null;
+  /** What he was projected for that week. Null everywhere until a projections feed exists. */
+  projected: number | null;
   points: { standard: number; halfPpr: number; ppr: number } | null;
 };
 
@@ -39,7 +41,15 @@ export function pointsUnderPresets(line: StatLine): NonNullable<GameLogRow["poin
  * team's game — a mid-season trade would show the new team's slate, which is what people
  * expect), the stat lines say what he did.
  */
-export function buildGameLog(input: { team: string | null; position: string; schedule: ScheduleGame[]; lines: Map<number, WeekLine>; weeks?: number }): GameLogRow[] {
+export function buildGameLog(input: {
+  team: string | null;
+  position: string;
+  schedule: ScheduleGame[];
+  lines: Map<number, WeekLine>;
+  weeks?: number;
+  /** Week → projected points, when something can project. */
+  projections?: Map<number, number>;
+}): GameLogRow[] {
   const weeks = input.weeks ?? NFL_WEEKS;
   const rows: GameLogRow[] = [];
   for (let week = 1; week <= weeks; week++) {
@@ -58,6 +68,7 @@ export function buildGameLog(input: { team: string | null; position: string; sch
       simulated: line?.simulated ?? false,
       source: line?.source ?? null,
       summary: line ? summarizeLine(input.position, line.line) : null,
+      projected: input.projections?.get(week) ?? null,
       points: line ? pointsUnderPresets(line.line) : null,
     });
   }
@@ -65,6 +76,31 @@ export function buildGameLog(input: { team: string | null; position: string; sch
 }
 
 const n = (v: number | null | undefined) => v ?? 0;
+
+const FUMBLES = "fumbles lost";
+
+/**
+ * What the stat column can hold for a position, in the order summarizeLine() writes them.
+ * A line only mentions what a player actually did, so without this list there is no way to
+ * tell "no receptions" from "receptions aren't shown here" — and no way to read a dash.
+ */
+export function statCategories(position: string): string[] {
+  switch (position) {
+    case "QB":
+      return ["pass yds", "pass TD", "INT", "rush yds", "rush TD", FUMBLES];
+    case "RB":
+      return ["rush yds", "rush TD", "receptions", "rec yds", "rec TD", FUMBLES];
+    case "WR":
+    case "TE":
+      return ["receptions", "rec yds", "rec TD", "rush yds", "rush TD", FUMBLES];
+    case "K":
+      return ["FG made/attempted", "FG from 50+", "extra points", FUMBLES];
+    case "DEF":
+      return ["points allowed", "sacks", "INT", "fumble recoveries", "TD", "safeties"];
+    default:
+      return ["yards", "TD", FUMBLES];
+  }
+}
 
 /** The stat summary for a position, ESPN-card style. Empty line → "DNP". */
 export function summarizeLine(position: string, line: StatLine): string {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildGameLog, pointsUnderPresets, summarizeLine, totalPoints, type ScheduleGame } from "./gamelog";
+import { buildGameLog, pointsUnderPresets, statCategories, summarizeLine, totalPoints, type ScheduleGame } from "./gamelog";
 
 describe("summarizeLine", () => {
   it("reads the way each position's card does", () => {
@@ -44,12 +44,26 @@ describe("points and totals", () => {
   it("scores under the three presets and sums only the played weeks", () => {
     const p = pointsUnderPresets({ reception: 4, receivingYards: 50 });
     expect(p).toEqual({ standard: 5, halfPpr: 7, ppr: 9 });
-    const base = { opponent: null, bye: false, isOver: true, kickoff: null, simulated: false, source: null };
+    const base = { opponent: null, bye: false, isOver: true, kickoff: null, simulated: false, source: null, projected: null };
     const rows = [
       { ...base, week: 1, played: true, summary: "x", points: p },
       { ...base, week: 2, played: true, summary: "DNP", points: { standard: 0, halfPpr: 0, ppr: 0 } },
       { ...base, week: 3, played: false, summary: null, points: null },
     ];
     expect(totalPoints(rows)).toEqual({ standard: 5, halfPpr: 7, ppr: 9, games: 1 });
+  });
+});
+
+describe("statCategories", () => {
+  it("lists a position's stats in the order the summary writes them", () => {
+    expect(statCategories("QB").slice(0, 3)).toEqual(["pass yds", "pass TD", "INT"]);
+    expect(statCategories("WR")[0]).toBe("receptions");
+    expect(statCategories("DEF")).toContain("points allowed");
+  });
+
+  it("only a defense has no fumbles-lost line, and an unknown position still says something", () => {
+    expect(statCategories("DEF")).not.toContain("fumbles lost");
+    expect(statCategories("K")).toContain("fumbles lost");
+    expect(statCategories("LB").length).toBeGreaterThan(0);
   });
 });

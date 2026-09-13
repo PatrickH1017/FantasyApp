@@ -29,7 +29,7 @@ const nextConfig: NextConfig = {
   // so opening http://<your-LAN-ip>:3000 on a phone renders the HTML but nothing
   // interactive works. Allow the usual private-network ranges (dev only — this has no
   // effect on a production build).
-  allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "172.16.*.*", "*.local"],
+  allowedDevOrigins: ["127.0.0.1", "192.168.*.*", "10.*.*.*", "172.16.*.*", "*.local"],
 };
 
 export default nextConfig;

@@ -10,14 +10,15 @@
 import { useMemo, useState, useTransition } from "react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
+import { WeekStatLine } from "@/components/fantasy/WeekStatLine";
 import { saveTeamLineup } from "@/lib/actions/fantasy";
 import { SLOT_LABELS, isStarterSlot, lineupTotals, slotAccepts, slotCounts, validateLineup, type LineupSlot } from "@/lib/fantasy/lineup";
 import { positionLabel } from "@/lib/fantasy/positions";
-import type { LineupView } from "@/lib/queries/fantasy";
+import type { LineupView, WeekStat } from "@/lib/queries/fantasy";
 
 type Props = { lineup: LineupView; leagueId: string; year: number; canEdit: boolean };
 type Player = LineupView["entries"][number]["player"];
-type Row = { key: string; slot: LineupSlot; player: Player | null; points: number | null; projected: number | null };
+type Row = { key: string; slot: LineupSlot; player: Player | null; points: number | null; projected: number | null; stat: WeekStat | null };
 
 const STARTING: LineupSlot[] = ["QB", "RB", "WR", "TE", "FLEX", "K", "DEF"];
 const byRank = (a: Player, b: Player) => (a.searchRank ?? 9999) - (b.searchRank ?? 9999);
@@ -41,20 +42,20 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
     roster
       .filter((p) => slots[p.id] === slot)
       .sort(byRank)
-      .map((p): Row => ({ key: p.id, slot, player: p, points: players.get(p.id)?.points ?? null, projected: players.get(p.id)?.projected ?? null }));
+      .map((p): Row => ({ key: p.id, slot, player: p, points: players.get(p.id)?.points ?? null, projected: players.get(p.id)?.projected ?? null, stat: players.get(p.id)?.stat ?? null }));
   for (const slot of STARTING) {
     const filled = inSlot(slot);
     rows.push(...filled);
-    for (let i = filled.length; i < counts[slot]; i++) rows.push({ key: `${slot}-open-${i}`, slot, player: null, points: null, projected: null });
+    for (let i = filled.length; i < counts[slot]; i++) rows.push({ key: `${slot}-open-${i}`, slot, player: null, points: null, projected: null, stat: null });
   }
   const bench = inSlot("BN");
   rows.push(...bench);
   // An open bench spot only matters while moving a starter down; the bench has no cap.
-  if (mover && moverSlot !== "BN") rows.push({ key: "BN-open", slot: "BN", player: null, points: null, projected: null });
+  if (mover && moverSlot !== "BN") rows.push({ key: "BN-open", slot: "BN", player: null, points: null, projected: null, stat: null });
   if (lineup.slots.irSlots > 0) {
     const ir = inSlot("IR");
     rows.push(...ir);
-    if (editable) for (let i = ir.length; i < counts.IR; i++) rows.push({ key: `IR-open-${i}`, slot: "IR", player: null, points: null, projected: null });
+    if (editable) for (let i = ir.length; i < counts.IR; i++) rows.push({ key: `IR-open-${i}`, slot: "IR", player: null, points: null, projected: null, stat: null });
   }
 
   /** Could the moving player land on this row (swapping with whoever is there)? */
@@ -90,7 +91,9 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
     });
   }
 
-  const totals = lineup.locked ? lineupTotals(rows.filter((r) => r.player).map((r) => ({ slot: r.slot, points: r.points }))) : null;
+  // Stored points once the week is scored; before that, whatever the stat lines say so far.
+  const scoring = rows.filter((r) => r.player).map((r) => ({ slot: r.slot, points: r.points ?? r.stat?.points ?? null }));
+  const totals = scoring.some((r) => r.points !== null) ? lineupTotals(scoring) : null;
   // Starters' projected points — null until a projections feed exists.
   const projectedRows = rows.filter((r) => r.player && isStarterSlot(r.slot) && r.projected != null);
   const projectedTotal = projectedRows.length > 0 ? Math.round(projectedRows.reduce((a, r) => a + r.projected!, 0) * 100) / 100 : null;
@@ -123,6 +126,8 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
         </li>
         {rows.map((row, i) => {
           const starter = isStarterSlot(row.slot);
+          // Scored week: the stored points. Otherwise the live line — dashes until he plays.
+          const points = row.points ?? row.stat?.points ?? null;
           const firstBench = row.slot === "BN" && (i === 0 || rows[i - 1].slot !== "BN");
           const firstIr = row.slot === "IR" && (i === 0 || rows[i - 1].slot !== "IR");
           const target = canLand(row);
@@ -140,13 +145,14 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
                 <>
                   <PlayerAvatar name={row.player.name} photoUrl={row.player.photoUrl} size={32} injuryStatus={row.player.injuryStatus} />
                   <div className="min-w-0 flex-1">
-                    <PlayerPeek playerId={row.player.id} className={`block truncate text-sm font-medium hover:underline ${starter ? "" : "text-muted"}`}>
+                    <PlayerPeek playerId={row.player.id} scoring={lineup.scoring} className={`block truncate text-sm font-medium hover:underline ${starter ? "" : "text-muted"}`}>
                       {row.player.name}
                     </PlayerPeek>
                     <div className="text-xs text-muted">
                       {positionLabel(row.player.position)} · {row.player.team ?? "FA"}
                       {row.player.injuryStatus && ` · ${row.player.injuryStatus}`}
                     </div>
+                    <WeekStatLine stat={row.stat} week={lineup.week} />
                   </div>
                 </>
               ) : (
@@ -170,8 +176,8 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
               {/* Projected, then actual. Projections need a feed we don't pay for yet, so the
                   column is here and empty — the layout won't move when it arrives. */}
               <span className="w-14 shrink-0 text-right text-sm tabular-nums text-muted">{row.projected != null ? row.projected.toFixed(1) : "—"}</span>
-              <span className={`w-14 shrink-0 text-right text-sm tabular-nums ${starter ? "font-semibold" : "text-muted"}`}>
-                {lineup.locked && row.player ? (row.points ?? 0).toFixed(1) : ""}
+              <span className={`w-14 shrink-0 text-right text-sm tabular-nums ${points === null ? "text-muted" : starter ? "font-semibold" : "text-muted"}`}>
+                {points === null ? "—" : points.toFixed(1)}
               </span>
             </li>
           );
@@ -185,8 +191,9 @@ export function LineupEditor({ lineup, leagueId, year, canEdit }: Props) {
         </span>
         {totals && (
           <>
+            {/* Before the week is final this is what the starters have piled up so far. */}
             <span>
-              <span className="font-semibold tabular-nums">{totals.starters.toFixed(1)}</span> <span className="text-muted">starters</span>
+              <span className="font-semibold tabular-nums">{totals.starters.toFixed(1)}</span> <span className="text-muted">{lineup.locked ? "starters" : "so far"}</span>
             </span>
             <span className="text-muted tabular-nums">{totals.bench.toFixed(1)} on the bench</span>
           </>

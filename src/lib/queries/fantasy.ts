@@ -5,10 +5,11 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { rosterSize, snakeOrder, type DraftSlot } from "@/lib/fantasy/draft";
+import { summarizeLine } from "@/lib/fantasy/gamelog";
 import type { ImportedTeamRow } from "@/lib/fantasy/history";
 import { lineupTotals, sortLineup, type LineupSlot, type LineupSlots } from "@/lib/fantasy/lineup";
 import { headToHead, notableMatchups, type ScoredMatchup } from "@/lib/fantasy/standings";
-import { rulesFromRows, type ScoringRules } from "@/lib/fantasy/scoring";
+import { rulesFromRows, scoreStatLine, scoringStyle, statLineFromRow, type ScoringRules, type ScoringStyle } from "@/lib/fantasy/scoring";
 import { openSpots, scoringLabel } from "@/lib/fantasy/membership";
 import { loadLineup, PICK_CLOCK, toScored } from "@/lib/fantasy/service";
 import { playerSummarySelect, type PlayerSummary } from "@/lib/queries/players";
@@ -615,14 +616,78 @@ export async function listDraftPool(): Promise<DraftPoolPlayer[]> {
 // Lineups, box scores, free agents
 // ---------------------------------------------------------------------------------------
 
+export type WeekStat = {
+  /** "245 pass yds, 2 TD", ESPN-card style. Null until a line exists for the week. */
+  summary: string | null;
+  /** What that line is worth under this league's rules. Null until a line exists. */
+  points: number | null;
+  /** "vs KC", "@ BUF", "BYE" — null when the week's NFL schedule isn't on file. */
+  opponent: string | null;
+  /** Where his NFL game stands. */
+  status: "scheduled" | "live" | "final" | "bye" | "unknown";
+  kickoff: Date | null;
+  /** The numbers aren't real: our generator, or a stats-feed trial. */
+  simulated: boolean;
+};
+
+/**
+ * One NFL week for a set of players: what they did and what it scored here. Read-only on
+ * purpose — scoring a week is what writes the simulated lines (service.ts), so a week
+ * nobody has played yet reads as dashes rather than inventing numbers a roster would then
+ * show as if they had happened.
+ */
+export async function getWeekStats(
+  players: { id: string; team: string | null; position: string }[],
+  season: number,
+  week: number,
+  rules: ScoringRules,
+): Promise<Map<string, WeekStat>> {
+  const out = new Map<string, WeekStat>();
+  if (players.length === 0) return out;
+  const [rows, games] = await Promise.all([
+    prisma.playerWeekStat.findMany({ where: { season, week, playerId: { in: players.map((p) => p.id) } } }),
+    prisma.nflGame.findMany({ where: { season, week }, select: { homeTeam: true, awayTeam: true, kickoff: true, isOver: true } }),
+  ]);
+  const byPlayer = new Map(rows.map((r) => [r.playerId, r]));
+  const now = Date.now();
+  for (const p of players) {
+    const game = p.team ? games.find((g) => g.homeTeam === p.team || g.awayTeam === p.team) : undefined;
+    // A team with no game in a week the schedule knows about is on its bye.
+    const bye = games.length > 0 && p.team !== null && !game;
+    const row = byPlayer.get(p.id);
+    const line = row ? statLineFromRow(row) : null;
+    out.set(p.id, {
+      summary: line ? summarizeLine(p.position, line) : null,
+      points: line ? scoreStatLine(line, rules) : null,
+      opponent: game ? `${game.homeTeam === p.team ? "vs" : "@"} ${game.homeTeam === p.team ? game.awayTeam : game.homeTeam}` : bye ? "BYE" : null,
+      status: game ? (game.isOver ? "final" : game.kickoff.getTime() <= now ? "live" : "scheduled") : bye ? "bye" : "unknown",
+      kickoff: game?.kickoff ?? null,
+      simulated: row?.simulated ?? false,
+    });
+  }
+  return out;
+}
+
+/** The week a season is on: the first game nobody has scored, or the last one once it's over. */
+export async function seasonWeek(seasonId: string): Promise<{ year: number; week: number } | null> {
+  const s = await prisma.fantasyLeagueSeason.findUnique({
+    where: { id: seasonId },
+    select: { year: true, matchups: { orderBy: { week: "asc" }, select: { week: true, homeScore: true } } },
+  });
+  if (!s) return null;
+  return { year: s.year, week: s.matchups.find((m) => m.homeScore === null)?.week ?? s.matchups.at(-1)?.week ?? 1 };
+}
+
 /** `projected` stays null until a projections feed exists; the column is already in the UI. */
-export type LineupEntryView = { player: PlayerSummary; slot: LineupSlot; points: number | null; projected: number | null };
+export type LineupEntryView = { player: PlayerSummary; slot: LineupSlot; points: number | null; projected: number | null; stat: WeekStat | null };
 export type LineupView = {
   teamSeasonId: string;
   week: number;
   saved: boolean;
   locked: boolean;
   slots: LineupSlots;
+  /** The league's scoring, when it's one of the three everyone knows. */
+  scoring: ScoringStyle | null;
   entries: LineupEntryView[];
   totals: { starters: number; bench: number } | null;
 };
@@ -633,19 +698,40 @@ export async function getLineupView(teamSeasonId: string, week: number): Promise
     loadLineup(teamSeasonId, week),
     prisma.fantasyTeamSeason.findUnique({
       where: { id: teamSeasonId },
-      select: { leagueSeason: { select: { league: { select: { qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true, irSlots: true } } } } },
+      select: {
+        leagueSeason: {
+          select: {
+            year: true,
+            league: {
+              select: {
+                qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true, irSlots: true,
+                scoringRules: { select: { statKey: true, points: true } },
+              },
+            },
+          },
+        },
+      },
     }),
   ]);
   if (!lineup || !team) return null;
+  const { scoringRules, ...slots } = team.leagueSeason.league;
+  const rules = rulesFromRows(scoringRules);
   const players = await prisma.player.findMany({ where: { id: { in: lineup.entries.map((e) => e.playerId) } }, select: playerSummarySelect });
   const byId = new Map(players.map((p) => [p.id, p]));
-  const entries = sortLineup(lineup.entries.flatMap((e) => (byId.has(e.playerId) ? [{ player: byId.get(e.playerId)!, slot: e.slot, points: e.points, projected: null }] : [])));
+  // What each of them actually did that week, scored under this league's rules.
+  const stats = await getWeekStats(players, team.leagueSeason.year, week, rules);
+  const entries = sortLineup(
+    lineup.entries.flatMap((e) =>
+      byId.has(e.playerId) ? [{ player: byId.get(e.playerId)!, slot: e.slot, points: e.points, projected: null, stat: stats.get(e.playerId) ?? null }] : [],
+    ),
+  );
   return {
     teamSeasonId,
     week,
     saved: lineup.saved,
     locked: lineup.locked,
-    slots: team.leagueSeason.league,
+    slots,
+    scoring: scoringStyle(rules),
     entries,
     totals: lineup.locked ? lineupTotals(entries) : null,
   };
@@ -743,6 +829,83 @@ export async function getImportedSeason(leagueId: string, year: number): Promise
   return { id: season.id, importedFrom: season.importedFrom, rows: season.teamSeasons };
 }
 
+// ---------------------------------------------------------------------------------------
+// Trade offers
+// ---------------------------------------------------------------------------------------
+
+export type TradeTeamRef = { teamSeasonId: string; name: string; logo: string | null; logoColor: string | null; ownerId: string | null };
+
+export type TradeOfferView = {
+  id: string;
+  status: "PENDING" | "ACCEPTED" | "REJECTED" | "WITHDRAWN" | "VOID";
+  message: string | null;
+  createdAt: Date;
+  resolvedAt: Date | null;
+  /** Who sent it and who has to answer. */
+  from: TradeTeamRef;
+  to: TradeTeamRef;
+  /** What each side gives up. */
+  fromPlayers: PlayerSummary[];
+  toPlayers: PlayerSummary[];
+  proposedBy: { id: string; displayName: string } | null;
+};
+
+const tradeTeamSelect = { id: true, name: true, team: { select: { logo: true, logoColor: true, ownerId: true } } } as const;
+const toTeamRef = (t: { id: string; name: string; team: { logo: string | null; logoColor: string | null; ownerId: string | null } }): TradeTeamRef => ({
+  teamSeasonId: t.id,
+  name: t.name,
+  logo: t.team.logo,
+  logoColor: t.team.logoColor,
+  ownerId: t.team.ownerId,
+});
+
+/** The offers on the board, newest first. `teamSeasonId` narrows it to one team's deals. */
+export async function listTradeOffers(seasonId: string, opts: { teamSeasonId?: string; status?: "PENDING"; take?: number } = {}): Promise<TradeOfferView[]> {
+  const offers = await prisma.fantasyTradeOffer.findMany({
+    where: {
+      leagueSeasonId: seasonId,
+      ...(opts.status ? { status: opts.status } : {}),
+      ...(opts.teamSeasonId ? { OR: [{ fromTeamSeasonId: opts.teamSeasonId }, { toTeamSeasonId: opts.teamSeasonId }] } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    take: opts.take ?? 40,
+    select: {
+      id: true,
+      status: true,
+      message: true,
+      createdAt: true,
+      resolvedAt: true,
+      fromTeamSeason: { select: tradeTeamSelect },
+      toTeamSeason: { select: tradeTeamSelect },
+      proposedBy: { select: { id: true, displayName: true } },
+      players: { select: { fromTeamSeasonId: true, player: { select: playerSummarySelect } } },
+    },
+  });
+  return offers.map((o) => ({
+    id: o.id,
+    status: o.status,
+    message: o.message,
+    createdAt: o.createdAt,
+    resolvedAt: o.resolvedAt,
+    from: toTeamRef(o.fromTeamSeason),
+    to: toTeamRef(o.toTeamSeason),
+    fromPlayers: o.players.filter((p) => p.fromTeamSeasonId === o.fromTeamSeason.id).map((p) => p.player),
+    toPlayers: o.players.filter((p) => p.fromTeamSeasonId === o.toTeamSeason.id).map((p) => p.player),
+    proposedBy: o.proposedBy,
+  }));
+}
+
+/** The viewer's own team in a season, if they own one — who a "Trade for" button acts as. */
+export async function myTeamSeason(seasonId: string, userId: string): Promise<string | null> {
+  const t = await prisma.fantasyTeamSeason.findFirst({ where: { leagueSeasonId: seasonId, team: { ownerId: userId } }, select: { id: true } });
+  return t?.id ?? null;
+}
+
+/** How many offers are sitting in a team's inbox, waiting on an answer. */
+export async function countIncomingTrades(teamSeasonId: string): Promise<number> {
+  return prisma.fantasyTradeOffer.count({ where: { toTeamSeasonId: teamSeasonId, status: "PENDING" } });
+}
+
 export type LeagueNavData = {
   id: string;
   name: string;
@@ -754,6 +917,8 @@ export type LeagueNavData = {
   season: { year: number; status: string; imported: boolean; hasDraft: boolean } | null;
   /** The viewer's team in that season, if they own one. */
   myTeamSeasonId: string | null;
+  /** Offers waiting on the viewer's team — the badge on the Trades tab. */
+  pendingTrades: number;
 };
 
 /** What the league-wide nav bar needs, in one query. */
@@ -774,12 +939,14 @@ export async function getLeagueNav(leagueId: string, viewerId: string): Promise<
   });
   if (!league) return null;
   const s = league.seasons[0];
+  const myTeamSeasonId = s?.teamSeasons[0]?.id ?? null;
   return {
     id: league.id,
     name: league.name,
     commissionerId: league.commissionerId,
     season: s ? { year: s.year, status: s.status, imported: s.imported, hasDraft: s.draft !== null } : null,
-    myTeamSeasonId: s?.teamSeasons[0]?.id ?? null,
+    myTeamSeasonId,
+    pendingTrades: myTeamSeasonId ? await countIncomingTrades(myTeamSeasonId) : 0,
   };
 }
 

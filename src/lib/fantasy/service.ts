@@ -704,6 +704,7 @@ export async function addFreeAgent(teamSeasonId: string, playerId: string, dropP
     ...nextOrder.map((id, i) => prisma.fantasyTeamSeason.update({ where: { id }, data: { waiverPriority: i + 1 } })),
     // Unscored lineups that still list the dropped player go stale; loadLineup() heals them.
   ]);
+  await voidOffersWith(team.leagueSeasonId, dropPlayerId ? [playerId, dropPlayerId] : [playerId]);
   return { ok: true, added: player.name, dropped: droppedName };
 }
 
@@ -716,6 +717,7 @@ export async function dropPlayer(teamSeasonId: string, playerId: string): Promis
   if (!entry) return { ok: false, error: "That player isn't on this roster." };
   const name = (await prisma.player.findUnique({ where: { id: playerId }, select: { name: true } }))?.name ?? "Player";
   await prisma.fantasyRosterEntry.delete({ where: { teamSeasonId_playerId: { teamSeasonId, playerId } } });
+  await voidOffersWith(team.leagueSeasonId, [playerId]);
   return { ok: true, dropped: name };
 }
 
@@ -754,6 +756,115 @@ export async function executeTrade(
   ]);
   const list = (ids: string[]) => (ids.length ? ids.map((id) => names.get(id) ?? "?").join(", ") : "nothing");
   return { ok: true, summary: `${list(side.playerIds)} for ${list(other.playerIds)}` };
+}
+
+// ---------------------------------------------------------------------------------------
+// Trade offers: one manager asks, the other answers
+// ---------------------------------------------------------------------------------------
+
+/**
+ * A pending offer is only a request — the players in it can be dropped, picked up or traded
+ * elsewhere in the meantime. Rather than let one sit there and fail on accept, any offer
+ * naming a player who just moved is marked VOID and drops out of the inbox.
+ */
+async function voidOffersWith(leagueSeasonId: string, playerIds: string[]): Promise<void> {
+  if (playerIds.length === 0) return;
+  await prisma.fantasyTradeOffer.updateMany({
+    where: { leagueSeasonId, status: "PENDING", players: { some: { playerId: { in: playerIds } } } },
+    data: { status: "VOID", resolvedAt: new Date() },
+  });
+}
+
+/** What one side of an offer gives up. */
+export type TradeSide = { teamSeasonId: string; playerIds: string[] };
+
+/**
+ * Send an offer. Everything is checked here so the other manager is never shown a deal that
+ * can't happen — and checked again on accept, because rosters move in between.
+ */
+export async function proposeTrade(
+  seasonId: string,
+  from: TradeSide,
+  to: TradeSide,
+  opts: { proposedById: string; message?: string | null },
+): Promise<ServiceResult<{ offerId: string }>> {
+  const problem = await tradeProblem(seasonId, from, to);
+  if (problem) return { ok: false, error: problem };
+  const wanted = [...from.playerIds, ...to.playerIds].sort();
+  const pending = await prisma.fantasyTradeOffer.findMany({
+    where: { leagueSeasonId: seasonId, status: "PENDING", fromTeamSeasonId: from.teamSeasonId, toTeamSeasonId: to.teamSeasonId },
+    select: { players: { select: { playerId: true } } },
+  });
+  const same = pending.some((o) => o.players.length === wanted.length && o.players.map((p) => p.playerId).sort().every((id, i) => id === wanted[i]));
+  if (same) return { ok: false, error: "You've already sent that exact offer — it's still waiting." };
+
+  const offer = await prisma.fantasyTradeOffer.create({
+    data: {
+      leagueSeasonId: seasonId,
+      fromTeamSeasonId: from.teamSeasonId,
+      toTeamSeasonId: to.teamSeasonId,
+      proposedById: opts.proposedById,
+      message: opts.message?.trim() || null,
+      players: {
+        create: [
+          ...from.playerIds.map((playerId) => ({ playerId, fromTeamSeasonId: from.teamSeasonId })),
+          ...to.playerIds.map((playerId) => ({ playerId, fromTeamSeasonId: to.teamSeasonId })),
+        ],
+      },
+    },
+    select: { id: true },
+  });
+  return { ok: true, offerId: offer.id };
+}
+
+/** Accept, turn down, or take back an offer. Accepting is the only one that moves players. */
+export async function respondToTrade(offerId: string, decision: "ACCEPT" | "REJECT" | "WITHDRAW"): Promise<ServiceResult<{ summary: string }>> {
+  const offer = await prisma.fantasyTradeOffer.findUnique({
+    where: { id: offerId },
+    select: {
+      id: true,
+      status: true,
+      leagueSeasonId: true,
+      fromTeamSeasonId: true,
+      toTeamSeasonId: true,
+      players: { select: { playerId: true, fromTeamSeasonId: true } },
+    },
+  });
+  if (!offer) return { ok: false, error: "That offer is gone." };
+  if (offer.status !== "PENDING") return { ok: false, error: "That offer has already been answered." };
+  const side = (teamSeasonId: string) => ({ teamSeasonId, playerIds: offer.players.filter((p) => p.fromTeamSeasonId === teamSeasonId).map((p) => p.playerId) });
+
+  if (decision !== "ACCEPT") {
+    await prisma.fantasyTradeOffer.update({
+      where: { id: offerId },
+      data: { status: decision === "REJECT" ? "REJECTED" : "WITHDRAWN", resolvedAt: new Date() },
+    });
+    return { ok: true, summary: decision === "REJECT" ? "Offer turned down." : "Offer withdrawn." };
+  }
+
+  const result = await executeTrade(offer.leagueSeasonId, side(offer.fromTeamSeasonId), side(offer.toTeamSeasonId));
+  if (!result.ok) return result;
+  await prisma.fantasyTradeOffer.update({ where: { id: offerId }, data: { status: "ACCEPTED", resolvedAt: new Date() } });
+  // Everyone in this deal is off the table for every other offer on the board.
+  await voidOffersWith(offer.leagueSeasonId, offer.players.map((p) => p.playerId));
+  return result;
+}
+
+/** Why a deal can't be made, or null when it's good. The same rules executeTrade enforces. */
+async function tradeProblem(seasonId: string, from: TradeSide, to: TradeSide): Promise<string | null> {
+  if (from.teamSeasonId === to.teamSeasonId) return "Pick a different team to trade with.";
+  if (from.playerIds.length === 0 && to.playerIds.length === 0) return "Pick at least one player to trade.";
+  const [a, b] = await Promise.all([rosterRoom(from.teamSeasonId), rosterRoom(to.teamSeasonId)]);
+  if (!a || !b) return "Team not found.";
+  if (a.leagueSeasonId !== seasonId || b.leagueSeasonId !== seasonId) return "Both teams must be in this season.";
+  if (a.leagueSeason.status !== "IN_SEASON" && a.leagueSeason.status !== "PLAYOFFS") return "Trades open once the season is under way.";
+  const aIds = new Set(a.roster.map((r) => r.playerId));
+  const bIds = new Set(b.roster.map((r) => r.playerId));
+  if (from.playerIds.some((id) => !aIds.has(id)) || to.playerIds.some((id) => !bIds.has(id))) return "Every player in the trade must be on the team giving him up.";
+  const aAfter = a.size - from.playerIds.length + to.playerIds.length;
+  const bAfter = b.size - to.playerIds.length + from.playerIds.length;
+  if (aAfter > a.max || bAfter > b.max) return `Rosters can hold ${a.max} — this trade leaves one side over.`;
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------

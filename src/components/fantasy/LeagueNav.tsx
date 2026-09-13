@@ -9,7 +9,7 @@ import { TabLink } from "@/components/TabLink";
 import { ManagerViewToggle } from "@/components/fantasy/ManagerViewToggle";
 import type { LeagueNavData } from "@/lib/queries/fantasy";
 
-type Item = { label: string; href: string; current: (path: string) => boolean; emphasis?: boolean };
+type Item = { label: string; href: string; current: (path: string) => boolean; emphasis?: boolean; badge?: number };
 
 export function LeagueNav({ league }: { league: LeagueNavData }) {
   const pathname = usePathname();
@@ -44,6 +44,14 @@ export function LeagueNav({ league }: { league: LeagueNavData }) {
     });
     if (s!.status === "IN_SEASON" || s!.status === "PLAYOFFS") {
       items.push({ label: "Free agents", href: `${seasonBase}/players`, current: (p) => p.startsWith(`${seasonBase}/players`) });
+      // The badge is the point of this tab: it's how you learn someone sent you an offer.
+      items.push({
+        label: "Trades",
+        href: `${seasonBase}/trades`,
+        current: (p) => p.startsWith(`${seasonBase}/trades`),
+        badge: league.pendingTrades,
+        emphasis: league.pendingTrades > 0,
+      });
     }
     if (s!.hasDraft || s!.status === "SETUP") {
       items.push({
@@ -75,6 +83,11 @@ export function LeagueNav({ league }: { league: LeagueNavData }) {
               }`}
             >
               {item.label}
+              {item.badge ? (
+                <span className="ml-1.5 rounded-full bg-accent px-1.5 py-px text-[10px] font-bold text-accent-fg" aria-label={`${item.badge} waiting`}>
+                  {item.badge}
+                </span>
+              ) : null}
             </TabLink>
           );
         })}

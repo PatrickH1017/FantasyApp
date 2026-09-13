@@ -18,47 +18,48 @@ datasource db {
 }
 
 model User {
-  id          String    @id @default(cuid())
+  id                  String               @id @default(cuid())
   // Sign-in identifier, stored lower-cased. Nullable only for accounts created before
   // email/password existed; those users are prompted to finish setup from their profile.
-  email       String?   @unique
+  email               String?              @unique
   // scrypt hash (src/lib/password.ts). Null for the same legacy accounts.
-  passwordHash String?
-  displayName String
+  passwordHash        String?
+  displayName         String
   // displayName reduced to lower-case letters+digits — unique, so a name that has built a
   // reputation can't be shadowed by "Fantasy Mike" vs "FantasyMike". See toNameKey().
-  nameKey     String    @unique
+  nameKey             String               @unique
   // MODERATOR is granted by the admin. The single ADMIN is not stored: it's whichever
   // account's email matches ADMIN_EMAIL (see src/lib/auth.ts), so there can only be one.
-  role        UserRole  @default(USER)
+  role                UserRole             @default(USER)
   // Suspended by a moderator or the admin: can still read, cannot sign in or write.
-  bannedAt    DateTime?
-  createdAt   DateTime  @default(now())
-  sessions    Session[]
-  threads     Thread[]
-  comments    Comment[]
-  votes       Vote[]
-  pollVotes   PollVote[]
-  modTickets  ModTicket[]
-  modTicketComments ModTicketComment[]
+  bannedAt            DateTime?
+  createdAt           DateTime             @default(now())
+  sessions            Session[]
+  threads             Thread[]
+  comments            Comment[]
+  votes               Vote[]
+  pollVotes           PollVote[]
+  modTickets          ModTicket[]
+  modTicketComments   ModTicketComment[]
   // Social graph: `following` = rows where this user is the follower.
-  following   Follow[]  @relation("Following")
-  followers   Follow[]  @relation("Followers")
+  following           Follow[]             @relation("Following")
+  followers           Follow[]             @relation("Followers")
   // "My team": the players this user has rostered (a watchlist, not league management).
-  roster         RosterEntry[]
-  isRosterPublic Boolean       @default(true)
-  notificationRules NotificationRule[]
-  notifications     Notification[]
-  passwordResets    PasswordReset[]
-  leagueWinnerPicks LeagueWinnerPick[]
-  bracketVotes      BracketVote[]
+  roster              RosterEntry[]
+  isRosterPublic      Boolean              @default(true)
+  notificationRules   NotificationRule[]
+  notifications       Notification[]
+  passwordResets      PasswordReset[]
+  leagueWinnerPicks   LeagueWinnerPick[]
+  bracketVotes        BracketVote[]
   // Fantasy hosting (Decision §9): leagues this user runs, franchises this user owns.
   commissionedLeagues FantasyLeague[]
-  fantasyInvitesSent  FantasyInvite[] @relation("InviteFrom")
-  fantasyInvites      FantasyInvite[] @relation("InviteTo")
+  fantasyInvitesSent  FantasyInvite[]      @relation("InviteFrom")
+  fantasyInvites      FantasyInvite[]      @relation("InviteTo")
   fantasyMatchupVotes FantasyMatchupVote[]
   fantasyTeams        FantasyTeam[]
-  badges            UserBadge[]
+  fantasyTradeOffers  FantasyTradeOffer[]
+  badges              UserBadge[]
 }
 
 // ---------------------------------------------------------------------------------------
@@ -69,15 +70,15 @@ model User {
 // ---------------------------------------------------------------------------------------
 
 model Season {
-  year               Int          @id // the year the season kicks off (2026 = Sep 2026 – Feb 2027)
-  status             SeasonStatus @default(PREDICTIONS)
+  year               Int                @id // the year the season kicks off (2026 = Sep 2026 – Feb 2027)
+  status             SeasonStatus       @default(PREDICTIONS)
   predictionsCloseAt DateTime
   // Eligibility rule: a player's preseasonRank must be > minRank (or unranked). Think of it
   // as "drafted after round N" — 60 ≈ round 5 in a 12-team league.
-  minRank            Int          @default(60)
+  minRank            Int                @default(60)
   winnerPlayerId     String?
-  winner             Player?      @relation("SeasonWinner", fields: [winnerPlayerId], references: [id])
-  createdAt          DateTime     @default(now())
+  winner             Player?            @relation("SeasonWinner", fields: [winnerPlayerId], references: [id])
+  createdAt          DateTime           @default(now())
   picks              LeagueWinnerPick[]
 
   // Phase 2 — the bracket. Starts by itself at `bracketStartsAt` (the hourly job; default
@@ -87,19 +88,19 @@ model Season {
   // r closes at bracketStartsAt + r × bracketRoundDays (7 = one round per fantasy week),
   // stored in `bracketRoundClosesAt` so the admin can nudge it. Round 0 = not started.
   bracketStartsAt      DateTime?
-  bracketMaxSize       Int       @default(8)
+  bracketMaxSize       Int            @default(8)
   bracketSize          Int?
-  bracketRound         Int       @default(0)
-  bracketRoundDays     Int       @default(7)
+  bracketRound         Int            @default(0)
+  bracketRoundDays     Int            @default(7)
   bracketRoundClosesAt DateTime?
   matches              BracketMatch[]
 }
 
 enum SeasonStatus {
   PREDICTIONS // picks open
-  LOCKED      // picks closed, season playing out
-  BRACKET     // end-of-season tournament voting is under way
-  COMPLETE    // winner crowned, badges awarded
+  LOCKED // picks closed, season playing out
+  BRACKET // end-of-season tournament voting is under way
+  COMPLETE // winner crowned, badges awarded
 }
 
 // One head-to-head in the bracket. Round 1 is the first round; the final is round
@@ -107,19 +108,19 @@ enum SeasonStatus {
 // Players are null until the previous round is decided. Seeds are 1-based (1 = most
 // picked). Tallies are counted live from BracketVote; nothing is denormalized.
 model BracketMatch {
-  id             String    @id @default(cuid())
+  id             String        @id @default(cuid())
   seasonYear     Int
-  season         Season    @relation(fields: [seasonYear], references: [year], onDelete: Cascade)
+  season         Season        @relation(fields: [seasonYear], references: [year], onDelete: Cascade)
   round          Int
   slot           Int
   homePlayerId   String?
-  homePlayer     Player?   @relation("BracketHome", fields: [homePlayerId], references: [id])
+  homePlayer     Player?       @relation("BracketHome", fields: [homePlayerId], references: [id])
   homeSeed       Int?
   awayPlayerId   String?
-  awayPlayer     Player?   @relation("BracketAway", fields: [awayPlayerId], references: [id])
+  awayPlayer     Player?       @relation("BracketAway", fields: [awayPlayerId], references: [id])
   awaySeed       Int?
   winnerPlayerId String?
-  winner         Player?   @relation("BracketWinner", fields: [winnerPlayerId], references: [id])
+  winner         Player?       @relation("BracketWinner", fields: [winnerPlayerId], references: [id])
   decidedAt      DateTime?
   votes          BracketVote[]
 
@@ -212,30 +213,30 @@ enum UserRole {
 }
 
 enum NotificationRuleType {
-  NEW_THREAD    // any new thread about the player (people or the bot)
+  NEW_THREAD // any new thread about the player (people or the bot)
   INJURY_UPDATE // injury designation gained or cleared
-  TRENDING      // player shows up on Sleeper's most-added list
+  TRENDING // player shows up on Sleeper's most-added list
   COMMENTS_OVER // a thread about the player passes N comments
-  SCORE_OVER    // a thread about the player passes N net upvotes
+  SCORE_OVER // a thread about the player passes N net upvotes
 }
 
 // A delivered (in-app) notification. dedupeKey guarantees an event reaches a user once
 // even when several of their rules match it. Email/push delivery would read these rows.
 model Notification {
-  id        String    @id @default(cuid())
+  id        String               @id @default(cuid())
   userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   threadId  String?
-  thread    Thread?   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  thread    Thread?              @relation(fields: [threadId], references: [id], onDelete: Cascade)
   playerId  String?
-  player    Player?   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  player    Player?              @relation(fields: [playerId], references: [id], onDelete: Cascade)
   type      NotificationRuleType
   title     String
   body      String?
   url       String
-  dedupeKey String    @unique
+  dedupeKey String               @unique
   readAt    DateTime?
-  createdAt DateTime  @default(now())
+  createdAt DateTime             @default(now())
 
   @@index([userId, readAt, createdAt])
 }
@@ -278,52 +279,53 @@ model Session {
 }
 
 model Player {
-  id              String    @id // Sleeper player_id — not auto-generated, comes from the sync job
-  name            String
-  searchName      String? // Sleeper search_full_name (lowercase, no punctuation) — used to match news headlines
-  team            String? // Sleeper team abbreviation, null for free agents
-  position        String
-  number          Int?
-  age             Int?
-  yearsExp        Int?
-  depthChartOrder Int?
-  searchRank      Int? // Sleeper's relevance rank (1 = most searched). Drives which players are tracked.
-  espnId          String? // ESPN athlete id, when Sleeper knows it — used to match ESPN news
-  sportsDataId    Int? // SportsDataIO PlayerID (Sleeper calls it fantasy_data_id) — the stats-feed join key
-  status          String? // Sleeper roster status: "Active", "Inactive", ...
-  injuryStatus    String? // "Questionable", "Doubtful", "Out", "IR", "PUP", "Sus", "NA", "DNR" or null
-  injuryBodyPart  String?
-  injuryNotes     String?
-  newsUpdatedAt   DateTime? // Sleeper news_updated — bumps whenever Sleeper edits the injury line
-  photoUrl        String?
+  id                   String                    @id // Sleeper player_id — not auto-generated, comes from the sync job
+  name                 String
+  searchName           String? // Sleeper search_full_name (lowercase, no punctuation) — used to match news headlines
+  team                 String? // Sleeper team abbreviation, null for free agents
+  position             String
+  number               Int?
+  age                  Int?
+  yearsExp             Int?
+  depthChartOrder      Int?
+  searchRank           Int? // Sleeper's relevance rank (1 = most searched). Drives which players are tracked.
+  espnId               String? // ESPN athlete id, when Sleeper knows it — used to match ESPN news
+  sportsDataId         Int? // SportsDataIO PlayerID (Sleeper calls it fantasy_data_id) — the stats-feed join key
+  status               String? // Sleeper roster status: "Active", "Inactive", ...
+  injuryStatus         String? // "Questionable", "Doubtful", "Out", "IR", "PUP", "Sus", "NA", "DNR" or null
+  injuryBodyPart       String?
+  injuryNotes          String?
+  newsUpdatedAt        DateTime? // Sleeper news_updated — bumps whenever Sleeper edits the injury line
+  photoUrl             String?
   // Only tracked players appear on the homepage list. Untracked rows (players who fell
   // out of the top-N or were pulled in by the first unfiltered sync) keep their pages.
-  isTracked       Boolean   @default(true)
+  isTracked            Boolean                   @default(true)
   // Latest Sleeper trending snapshot (adds/drops over the last 24h). Null when not trending.
-  trendingAdds      Int?
-  trendingDrops     Int?
-  trendingUpdatedAt DateTime?
+  trendingAdds         Int?
+  trendingDrops        Int?
+  trendingUpdatedAt    DateTime?
   // League Winner eligibility inputs: searchRank captured when predictions opened, and an
   // optional admin override (null = apply the rule).
   preseasonRank        Int?
   leagueWinnerEligible Boolean?
-  lastSyncedAt    DateTime  @default(now())
-  threads         Thread[]
-  threadTags      ThreadPlayer[]
-  rosterEntries   RosterEntry[]
-  leagueWinnerPicks LeagueWinnerPick[]
-  seasonsWon        Season[] @relation("SeasonWinner")
-  bracketHome       BracketMatch[] @relation("BracketHome")
-  bracketAway       BracketMatch[] @relation("BracketAway")
-  bracketWins       BracketMatch[] @relation("BracketWinner")
+  lastSyncedAt         DateTime                  @default(now())
+  threads              Thread[]
+  threadTags           ThreadPlayer[]
+  rosterEntries        RosterEntry[]
+  leagueWinnerPicks    LeagueWinnerPick[]
+  seasonsWon           Season[]                  @relation("SeasonWinner")
+  bracketHome          BracketMatch[]            @relation("BracketHome")
+  bracketAway          BracketMatch[]            @relation("BracketAway")
+  bracketWins          BracketMatch[]            @relation("BracketWinner")
   fantasyDraftPicks    FantasyDraftPick[]
+  fantasyTradeOffers   FantasyTradeOfferPlayer[]
   fantasyRosterEntries FantasyRosterEntry[]
   fantasyLineupEntries FantasyLineupEntry[]
   pollOptions          PollOption[]
   seasonStats          PlayerSeasonStat[]
   weekStats            PlayerWeekStat[]
-  notificationRules NotificationRule[]
-  notifications     Notification[]
+  notificationRules    NotificationRule[]
+  notifications        Notification[]
 
   @@index([position])
   @@index([isTracked, searchRank])
@@ -333,24 +335,24 @@ model Player {
 }
 
 model Thread {
-  id             String    @id @default(cuid())
+  id             String         @id @default(cuid())
   // The primary player, if any — first tag, and what the /players/{id}/threads/{id} URL
   // uses. Null for a general post. Every tagged player (this one included) is in
   // `players`; a post can be about several (a start/sit poll), or none.
   playerId       String?
-  player         Player?   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  player         Player?        @relation(fields: [playerId], references: [id], onDelete: Cascade)
   players        ThreadPlayer[]
   authorId       String?
-  author         User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  author         User?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
   title          String
   body           String
-  isSystemSeeded Boolean   @default(false)
+  isSystemSeeded Boolean        @default(false)
   // Idempotency key for auto-seeded threads ("injury:<playerId>:<newsUpdated>",
   // "espn:<articleId>:<playerId>", ...). Unique, so re-running a job never double-posts.
-  seedKey        String?   @unique
+  seedKey        String?        @unique
   sourceUrl      String? // Link to the originating headline, when there is one
-  score          Int       @default(0) // denormalized: sum of Vote.value, recomputed on every vote write
-  createdAt      DateTime  @default(now())
+  score          Int            @default(0) // denormalized: sum of Vote.value, recomputed on every vote write
+  createdAt      DateTime       @default(now())
   votes          Vote[]
   comments       Comment[]
   notifications  Notification[]
@@ -450,39 +452,39 @@ model Comment {
 // ---------------------------------------------------------------------------------------
 
 model FantasyLeague {
-  id             String   @id @default(cuid())
-  name           String
-  commissionerId String
-  commissioner   User     @relation(fields: [commissionerId], references: [id])
+  id                 String                @id @default(cuid())
+  name               String
+  commissionerId     String
+  commissioner       User                  @relation(fields: [commissionerId], references: [id])
   // Anyone with this code can join via /fantasy/join/<leagueId>?code=…; regenerating it
   // invalidates old links. Targeted invites (by name/email) live in FantasyInvite.
-  inviteCode     String   @unique
+  inviteCode         String                @unique
   // Two separate switches, both private by default:
   // isPublic — who can SEE it: anyone (and its closest games feed the homepage "Top
   //   matches" tab) or members only.
   // openJoin — who can JOIN it: anyone while there's room (listed on the "Open leagues"
   //   tab of /fantasy/join) or invite only (targeted invite / invite link).
-  isPublic       Boolean  @default(false)
-  openJoin       Boolean  @default(false)
-  maxTeams       Int      @default(12)
+  isPublic           Boolean               @default(false)
+  openJoin           Boolean               @default(false)
+  maxTeams           Int                   @default(12)
   // Roster construction. Plain columns: standard lineups don't need infinite flexibility.
-  qbSlots        Int      @default(1)
-  rbSlots        Int      @default(2)
-  wrSlots        Int      @default(2)
-  teSlots        Int      @default(1)
-  flexSlots      Int      @default(1)
-  kSlots         Int      @default(1)
-  defSlots       Int      @default(1)
-  benchSlots     Int      @default(6)
-  irSlots        Int      @default(1)
-  regularSeasonWeeks Int  @default(14)
-  playoffTeams   Int      @default(6)
-  playoffWeeks   Int      @default(3)
-  createdAt      DateTime @default(now())
-  scoringRules   FantasyScoringRule[]
-  seasons        FantasyLeagueSeason[]
-  teams          FantasyTeam[]
-  invites        FantasyInvite[]
+  qbSlots            Int                   @default(1)
+  rbSlots            Int                   @default(2)
+  wrSlots            Int                   @default(2)
+  teSlots            Int                   @default(1)
+  flexSlots          Int                   @default(1)
+  kSlots             Int                   @default(1)
+  defSlots           Int                   @default(1)
+  benchSlots         Int                   @default(6)
+  irSlots            Int                   @default(1)
+  regularSeasonWeeks Int                   @default(14)
+  playoffTeams       Int                   @default(6)
+  playoffWeeks       Int                   @default(3)
+  createdAt          DateTime              @default(now())
+  scoringRules       FantasyScoringRule[]
+  seasons            FantasyLeagueSeason[]
+  teams              FantasyTeam[]
+  invites            FantasyInvite[]
 }
 
 // One row per stat the league scores: ("passingTd", 4), ("reception", 1) … Standard /
@@ -507,20 +509,21 @@ enum FantasySeasonStatus {
 
 // A league re-runs this every year; it's what lets a franchise accumulate history.
 model FantasyLeagueSeason {
-  id          String              @id @default(cuid())
-  leagueId    String
-  league      FantasyLeague       @relation(fields: [leagueId], references: [id], onDelete: Cascade)
-  year        Int
-  status      FantasySeasonStatus @default(SETUP)
+  id           String              @id @default(cuid())
+  leagueId     String
+  league       FantasyLeague       @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  year         Int
+  status       FantasySeasonStatus @default(SETUP)
   // A season the league played somewhere else (ESPN, Sleeper…) and the commissioner typed
   // in so the history moves with them: just the table — no draft, rosters or matchups.
   // Anything they didn't have is null and shows as N/A.
-  imported     Boolean            @default(false)
+  imported     Boolean             @default(false)
   importedFrom String?
-  createdAt   DateTime            @default(now())
-  teamSeasons FantasyTeamSeason[]
-  draft       FantasyDraft?
-  matchups    FantasyMatchup[]
+  createdAt    DateTime            @default(now())
+  teamSeasons  FantasyTeamSeason[]
+  draft        FantasyDraft?
+  matchups     FantasyMatchup[]
+  tradeOffers  FantasyTradeOffer[]
 
   @@unique([leagueId, year])
 }
@@ -529,17 +532,17 @@ model FantasyLeagueSeason {
 // owner is optional so a commissioner can create every franchise up front and members
 // claim theirs by invite.
 model FantasyTeam {
-  id        String        @id @default(cuid())
+  id        String              @id @default(cuid())
   leagueId  String
-  league    FantasyLeague @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  league    FantasyLeague       @relation(fields: [leagueId], references: [id], onDelete: Cascade)
   ownerId   String?
-  owner     User?         @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  owner     User?               @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   name      String
   // The franchise's badge: an emoji and a colour from the sets in src/lib/fantasy/logo.ts
   // (no uploads, no storage). Null = one derived from the name, so every team has a look.
   logo      String?
   logoColor String?
-  createdAt DateTime      @default(now())
+  createdAt DateTime            @default(now())
   seasons   FantasyTeamSeason[]
 
   @@unique([leagueId, ownerId])
@@ -548,34 +551,36 @@ model FantasyTeam {
 // A franchise's entry in one season. Record and points are denormalized the same way as
 // Thread.score — recomputed from FantasyMatchup, never incremented (Decision §3).
 model FantasyTeamSeason {
-  id             String              @id @default(cuid())
+  id             String               @id @default(cuid())
   teamId         String
-  team           FantasyTeam         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  team           FantasyTeam          @relation(fields: [teamId], references: [id], onDelete: Cascade)
   leagueSeasonId String
-  leagueSeason   FantasyLeagueSeason @relation(fields: [leagueSeasonId], references: [id], onDelete: Cascade)
+  leagueSeason   FantasyLeagueSeason  @relation(fields: [leagueSeasonId], references: [id], onDelete: Cascade)
   // Team names change year to year, so the name of record lives here.
   name           String
   // Nullable only for imported seasons (N/A); a played season always has them.
-  wins           Int?                @default(0)
-  losses         Int?                @default(0)
-  ties           Int?                @default(0)
-  pointsFor      Float?              @default(0)
-  pointsAgainst  Float?              @default(0)
+  wins           Int?                 @default(0)
+  losses         Int?                 @default(0)
+  ties           Int?                 @default(0)
+  pointsFor      Float?               @default(0)
+  pointsAgainst  Float?               @default(0)
   draftPosition  Int?
   // 1 = first in line for waivers. Set at the end of the draft (reverse draft order) and
   // moved to the back whenever this team picks someone up — the rolling list ESPN uses.
   waiverPriority Int?
   finalRank      Int?
-  madePlayoffs   Boolean?            @default(false)
-  isChampion     Boolean             @default(false)
+  madePlayoffs   Boolean?             @default(false)
+  isChampion     Boolean              @default(false)
   // Draft room: pick for this team the moment it's on the clock (an absent owner, or an
   // unclaimed franchise the commissioner doesn't want to babysit).
-  autoPilot      Boolean             @default(false)
+  autoPilot      Boolean              @default(false)
   draftPicks     FantasyDraftPick[]
   roster         FantasyRosterEntry[]
   lineups        FantasyLineupEntry[]
-  homeMatchups   FantasyMatchup[]    @relation("MatchupHome")
-  awayMatchups   FantasyMatchup[]    @relation("MatchupAway")
+  homeMatchups   FantasyMatchup[]     @relation("MatchupHome")
+  awayMatchups   FantasyMatchup[]     @relation("MatchupAway")
+  tradesOffered  FantasyTradeOffer[]  @relation("TradeFrom")
+  tradesReceived FantasyTradeOffer[]  @relation("TradeTo")
 
   @@unique([teamId, leagueSeasonId])
 }
@@ -644,6 +649,53 @@ model FantasyRosterEntry {
   @@id([teamSeasonId, playerId])
 }
 
+enum FantasyTradeStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+  // A roster move made the offer impossible (a player in it was dropped or traded away).
+  VOID
+}
+
+// One manager's proposal to another: who goes each way, and what became of it. The offer
+// is a request, not a move — accepting runs the same executeTrade() a commissioner runs by
+// hand, so the roster rules are checked at the moment it actually goes through, not when
+// it was sent. Resolved offers stay as the league's trade history.
+model FantasyTradeOffer {
+  id               String                    @id @default(cuid())
+  leagueSeasonId   String
+  leagueSeason     FantasyLeagueSeason       @relation(fields: [leagueSeasonId], references: [id], onDelete: Cascade)
+  fromTeamSeasonId String
+  fromTeamSeason   FantasyTeamSeason         @relation("TradeFrom", fields: [fromTeamSeasonId], references: [id], onDelete: Cascade)
+  toTeamSeasonId   String
+  toTeamSeason     FantasyTeamSeason         @relation("TradeTo", fields: [toTeamSeasonId], references: [id], onDelete: Cascade)
+  // Who sent it. Nullable so an offer survives the account being deleted.
+  proposedById     String?
+  proposedBy       User?                     @relation(fields: [proposedById], references: [id], onDelete: SetNull)
+  status           FantasyTradeStatus        @default(PENDING)
+  message          String?
+  resolvedAt       DateTime?
+  createdAt        DateTime                  @default(now())
+  players          FantasyTradeOfferPlayer[]
+
+  @@index([toTeamSeasonId, status])
+  @@index([fromTeamSeasonId, status])
+  @@index([leagueSeasonId, status, createdAt])
+}
+
+// A player in an offer, with the team giving him up — which side of the deal he is on.
+model FantasyTradeOfferPlayer {
+  offerId          String
+  offer            FantasyTradeOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  playerId         String
+  player           Player            @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  fromTeamSeasonId String
+
+  @@id([offerId, playerId])
+  @@index([playerId])
+}
+
 enum FantasyLineupSlot {
   QB
   RB
@@ -675,17 +727,17 @@ model FantasyLineupEntry {
 
 // One head-to-head. Scores are null until the week is scored.
 model FantasyMatchup {
-  id               String              @id @default(cuid())
+  id               String               @id @default(cuid())
   leagueSeasonId   String
-  leagueSeason     FantasyLeagueSeason @relation(fields: [leagueSeasonId], references: [id], onDelete: Cascade)
+  leagueSeason     FantasyLeagueSeason  @relation(fields: [leagueSeasonId], references: [id], onDelete: Cascade)
   week             Int
   homeTeamSeasonId String
-  homeTeamSeason   FantasyTeamSeason   @relation("MatchupHome", fields: [homeTeamSeasonId], references: [id], onDelete: Cascade)
+  homeTeamSeason   FantasyTeamSeason    @relation("MatchupHome", fields: [homeTeamSeasonId], references: [id], onDelete: Cascade)
   awayTeamSeasonId String
-  awayTeamSeason   FantasyTeamSeason   @relation("MatchupAway", fields: [awayTeamSeasonId], references: [id], onDelete: Cascade)
+  awayTeamSeason   FantasyTeamSeason    @relation("MatchupAway", fields: [awayTeamSeasonId], references: [id], onDelete: Cascade)
   homeScore        Float?
   awayScore        Float?
-  isPlayoff        Boolean             @default(false)
+  isPlayoff        Boolean              @default(false)
   playoffRound     Int?
   upvotes          FantasyMatchupVote[]
 
