@@ -11,16 +11,17 @@ export async function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-10 border-b border-edge bg-card/95 backdrop-blur">
-      <div className="relative mx-auto flex h-14 max-w-3xl items-center gap-3 px-4 sm:gap-4">
+      {/* Wider than the 3xl content column: the header carries more than a page does. */}
+      <div className="relative mx-auto flex h-14 max-w-5xl items-center gap-3 px-4 sm:gap-4">
         <Link href="/" className="text-lg font-bold tracking-tight">
           League<span className="text-accent">Winner</span>
         </Link>
-        <span className="hidden text-xs text-muted lg:inline">
+        <span className="hidden text-xs text-muted md:inline">
           player-by-player fantasy buzz
         </span>
         <Link
           href="/league-winner"
-          className="hidden rounded-md px-2 py-1 text-sm font-medium text-muted hover:bg-hover hover:text-fg md:inline"
+          className="hidden rounded-md px-2 py-1 text-sm font-medium text-muted hover:bg-hover hover:text-fg sm:inline"
         >
           🏆 League Winner
         </Link>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ScoreForm } from "@/components/fantasy/FantasyControls";
+import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import type { MatchupView, TeamSeasonView } from "@/lib/queries/fantasy";
 
 type Props = {
@@ -28,8 +29,10 @@ export function MatchupList({ matchups, teamById, leagueId, year, editable, high
         return (
           <li key={m.id} className={`rounded-xl border bg-card p-3 ${mine ? "border-accent" : "border-edge"}`}>
             {bye ? (
-              <div className="flex items-center justify-between text-sm">
+              <div className="flex items-center gap-2 text-sm">
+                <TeamBadge team={home} size={22} />
                 <TeamLink team={home} leagueId={leagueId} year={year} />
+                <span className="flex-1" />
                 <span className="text-xs text-muted">bye</span>
               </div>
             ) : (
@@ -55,6 +58,7 @@ function Row({ team, score, won, lost, leagueId, year, label }: { team: TeamSeas
   return (
     <div className={`flex items-center gap-2 py-1 text-sm ${lost ? "text-muted" : ""}`}>
       <span className="w-5 shrink-0 text-xs text-muted">{label}</span>
+      <TeamBadge team={team} size={22} />
       <span className="min-w-0 flex-1 truncate">
         <TeamLink team={team} leagueId={leagueId} year={year} />
       </span>

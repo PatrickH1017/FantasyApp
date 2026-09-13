@@ -10,6 +10,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { joinRoute, resolveInvitee, visibilityLabel } from "@/lib/fantasy/membership";
+import { isTeamColor, isTeamLogo } from "@/lib/fantasy/logo";
 import { isScoringPreset, rulesToRows, SCORING_PRESETS } from "@/lib/fantasy/scoring";
 import { isLineupSlot, type Assignment } from "@/lib/fantasy/lineup";
 import {
@@ -518,4 +519,19 @@ export async function pullWeekStats(leagueId: string, year: number, week: number
   const coverage = result.gamesOver < result.games ? ` ${result.gamesOver} of ${result.games} games had finished — pull again after the week ends.` : "";
   const trial = result.scrambled ? " Trial key: the numbers are scrambled, so these rows count as simulated." : "";
   return { ok: true, message: `Pulled ${result.players} player lines and ${result.defenses} defenses for week ${result.week}.${coverage}${trial}` };
+}
+
+/** A franchise's badge: emoji + colour from the sets in logo.ts. The owner or the commissioner. */
+export async function setTeamBadge(leagueId: string, year: number, teamId: string, logo: string, logoColor: string): Promise<FantasyResult> {
+  const user = await requireAdmin();
+  if (!user) return { ok: false, error: "Admin only." };
+  if (!isTeamLogo(logo) || !isTeamColor(logoColor)) return { ok: false, error: "Pick one of the badges." };
+  const team = await prisma.fantasyTeam.findUnique({ where: { id: teamId }, select: { ownerId: true, league: { select: { commissionerId: true } } } });
+  if (!team) return { ok: false, error: "Franchise not found." };
+  // requireAdmin() already proved the admin role; here we only care about manager view.
+  const commissioner = !(await managerViewOn());
+  if (!commissioner && team.ownerId !== user.id) return { ok: false, error: "That's not your team." };
+  await prisma.fantasyTeam.update({ where: { id: teamId }, data: { logo, logoColor } });
+  refresh(leagueId, year);
+  return { ok: true };
 }

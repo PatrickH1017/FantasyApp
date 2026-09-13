@@ -60,7 +60,7 @@ export function LeagueNav({ league }: { league: LeagueNavData }) {
 
   return (
     <nav aria-label={`${league.name} sections`} className="mb-5 border-b border-edge">
-      <div className="scroll-strip -mb-px flex gap-1 overflow-x-auto pb-px">
+      <div className="scroll-hidden -mb-px flex gap-1 overflow-x-auto pb-px">
         {items.map((item) => {
           const active = item.current(pathname);
           return (

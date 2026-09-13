@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LineupEditor } from "@/components/fantasy/LineupEditor";
+import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import { getMatchupDetail, type MatchupDetail } from "@/lib/queries/fantasy";
 import { weekStatsProvenance } from "@/lib/stats/import";
 
@@ -58,7 +59,10 @@ export default async function MatchupPage({ params }: Props) {
         <div className="grid gap-6 lg:grid-cols-2">
           {[m.home, m.away].map((side) => (
             <section key={side.teamSeasonId}>
-              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">{side.name}</h2>
+              <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted">
+                <TeamBadge team={side} size={22} />
+                {side.name}
+              </h2>
               {side.lineup ? (
                 side.lineup.entries.length === 0 && m.scored ? (
                   <p className="rounded-xl border border-dashed border-edge px-4 py-6 text-center text-sm text-muted">Scored before lineups existed — only the total survives.</p>

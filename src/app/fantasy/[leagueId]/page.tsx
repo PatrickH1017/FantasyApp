@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AddFranchiseForm, FranchiseOwnerControls, OpenSeasonButton, RemoveFranchiseButton } from "@/components/fantasy/FantasyControls";
+import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import { visibilityLabel } from "@/lib/fantasy/membership";
 import { leagueViewer } from "@/lib/fantasy/viewer";
 import { plural } from "@/lib/format";
@@ -223,6 +224,7 @@ export default async function LeaguePage({ params }: Props) {
           <ul className="mb-3 divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
             {league.teams.map((t) => (
               <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+                <TeamBadge team={t} />
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">
                     {t.name}

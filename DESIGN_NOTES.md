@@ -532,6 +532,19 @@ Imported seasons can be re-entered or removed; a season actually played here can
 overwritten by hand. A departed owner's team is entered as a franchise first, then given
 its past seasons.
 
+**Week switcher, projections, badges (2026-09-12):** the lineup and scoreboard pages show
+one week at a time with ‹ › arrows (`WeekSwitcher`) instead of an 18-wide pill strip — the
+week is still a URL (`?week=`), so links and back/forward keep working. The lineup table
+gained a **Proj** column and a "Projected —" total; both stay blank until a projections
+feed exists (the column is there so the layout doesn't move when it arrives). Every
+franchise has a **badge**: an emoji on a coloured disc, picked from fixed sets
+(`src/lib/fantasy/logo.ts`, no uploads or storage) and derived from the team name until
+someone picks one, so nothing is ever blank. Owners and the commissioner can change it from
+the team page.
+
+**Phone tab bar:** admins and moderators get a fifth "🏟️ Fantasy" tab; everyone else keeps
+four, so the bar doesn't advertise a section they can't open.
+
 **Manager view (2026-09-12):** the league nav ends with "👁 View as manager" for the
 commissioner (and the admin). It sets `lw_fantasy_view=manager` and the pages drop every
 commissioner tool — run panel, score entry, franchise controls, invites, settings forms,
@@ -661,7 +674,8 @@ by design. Nothing to build until a paid plan is chosen.
 ### 10. Search: one box, three lists
 
 **Decision (2026-09-12, owner's request):** a search box in the header (a magnifying glass
-on phones that expands in place) posts a plain GET to `/search?q=`, which shows players (by
+on phones that expands in place) shows the closest matches in a dropdown as you type
+(`GET /api/search`, four of each) and posts a plain GET to `/search?q=`, which shows players (by
 name, tracked first), people (by display name) and posts (by title) as three lists —
 `searchSite()` in `src/lib/queries/search.ts`, three `contains`/insensitive queries capped
 at ten each. No index or search service: at this size Postgres substring search is instant,

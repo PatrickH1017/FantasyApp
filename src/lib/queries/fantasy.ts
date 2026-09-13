@@ -56,7 +56,7 @@ export type LeagueView = {
   playoffTeams: number;
   playoffWeeks: number;
   rules: ScoringRules;
-  teams: { id: string; name: string; owner: { id: string; displayName: string } | null }[];
+  teams: { id: string; name: string; logo: string | null; logoColor: string | null; owner: { id: string; displayName: string } | null }[];
   seasons: { id: string; year: number; status: string; imported: boolean; importedFrom: string | null }[];
 };
 
@@ -66,7 +66,7 @@ export async function getLeague(leagueId: string): Promise<LeagueView | null> {
     include: {
       commissioner: { select: { id: true, displayName: true } },
       scoringRules: true,
-      teams: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, owner: { select: { id: true, displayName: true } } } },
+      teams: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, logo: true, logoColor: true, owner: { select: { id: true, displayName: true } } } },
       seasons: { orderBy: { year: "desc" }, select: { id: true, year: true, status: true, imported: true, importedFrom: true } },
     },
   });
@@ -105,6 +105,9 @@ export type TeamSeasonView = {
   madePlayoffs: boolean | null;
   isChampion: boolean;
   autoPilot: boolean;
+  /** The franchise's badge (see src/lib/fantasy/logo.ts); null = derived from the name. */
+  logo: string | null;
+  logoColor: string | null;
 };
 
 export type MatchupView = {
@@ -149,7 +152,7 @@ const teamSeasonSelect = {
   madePlayoffs: true,
   isChampion: true,
   autoPilot: true,
-  team: { select: { owner: { select: { id: true, displayName: true } } } },
+  team: { select: { logo: true, logoColor: true, owner: { select: { id: true, displayName: true } } } },
 } as const;
 
 export async function getSeason(leagueId: string, year: number): Promise<SeasonView | null> {
@@ -186,7 +189,7 @@ export async function getSeason(leagueId: string, year: number): Promise<SeasonV
     commissionerId: s.league.commissionerId,
     league: { id: s.league.id, name: s.league.name, regularSeasonWeeks: s.league.regularSeasonWeeks, playoffTeams: s.league.playoffTeams, playoffWeeks: s.league.playoffWeeks },
     currentWeek: s.status === "IN_SEASON" || s.status === "PLAYOFFS" ? (unscored.length ? Math.min(...unscored) : null) : null,
-    teams: s.teamSeasons.map(({ team, ...t }) => ({ ...t, owner: team.owner })),
+    teams: s.teamSeasons.map(({ team, ...t }) => ({ ...t, owner: team.owner, logo: team.logo, logoColor: team.logoColor })),
     matchups: s.matchups.map((m) => ({ id: m.id, week: m.week, homeId: m.homeTeamSeasonId, awayId: m.awayTeamSeasonId, homeScore: m.homeScore, awayScore: m.awayScore, isPlayoff: m.isPlayoff, playoffRound: m.playoffRound })),
     draft: s.draft ? { status: s.draft.status, picks: s.draft.picks, totalPicks: rounds * s.teamSeasons.length } : null,
   };
@@ -221,9 +224,10 @@ export async function getTeamRoster(teamSeasonId: string): Promise<TeamRoster | 
   });
   if (!t) return null;
   const { team, roster, draftPicks, leagueSeason, lineups, ...rest } = t;
+  const badge = { logo: team.logo, logoColor: team.logoColor };
   const pickFor = new Map(draftPicks.map((p) => [p.playerId, { round: p.round, pickNumber: p.pickNumber }]));
   return {
-    teamSeason: { ...rest, owner: team.owner },
+    teamSeason: { ...rest, owner: team.owner, ...badge },
     season: {
       id: leagueSeason.id,
       year: leagueSeason.year,
@@ -528,7 +532,7 @@ export async function hasPublicMatchups(): Promise<boolean> {
 export const draftPoolSelect = { id: true, name: true, position: true, team: true, searchRank: true, photoUrl: true, injuryStatus: true } as const;
 export type DraftPoolPlayer = Prisma.PlayerGetPayload<{ select: typeof draftPoolSelect }>;
 
-export type DraftRoomTeam = { id: string; name: string; draftPosition: number; owner: { id: string; displayName: string } | null; autoPilot: boolean };
+export type DraftRoomTeam = { id: string; name: string; draftPosition: number; owner: { id: string; displayName: string } | null; autoPilot: boolean; logo: string | null; logoColor: string | null };
 export type DraftRoomPick = { pickNumber: number; round: number; teamSeasonId: string; player: DraftPoolPlayer };
 export type DraftRoomState = {
   seasonId: string;
@@ -560,7 +564,7 @@ export async function getDraftRoom(seasonId: string): Promise<DraftRoomState | n
       year: true,
       league: { select: { id: true, name: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true } },
       teamSeasons: {
-        select: { id: true, name: true, draftPosition: true, autoPilot: true, team: { select: { owner: { select: { id: true, displayName: true } } } } },
+        select: { id: true, name: true, draftPosition: true, autoPilot: true, team: { select: { logo: true, logoColor: true, owner: { select: { id: true, displayName: true } } } } },
         orderBy: [{ draftPosition: "asc" }, { name: "asc" }],
       },
       draft: {
@@ -576,7 +580,7 @@ export async function getDraftRoom(seasonId: string): Promise<DraftRoomState | n
   if (!s) return null;
   const { id: leagueId, name: leagueName, ...slots } = s.league;
   const rounds = rosterSize(slots);
-  const teams = s.teamSeasons.map((t) => ({ id: t.id, name: t.name, draftPosition: t.draftPosition ?? 0, owner: t.team.owner, autoPilot: t.autoPilot }));
+  const teams = s.teamSeasons.map((t) => ({ id: t.id, name: t.name, draftPosition: t.draftPosition ?? 0, owner: t.team.owner, autoPilot: t.autoPilot, logo: t.team.logo, logoColor: t.team.logoColor }));
   const order = s.draft ? snakeOrder(teams.map((t) => t.id), rounds) : [];
   const made = s.draft?.picks.length ?? 0;
   return {
@@ -611,7 +615,8 @@ export async function listDraftPool(): Promise<DraftPoolPlayer[]> {
 // Lineups, box scores, free agents
 // ---------------------------------------------------------------------------------------
 
-export type LineupEntryView = { player: PlayerSummary; slot: LineupSlot; points: number | null };
+/** `projected` stays null until a projections feed exists; the column is already in the UI. */
+export type LineupEntryView = { player: PlayerSummary; slot: LineupSlot; points: number | null; projected: number | null };
 export type LineupView = {
   teamSeasonId: string;
   week: number;
@@ -634,7 +639,7 @@ export async function getLineupView(teamSeasonId: string, week: number): Promise
   if (!lineup || !team) return null;
   const players = await prisma.player.findMany({ where: { id: { in: lineup.entries.map((e) => e.playerId) } }, select: playerSummarySelect });
   const byId = new Map(players.map((p) => [p.id, p]));
-  const entries = sortLineup(lineup.entries.flatMap((e) => (byId.has(e.playerId) ? [{ player: byId.get(e.playerId)!, slot: e.slot, points: e.points }] : [])));
+  const entries = sortLineup(lineup.entries.flatMap((e) => (byId.has(e.playerId) ? [{ player: byId.get(e.playerId)!, slot: e.slot, points: e.points, projected: null }] : [])));
   return {
     teamSeasonId,
     week,
@@ -653,8 +658,8 @@ export type MatchupDetail = {
   playoffRound: number | null;
   scored: boolean;
   season: { id: string; year: number; leagueId: string; leagueName: string };
-  home: { teamSeasonId: string; name: string; score: number | null; lineup: LineupView | null };
-  away: { teamSeasonId: string; name: string; score: number | null; lineup: LineupView | null };
+  home: { teamSeasonId: string; name: string; logo: string | null; logoColor: string | null; score: number | null; lineup: LineupView | null };
+  away: { teamSeasonId: string; name: string; logo: string | null; logoColor: string | null; score: number | null; lineup: LineupView | null };
   upvotes: number;
 };
 
@@ -669,8 +674,8 @@ export async function getMatchupDetail(matchupId: string): Promise<MatchupDetail
       playoffRound: true,
       homeScore: true,
       awayScore: true,
-      homeTeamSeason: { select: { id: true, name: true } },
-      awayTeamSeason: { select: { id: true, name: true } },
+      homeTeamSeason: { select: { id: true, name: true, team: { select: { logo: true, logoColor: true } } } },
+      awayTeamSeason: { select: { id: true, name: true, team: { select: { logo: true, logoColor: true } } } },
       leagueSeason: { select: { id: true, year: true, league: { select: { id: true, name: true } } } },
       _count: { select: { upvotes: true } },
     },
@@ -685,8 +690,8 @@ export async function getMatchupDetail(matchupId: string): Promise<MatchupDetail
     playoffRound: m.playoffRound,
     scored: m.homeScore !== null && m.awayScore !== null,
     season: { id: m.leagueSeason.id, year: m.leagueSeason.year, leagueId: m.leagueSeason.league.id, leagueName: m.leagueSeason.league.name },
-    home: { teamSeasonId: m.homeTeamSeason.id, name: m.homeTeamSeason.name, score: m.homeScore, lineup: home },
-    away: { teamSeasonId: m.awayTeamSeason.id, name: m.awayTeamSeason.name, score: m.awayScore, lineup: away },
+    home: { teamSeasonId: m.homeTeamSeason.id, name: m.homeTeamSeason.name, logo: m.homeTeamSeason.team.logo, logoColor: m.homeTeamSeason.team.logoColor, score: m.homeScore, lineup: home },
+    away: { teamSeasonId: m.awayTeamSeason.id, name: m.awayTeamSeason.name, logo: m.awayTeamSeason.team.logo, logoColor: m.awayTeamSeason.team.logoColor, score: m.awayScore, lineup: away },
     upvotes: m._count.upvotes,
   };
 }
@@ -792,5 +797,5 @@ export async function listSeasonTeams(leagueId: string, year: number): Promise<{
     },
   });
   if (!s) return null;
-  return { seasonId: s.id, status: s.status, imported: s.imported, teams: s.teamSeasons.map(({ team, _count, ...t }) => ({ ...t, owner: team.owner, rosterCount: _count.roster })) };
+  return { seasonId: s.id, status: s.status, imported: s.imported, teams: s.teamSeasons.map(({ team, _count, ...t }) => ({ ...t, owner: team.owner, logo: team.logo, logoColor: team.logoColor, rosterCount: _count.roster })) };
 }

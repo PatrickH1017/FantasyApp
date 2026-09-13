@@ -4,8 +4,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LineupEditor } from "@/components/fantasy/LineupEditor";
 import { ReleaseButton, TradePanel } from "@/components/fantasy/RosterMoves";
+import { WeekSwitcher } from "@/components/fantasy/WeekSwitcher";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
+import { TeamBadge } from "@/components/fantasy/TeamBadge";
+import { TeamBadgePicker } from "@/components/fantasy/TeamBadgePicker";
 import { getLineupView, getTeamRoster, listSeasonRosters } from "@/lib/queries/fantasy";
 import { ordinal, pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { positionLabel } from "@/lib/fantasy/positions";
@@ -55,7 +58,9 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
       <Link href={`/fantasy/${leagueId}/${year}`} className="text-sm text-muted hover:underline">
         ← {year} season
       </Link>
-      <header className="mt-1 mb-5">
+      <header className="mt-1 mb-5 flex items-start gap-3">
+        <TeamBadge team={t} size={44} />
+        <div className="min-w-0">
         <h1 className="text-2xl font-bold">
           {t.isChampion && "🏆 "}
           {t.name}
@@ -65,6 +70,8 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
           {t.draftPosition && ` · drafted #${t.draftPosition}`}
           {t.finalRank && ` · finished ${ordinal(t.finalRank)}`}
         </p>
+        {canManage && <TeamBadgePicker leagueId={leagueId} year={Number(year)} teamId={t.teamId} logo={t.logo} logoColor={t.logoColor} name={t.name} />}
+        </div>
       </header>
 
       {season.imported && (
@@ -76,24 +83,14 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
 
       {lineup && (
         <section className="mb-8">
-          <div className="mb-2 flex items-end justify-between gap-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Lineup</h2>
-            {underway && week === currentWeek && !lineup.locked && <span className="text-xs text-muted">locks when week {week} is scored</span>}
-          </div>
-          <nav className="mb-3 flex gap-1 overflow-x-auto pb-1" aria-label="Week">
-            {weeks.map((w) => (
-              <Link
-                key={w}
-                href={w === currentWeek ? teamHref : `${teamHref}?week=${w}`}
-                aria-current={w === week ? "page" : undefined}
-                className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
-                  w === week ? "bg-accent text-accent-fg" : scoredWeeks.includes(w) ? "text-muted hover:bg-hover hover:text-fg" : "border border-edge text-muted hover:text-fg"
-                }`}
-              >
-                {w > season.regularSeasonWeeks ? `P${w - season.regularSeasonWeeks}` : `Wk ${w}`}
-              </Link>
-            ))}
-          </nav>
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Lineup</h2>
+          <WeekSwitcher
+            weeks={weeks}
+            week={week}
+            regularSeasonWeeks={season.regularSeasonWeeks}
+            hrefFor={(w) => (w === currentWeek ? teamHref : `${teamHref}?week=${w}`)}
+            note={lineup.locked ? "scored — final" : underway && week === currentWeek ? "locks when this week is scored" : undefined}
+          />
           <LineupEditor key={`${week}-${roster.length}`} lineup={lineup} leagueId={leagueId} year={Number(year)} canEdit={underway && canManage} />
         </section>
       )}

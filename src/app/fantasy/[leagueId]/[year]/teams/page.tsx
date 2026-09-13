@@ -2,6 +2,7 @@ import { requireFantasyAdmin } from "@/lib/fantasy/gate";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import { pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { listSeasonTeams } from "@/lib/queries/fantasy";
 
@@ -33,6 +34,7 @@ export default async function TeamsPage({ params }: Props) {
           return (
             <li key={t.id}>
               <Link href={`/fantasy/${leagueId}/${year}/teams/${t.id}`} className="flex items-center gap-3 px-3 py-2.5 hover:bg-hover">
+                <TeamBadge team={t} size={32} />
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">
                     {t.isChampion && "🏆 "}

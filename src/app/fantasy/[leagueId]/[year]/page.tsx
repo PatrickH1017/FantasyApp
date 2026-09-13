@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ImportedSeasonTable } from "@/components/fantasy/ImportedSeasonTable";
 import { TeamLink } from "@/components/fantasy/MatchupList";
+import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import { RunSeasonPanel, seasonProgress } from "@/components/fantasy/RunSeasonPanel";
 import { pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { computeStandings, gameLines } from "@/lib/fantasy/standings";
@@ -108,7 +109,8 @@ export default async function SeasonPage({ params }: Props) {
                     <tr key={s.teamId} className={inPlayoffs && season.status === "IN_SEASON" ? "" : "text-muted"}>
                       <td className="px-3 py-2 align-top tabular-nums">{s.rank}</td>
                       <td className="px-2 py-2">
-                        <div>
+                        <div className="flex items-center gap-2">
+                          <TeamBadge team={t} size={22} />
                           <TeamLink team={t} leagueId={leagueId} year={season.year} />
                           {t.isChampion && " 🏆"}
                           {mine && <span className="ml-2 rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-accent">you</span>}

@@ -5,14 +5,15 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { playerSummarySelect, type PlayerSummary } from "@/lib/queries/players";
 import { threadSelect, toSummary, type ThreadSummary } from "@/lib/queries/threads";
+import { SEARCH_MIN } from "@/lib/queries/search-shared";
+
+export { SEARCH_MIN };
 
 export type SearchResults = {
   players: PlayerSummary[];
   users: { id: string; displayName: string; role: string; createdAt: Date; _count: { threads: number } }[];
   threads: ThreadSummary[];
 };
-
-export const SEARCH_MIN = 2;
 
 export async function searchSite(q: string, viewerId: string | null, limit = 10): Promise<SearchResults> {
   const term = q.trim();

@@ -535,6 +535,10 @@ model FantasyTeam {
   ownerId   String?
   owner     User?         @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   name      String
+  // The franchise's badge: an emoji and a colour from the sets in src/lib/fantasy/logo.ts
+  // (no uploads, no storage). Null = one derived from the name, so every team has a look.
+  logo      String?
+  logoColor String?
   createdAt DateTime      @default(now())
   seasons   FantasyTeamSeason[]
 

@@ -86,3 +86,13 @@ body {
   scrollbar-width: thin;
   scrollbar-color: var(--edge) transparent;
 }
+
+/* Rows of tabs/pills that only *sometimes* overflow (the homepage tabs, the league nav).
+   Swiping still works; the bar itself would just be a line under three tabs. */
+.scroll-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scroll-hidden::-webkit-scrollbar {
+  display: none;
+}

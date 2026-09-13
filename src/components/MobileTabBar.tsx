@@ -17,8 +17,12 @@ export function MobileTabBar({ user, unreadCount }: Props) {
   const pathname = usePathname();
   const signInHref = `/welcome?next=${encodeURIComponent(pathname)}`;
 
+  // Fantasy shows only for the people who can open it (admins and moderators while it's a
+  // preview); everyone else keeps the four-tab bar.
+  const canSeeFantasy = user?.role === "ADMIN" || user?.role === "MODERATOR";
   const tabs: { href: string; label: string; icon: string; active: boolean; badge?: number }[] = [
     { href: "/", label: "Players", icon: "🏈", active: pathname === "/" || pathname.startsWith("/players") },
+    ...(canSeeFantasy ? [{ href: "/fantasy", label: "Fantasy", icon: "🏟️", active: pathname.startsWith("/fantasy") }] : []),
     { href: "/league-winner", label: "Winner", icon: "🏆", active: pathname.startsWith("/league-winner") },
     {
       href: user ? "/notifications" : signInHref,
@@ -41,7 +45,7 @@ export function MobileTabBar({ user, unreadCount }: Props) {
       className="fixed inset-x-0 bottom-0 z-20 border-t border-edge bg-card/95 backdrop-blur sm:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <ul className="mx-auto grid max-w-3xl grid-cols-4">
+      <ul className={`mx-auto grid max-w-5xl ${tabs.length === 5 ? "grid-cols-5" : "grid-cols-4"}`}>
         {tabs.map((t) => (
           <li key={t.label}>
             <Link

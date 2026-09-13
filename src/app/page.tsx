@@ -146,7 +146,7 @@ export default async function HomePage({ searchParams }: Props) {
             fantasy league has played — the closest games people are upvoting. Plain links —
             works without JS. The tab strip scrolls sideways on a phone. */}
         <div className="mb-2 flex items-end justify-between gap-2 border-b border-edge">
-          <nav className="scroll-strip flex gap-3 overflow-x-auto sm:gap-4" aria-label="Posts">
+          <nav className="scroll-hidden flex gap-3 overflow-x-auto sm:gap-4" aria-label="Posts">
             {[
               { value: "top", label: "Top posts", href: topWindow === "week" ? "/" : `/?top=${topWindow}` },
               { value: "recent", label: "Recent", href: "/?posts=recent" },
