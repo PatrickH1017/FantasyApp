@@ -33,6 +33,7 @@ import {
   saveLineup,
   scoreWeek,
   setFranchiseOwner,
+  setSeasonMvp,
   setAutoPilot,
   setMatchupScore,
   startDraft,
@@ -307,6 +308,14 @@ export async function answerTradeOffer(leagueId: string, year: number, offerId: 
   const actingFor = decision === "WITHDRAW" ? offer.fromTeamSeasonId : offer.toTeamSeasonId;
   if (!(await requireTeamActor(actingFor))) return { ok: false, error: decision === "WITHDRAW" ? "That offer isn't yours to withdraw." : "That offer was sent to another team." };
   const result = await respondToTrade(offerId, decision);
+  refresh(leagueId, year);
+  return result.ok ? { ok: true } : result;
+}
+
+/** Name the championship MVP (or clear it). Commissioner only. */
+export async function nameSeasonMvp(leagueId: string, year: number, teamSeasonId: string, playerId: string | null): Promise<FantasyResult> {
+  if (!(await requireCommissioner())) return notCommissioner();
+  const result = await setSeasonMvp(teamSeasonId, playerId);
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
 }

@@ -36,6 +36,9 @@ model User {
   // initials when it is empty or the link fails to load.
   avatarUrl           String?
   bio                 String?
+  // Which award badge this account wears next to its name. Everything they have shows on
+  // their profile; one at a time rides along on posts, the way a staff crown does.
+  displayBadge        String?
   // Suspended by a moderator or the admin: can still read, cannot sign in or write.
   bannedAt            DateTime?
   createdAt           DateTime             @default(now())
@@ -327,6 +330,7 @@ model Player {
   bracketWins          BracketMatch[]            @relation("BracketWinner")
   fantasyDraftPicks    FantasyDraftPick[]
   fantasyTradeOffers   FantasyTradeOfferPlayer[]
+  fantasySeasonMvps    FantasyTeamSeason[]       @relation("SeasonMvp")
   fantasyRosterEntries FantasyRosterEntry[]
   fantasyLineupEntries FantasyLineupEntry[]
   pollOptions          PollOption[]
@@ -587,6 +591,10 @@ model FantasyTeamSeason {
   finalRank      Int?
   madePlayoffs   Boolean?             @default(false)
   isChampion     Boolean              @default(false)
+  // Who carried them. Set by the commissioner after the season — picking it automatically
+  // would need real stats, which the preview does not have.
+  mvpPlayerId    String?
+  mvpPlayer      Player?              @relation("SeasonMvp", fields: [mvpPlayerId], references: [id], onDelete: SetNull)
   // Draft room: pick for this team the moment it's on the clock (an absent owner, or an
   // unclaimed franchise the commissioner doesn't want to babysit).
   autoPilot      Boolean              @default(false)

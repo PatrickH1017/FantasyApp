@@ -6,6 +6,7 @@ import type { Prisma, UserRole } from "@/generated/prisma/client";
 import type { ThreadSort, TopWindow } from "@/lib/validation";
 import { OFFICIAL_SEED_PREFIXES, seedKind, type SeedKind } from "@/lib/seed-kinds";
 import { resolveRole } from "@/lib/auth";
+import { bylineBadges } from "@/lib/badges";
 import type { Role } from "@/lib/permissions";
 
 /** The viewer's own vote on a thread: +1, -1, or 0 when they haven't voted. */
@@ -85,7 +86,7 @@ export function threadSelect(viewerId: string | null) {
     seedKey: true,
     sourceUrl: true,
     pinnedAt: true,
-    author: { select: { id: true, displayName: true, role: true, email: true, badges: { select: { badge: true, label: true } } } },
+    author: { select: { id: true, displayName: true, role: true, email: true, displayBadge: true, badges: { select: { badge: true, label: true } } } },
     _count: { select: { comments: true } },
     // Filtered relation: only the viewer's own vote row (0 or 1 rows).
     votes: viewerId
@@ -125,11 +126,16 @@ export function toSummary(row: ThreadRow): ThreadSummary {
 }
 
 /** Byline shape: the resolved role, and no email past this point. */
-function toAuthor<T extends { id: string; displayName: string; role: UserRole; email: string | null; badges: BadgeView[] }>(
+function toAuthor<T extends { id: string; displayName: string; role: UserRole; email: string | null; displayBadge: string | null; badges: BadgeView[] }>(
   author: T | null,
 ): ThreadSummary["author"] {
   if (!author) return null;
-  return { id: author.id, displayName: author.displayName, role: resolveRole(author), badges: author.badges };
+  return {
+    id: author.id,
+    displayName: author.displayName,
+    role: resolveRole(author),
+    badges: bylineBadges(author.badges, author.displayBadge),
+  };
 }
 
 export function toPollView(poll: NonNullable<ThreadRow["poll"]>): PollView {
@@ -253,7 +259,7 @@ export async function getThread(
           body: true,
           createdAt: true,
           author: {
-            select: { id: true, displayName: true, role: true, email: true, badges: { select: { badge: true, label: true } } },
+            select: { id: true, displayName: true, role: true, email: true, displayBadge: true, badges: { select: { badge: true, label: true } } },
           },
         },
       },

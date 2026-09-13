@@ -140,7 +140,8 @@ export default async function LeaguePage({ params }: Props) {
           {history.champions.length > 0 && (
             <p className="mt-3 text-sm">
               <span className="font-medium">Champions:</span>{" "}
-              <span className="text-muted">{history.champions.map((c) => `${c.year} ${c.name}`).join(" · ")}</span>
+              {/* "2025 Fourth & Forever (MVP: Joe Burrow)" — the MVP only once one is named. */}
+              <span className="text-muted">{history.champions.map((c) => `${c.year} ${c.name}${c.mvp ? ` (MVP: ${c.mvp.name})` : ""}`).join(" · ")}</span>
               {history.pointsRecord && (
                 <>
                   {" "}

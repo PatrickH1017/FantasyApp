@@ -758,6 +758,25 @@ export async function executeTrade(
   return { ok: true, summary: `${list(side.playerIds)} for ${list(other.playerIds)}` };
 }
 
+/**
+ * Name (or clear) a season's championship MVP. The commissioner's call — there's no stat
+ * line honest enough to compute it from yet — and only for a team that actually won, so
+ * the award means what it says. The player has to have finished the season on that roster.
+ */
+export async function setSeasonMvp(teamSeasonId: string, playerId: string | null): Promise<ServiceResult> {
+  const team = await prisma.fantasyTeamSeason.findUnique({
+    where: { id: teamSeasonId },
+    select: { isChampion: true, roster: { select: { playerId: true } } },
+  });
+  if (!team) return { ok: false, error: "Team not found." };
+  if (!team.isChampion) return { ok: false, error: "Only the champion gets an MVP." };
+  if (playerId !== null && !team.roster.some((r) => r.playerId === playerId)) {
+    return { ok: false, error: "That player didn't finish the season on this roster." };
+  }
+  await prisma.fantasyTeamSeason.update({ where: { id: teamSeasonId }, data: { mvpPlayerId: playerId } });
+  return { ok: true };
+}
+
 // ---------------------------------------------------------------------------------------
 // Trade offers: one manager asks, the other answers
 // ---------------------------------------------------------------------------------------

@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { FollowButton } from "@/components/FollowButton";
 import { BadgeControls, BanToggle, RoleControls, RoleBadge, StaffMark } from "@/components/ModerationControls";
 import { AccountCard } from "@/components/AccountCard";
+import { BadgeShelf } from "@/components/BadgeShelf";
 import { ProfileCard } from "@/components/ProfileCard";
 import { AlertSettings } from "@/components/AlertSettings";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
@@ -76,22 +77,14 @@ export default async function ProfilePage({ params, searchParams }: Props) {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h1 className="text-2xl font-bold leading-tight">{profile.displayName}</h1>
             <RoleBadge role={profile.role} showLabel />
-            {profile.badges.map((b) =>
-              isStaffBadge(b.badge) ? (
-                <span key={b.badge} title={STAFF_BADGES[b.badge].description} className="inline-flex items-center gap-1 text-xs font-semibold text-muted">
-                  <StaffMark id={b.badge} />
-                  {STAFF_BADGES[b.badge].label}
+            {profile.badges
+              .filter((b) => isStaffBadge(b.badge))
+              .map((b) => (
+                <span key={b.badge} title={STAFF_BADGES[b.badge as "analyst" | "celebrity"].description} className="inline-flex items-center gap-1 text-xs font-semibold text-muted">
+                  <StaffMark id={b.badge as "analyst" | "celebrity"} />
+                  {STAFF_BADGES[b.badge as "analyst" | "celebrity"].label}
                 </span>
-              ) : (
-                <span
-                  key={b.badge}
-                  title={`Awarded ${b.awardedAt.toDateString()}`}
-                  className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/50 dark:text-amber-100"
-                >
-                  {b.label}
-                </span>
-              ),
-            )}
+              ))}
             {profile.isViewer ? (
               <span className="rounded-md bg-hover px-2 py-0.5 text-xs font-medium text-muted">
                 this is you
@@ -121,6 +114,8 @@ export default async function ProfilePage({ params, searchParams }: Props) {
           </p>
         </div>
       </header>
+
+      <BadgeShelf badges={profile.badges} displayBadge={profile.displayBadge} canChoose={profile.isViewer} />
 
       {profile.isViewer && viewer && (
         <>

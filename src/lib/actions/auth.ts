@@ -60,6 +60,23 @@ export async function signOut(formData: FormData): Promise<void> {
 export type AccountFormState = { error?: string; success?: string };
 
 /**
+ * Pick the award badge that rides along on your posts, or "" for none. You can only wear
+ * something you actually hold — the check is here, not in the form.
+ */
+export async function setDisplayBadge(badge: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "You need to be signed in." };
+  if (badge !== "") {
+    const held = await prisma.userBadge.findUnique({ where: { userId_badge: { userId: user.id, badge } }, select: { badge: true } });
+    if (!held) return { ok: false, error: "You don't have that badge." };
+  }
+  await prisma.user.update({ where: { id: user.id }, data: { displayBadge: badge === "" ? null : badge } });
+  revalidatePath(`/u/${user.id}`);
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/**
  * Your name, picture and bio. Renaming re-runs toNameKey(), so the same rule sign-up
  * enforces applies: two accounts can't hold names that collapse to the same key, and a
  * name with a reputation can't be shadowed by a look-alike.

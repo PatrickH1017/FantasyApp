@@ -48,3 +48,21 @@ export function isStaffBadge(value: unknown): value is StaffBadgeId {
 export function canGrantBadge(actor: Actor): boolean {
   return isAdmin(actor) || actor?.role === "TRUSTED";
 }
+
+/**
+ * Awards, as opposed to the identity marks above: nobody grants these, you get them by
+ * being here. The first hundred accounts keep an "Original" badge for good — it costs
+ * nothing and it's the sort of thing people screenshot.
+ */
+export const FOUNDING_BADGE = { id: "original", label: "🥇 Original" } as const;
+/** How many accounts count as founding. Fixed: moving it later would cheapen the ones given. */
+export const FOUNDING_MEMBERS = 100;
+
+/**
+ * The badges that travel with a name. Identity marks always do — they're staff-granted and
+ * mean something to a reader — plus the one award the account chose to wear. Everything
+ * else stays on the profile, so a byline never turns into a trophy cabinet.
+ */
+export function bylineBadges<T extends { badge: string }>(held: T[], displayBadge: string | null): T[] {
+  return held.filter((b) => isStaffBadge(b.badge) || (displayBadge !== null && b.badge === displayBadge));
+}

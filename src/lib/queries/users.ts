@@ -12,6 +12,8 @@ export type UserProfile = {
   displayName: string;
   role: Role;
   badges: { badge: string; label: string; awardedAt: Date }[];
+  /** The award badge this account wears next to its name, if any. */
+  displayBadge: string | null;
   /** A link the user pasted, or null — PlayerAvatar falls back to their initials. */
   avatarUrl: string | null;
   bio: string | null;
@@ -46,6 +48,7 @@ export async function getUserProfile(
         badges: { select: { badge: true, label: true, awardedAt: true }, orderBy: { awardedAt: "desc" } },
         avatarUrl: true,
         bio: true,
+        displayBadge: true,
         bannedAt: true,
         createdAt: true,
         isRosterPublic: true,
@@ -71,6 +74,7 @@ export async function getUserProfile(
     badges: user.badges,
     avatarUrl: user.avatarUrl,
     bio: user.bio,
+    displayBadge: user.displayBadge,
     bannedAt: user.bannedAt,
     createdAt: user.createdAt,
     threadCount: user._count.threads,

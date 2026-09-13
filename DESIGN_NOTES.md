@@ -865,6 +865,30 @@ skipped a year still shows the right team.
 margin, and a projected line that reads as a dash until a feed exists — the shape is there
 so the header doesn't move when it arrives.
 
+**Built in the fourth pass (2026-09-13): badges people earn, and the start of MVPs.**
+
+- **"🥇 Original" for the first hundred accounts.** Granted automatically at sign-up while
+  there's room (counted after the insert, so the hundredth gets it and the hundred-and-first
+  doesn't), and `npm run founding-members` backfilled the accounts that predate it. The
+  number is fixed on purpose: moving it later would cheapen the ones already given.
+- **A byline is a name and one mark.** Awards live on the profile — a "Badges" shelf — and
+  each account picks **one** to wear next to its name, the way staff wear a crown
+  (`User.displayBadge`, `bylineBadges()`). Identity marks (Analyst, Verified) always ride
+  along; everything else waits its turn on the shelf.
+- **Championship MVP — half built.** `FantasyTeamSeason.mvpPlayerId` exists, `setSeasonMvp`
+  enforces the rules (champions only, and the player has to have finished the season on
+  that roster), `nameSeasonMvp` is the commissioner's action, and the league hub's
+  champions line reads "2025 Fourth & Forever (MVP: Joe Burrow)" once one is named.
+  **Still to build: the picker** on a champion's team page, and the MVP on the team page
+  itself. Nothing calls `nameSeasonMvp` yet.
+
+**Next, in order:** the MVP picker (above), then the yearly recap
+(`/fantasy/{league}/{year}/recap`: champion, MVP, final table, the notable games
+`history.notable` already computes) and the career recap for a franchise. Also open: a
+visitor can read the demo league but can't claim a team in it, so there's no "My roster"
+tab for them — worth deciding whether the demo should hand out a team or show one in a
+read-only "manager's eye view".
+
 **Status of the rest: planning only, nothing built.** Owner-submitted list, kept in the owner's own
 HIGH/Moderate/Low grouping plus two items submitted separately (folded into Moderate
 below, since the owner didn't tag them). Each item below is grounded against the current

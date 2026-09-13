@@ -271,7 +271,7 @@ export type LeagueHistory = {
   headToHead: Record<string, { wins: number; losses: number; ties: number }>;
   /** Seasons entered by hand from another platform, oldest first. */
   imported: { year: number; from: string | null }[];
-  champions: { year: number; name: string; teamId: string }[];
+  champions: { year: number; name: string; teamId: string; mvp: { id: string; name: string; position: string } | null }[];
   pointsRecord: { year: number; name: string; teamId: string; pointsFor: number } | null;
   notable: ReturnType<typeof notableMatchups>;
   /** teamSeasonId → { teamId, name, year } for labelling notable games. */
@@ -290,7 +290,12 @@ export async function getLeagueHistory(leagueId: string): Promise<LeagueHistory>
         status: true,
         imported: true,
         importedFrom: true,
-        teamSeasons: { select: { id: true, teamId: true, name: true, wins: true, losses: true, ties: true, pointsFor: true, madePlayoffs: true, isChampion: true } },
+        teamSeasons: {
+          select: {
+            id: true, teamId: true, name: true, wins: true, losses: true, ties: true, pointsFor: true, madePlayoffs: true, isChampion: true,
+            mvpPlayer: { select: { id: true, name: true, position: true } },
+          },
+        },
         matchups: { select: { week: true, homeTeamSeasonId: true, awayTeamSeasonId: true, homeScore: true, awayScore: true, isPlayoff: true } },
       },
     }),
@@ -322,7 +327,7 @@ export async function getLeagueHistory(leagueId: string): Promise<LeagueHistory>
       if (ts.madePlayoffs) f.playoffs++;
       if (ts.isChampion) {
         f.titles++;
-        champions.push({ year: s.year, name: ts.name, teamId: ts.teamId });
+        champions.push({ year: s.year, name: ts.name, teamId: ts.teamId, mvp: ts.mvpPlayer });
       }
       if (ts.pointsFor === null) f.unknownPoints++;
       else {

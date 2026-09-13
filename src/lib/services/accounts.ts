@@ -9,6 +9,7 @@ import { hashPassword, verifyPassword } from "@/lib/password";
 import { LIMITS, rateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/request";
 import { firstIssueMessage, signInSchema, signUpSchema, toNameKey } from "@/lib/validation";
+import { FOUNDING_BADGE, FOUNDING_MEMBERS } from "@/lib/badges";
 
 export type AccountResult = { ok: true; userId: string } | { ok: false; error: string };
 
@@ -40,6 +41,10 @@ export async function registerAccount(input: {
       data: { displayName, nameKey: toNameKey(displayName), email, passwordHash: await hashPassword(password) },
       select: { id: true },
     });
+    // The first hundred accounts keep a founding badge. Counted after the insert, so the
+    // hundredth person gets it and the hundred-and-first doesn't; a failure here is not
+    // worth failing a sign-up over.
+    await grantFoundingBadge(user.id).catch((err) => console.error("[accounts] founding badge failed", err));
     return { ok: true, userId: user.id };
   } catch (err) {
     const target = uniqueViolationTarget(err);
@@ -51,6 +56,17 @@ export async function registerAccount(input: {
     }
     throw err;
   }
+}
+
+/** Gives the founding badge to a new account while the first `FOUNDING_MEMBERS` are still open. */
+async function grantFoundingBadge(userId: string): Promise<void> {
+  const accounts = await prisma.user.count();
+  if (accounts > FOUNDING_MEMBERS) return;
+  await prisma.userBadge.upsert({
+    where: { userId_badge: { userId, badge: FOUNDING_BADGE.id } },
+    update: {},
+    create: { userId, badge: FOUNDING_BADGE.id, label: FOUNDING_BADGE.label },
+  });
 }
 
 /** Checks email + password. One message for "no such email" and "wrong password" on purpose. */
