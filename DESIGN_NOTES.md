@@ -532,6 +532,15 @@ Imported seasons can be re-entered or removed; a season actually played here can
 overwritten by hand. A departed owner's team is entered as a franchise first, then given
 its past seasons.
 
+**Team page header + waivers (2026-09-12):** a roster now opens with an ESPN-style strip —
+this week's matchup (opponent badge, vs/@, score once played), next week's, and the team's
+waiver position — plus explicit **+ Pick up a player** and **Drop** buttons. Waiver order is
+a rolling list (`FantasyTeamSeason.waiverPriority`, rules pure in `src/lib/fantasy/waivers.ts`):
+it opens in reverse draft order when the draft finalizes, and a team that picks someone up
+goes to the back. Existing seasons were backfilled from their draft order. Claims are still
+instant (first come, first served) — the order is the fairness signal until real waiver
+processing exists.
+
 **Week switcher, projections, badges (2026-09-12):** the lineup and scoreboard pages show
 one week at a time with ‹ › arrows (`WeekSwitcher`) instead of an 18-wide pill strip — the
 week is still a URL (`?week=`), so links and back/forward keep working. The lineup table
@@ -545,8 +554,10 @@ the team page.
 **Phone tab bar:** admins and moderators get a fifth "🏟️ Fantasy" tab; everyone else keeps
 four, so the bar doesn't advertise a section they can't open.
 
-**Manager view (2026-09-12):** the league nav ends with "👁 View as manager" for the
-commissioner (and the admin). It sets `lw_fantasy_view=manager` and the pages drop every
+**Manager view (2026-09-12):** the league nav ends with a 👁 button for the commissioner
+(and the admin) — icon only, since the nav is already full; it names itself on hover and
+turns into a lit "👁 Manager view" pill while the view is on, so the state is obvious and
+reversible. It sets `lw_fantasy_view=manager` and the pages drop every
 commissioner tool — run panel, score entry, franchise controls, invites, settings forms,
 the import page 404s — while the commissioner actions refuse with "you're in manager view"
 (`requireCommissioner()`) and the team actions require owning the team

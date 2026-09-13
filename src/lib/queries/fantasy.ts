@@ -799,3 +799,81 @@ export async function listSeasonTeams(leagueId: string, year: number): Promise<{
   if (!s) return null;
   return { seasonId: s.id, status: s.status, imported: s.imported, teams: s.teamSeasons.map(({ team, _count, ...t }) => ({ ...t, owner: team.owner, logo: team.logo, logoColor: team.logoColor, rosterCount: _count.roster })) };
 }
+
+export type TeamMatchupCard = {
+  matchupId: string;
+  week: number;
+  isPlayoff: boolean;
+  /** Null on a bye. */
+  opponent: { teamSeasonId: string; name: string; logo: string | null; logoColor: string | null } | null;
+  home: boolean;
+  myScore: number | null;
+  theirScore: number | null;
+  scored: boolean;
+};
+
+export type TeamHeader = {
+  waiverPriority: number | null;
+  /** Every team in waiver order, first in line first. */
+  waiverOrder: { teamSeasonId: string; name: string; priority: number }[];
+  /** The week being played (or the last one, once the season is over). */
+  current: TeamMatchupCard | null;
+  next: TeamMatchupCard | null;
+};
+
+/** The strip at the top of a team page: waiver position, this week's game and the next one. */
+export async function getTeamHeader(teamSeasonId: string): Promise<TeamHeader | null> {
+  const team = await prisma.fantasyTeamSeason.findUnique({
+    where: { id: teamSeasonId },
+    select: {
+      id: true,
+      waiverPriority: true,
+      leagueSeason: {
+        select: {
+          teamSeasons: { select: { id: true, name: true, waiverPriority: true }, orderBy: [{ waiverPriority: { sort: "asc", nulls: "last" } }, { name: "asc" }] },
+          matchups: {
+            where: { OR: [{ homeTeamSeasonId: teamSeasonId }, { awayTeamSeasonId: teamSeasonId }] },
+            orderBy: { week: "asc" },
+            select: {
+              id: true,
+              week: true,
+              isPlayoff: true,
+              homeScore: true,
+              awayScore: true,
+              homeTeamSeason: { select: { id: true, name: true, team: { select: { logo: true, logoColor: true } } } },
+              awayTeamSeason: { select: { id: true, name: true, team: { select: { logo: true, logoColor: true } } } },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!team) return null;
+
+  const cards: TeamMatchupCard[] = team.leagueSeason.matchups.map((m) => {
+    const home = m.homeTeamSeason.id === teamSeasonId;
+    const other = home ? m.awayTeamSeason : m.homeTeamSeason;
+    const bye = m.homeTeamSeason.id === m.awayTeamSeason.id;
+    return {
+      matchupId: m.id,
+      week: m.week,
+      isPlayoff: m.isPlayoff,
+      opponent: bye ? null : { teamSeasonId: other.id, name: other.name, logo: other.team.logo, logoColor: other.team.logoColor },
+      home,
+      myScore: home ? m.homeScore : m.awayScore,
+      theirScore: home ? m.awayScore : m.homeScore,
+      scored: m.homeScore !== null && m.awayScore !== null,
+    };
+  });
+  // "Current" is the first game without a score; once everything is played, the last one.
+  const currentIndex = cards.findIndex((c) => !c.scored);
+  const current = currentIndex >= 0 ? cards[currentIndex] : (cards.at(-1) ?? null);
+  const next = currentIndex >= 0 ? (cards[currentIndex + 1] ?? null) : null;
+
+  return {
+    waiverPriority: team.waiverPriority,
+    waiverOrder: team.leagueSeason.teamSeasons.map((t, i) => ({ teamSeasonId: t.id, name: t.name, priority: t.waiverPriority ?? i + 1 })),
+    current,
+    next,
+  };
+}

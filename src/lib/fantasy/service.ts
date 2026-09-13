@@ -17,6 +17,7 @@ import { seasonYearFor } from "@/lib/league-winner";
 import { rulesFromRows, scoreStatLine, statLineFromRow, statRowFromLine, type ScoringRules } from "@/lib/fantasy/scoring";
 import { seedFrom, simulateStatLine } from "@/lib/fantasy/simulate";
 import { computeStandings, effectivePlayoffTeams, nextPlayoffRound, seedPlayoffs, type ScoredMatchup } from "@/lib/fantasy/standings";
+import { afterClaim, initialWaiverOrder } from "@/lib/fantasy/waivers";
 
 export type ServiceResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -307,7 +308,10 @@ async function finalizeDraft(seasonId: string, draftId: string): Promise<void> {
     season.teamSeasons.map((t) => t.id),
     season.league.regularSeasonWeeks,
   );
+  // Waivers open in reverse draft order — last picker is first in line.
+  const waiverOrder = initialWaiverOrder(season.teamSeasons.map((t) => t.id));
   await prisma.$transaction([
+    ...waiverOrder.map((id, i) => prisma.fantasyTeamSeason.update({ where: { id }, data: { waiverPriority: i + 1 } })),
     prisma.fantasyRosterEntry.createMany({
       data: picks.map((p) => ({ teamSeasonId: p.teamSeasonId, playerId: p.playerId, acquiredVia: "DRAFT" })),
       skipDuplicates: true,
@@ -685,9 +689,19 @@ export async function addFreeAgent(teamSeasonId: string, playerId: string, dropP
   if (dropPlayerId) {
     droppedName = (await prisma.player.findUnique({ where: { id: dropPlayerId }, select: { name: true } }))?.name ?? null;
   }
+  // A pickup is a claim: this team drops to the back of the waiver order.
+  const order = (
+    await prisma.fantasyTeamSeason.findMany({
+      where: { leagueSeasonId: team.leagueSeasonId },
+      orderBy: [{ waiverPriority: { sort: "asc", nulls: "last" } }, { name: "asc" }],
+      select: { id: true },
+    })
+  ).map((t) => t.id);
+  const nextOrder = afterClaim(order, teamSeasonId);
   await prisma.$transaction([
     ...(dropPlayerId ? [prisma.fantasyRosterEntry.delete({ where: { teamSeasonId_playerId: { teamSeasonId, playerId: dropPlayerId } } })] : []),
     prisma.fantasyRosterEntry.create({ data: { teamSeasonId, playerId, acquiredVia: "FREE_AGENT" } }),
+    ...nextOrder.map((id, i) => prisma.fantasyTeamSeason.update({ where: { id }, data: { waiverPriority: i + 1 } })),
     // Unscored lineups that still list the dropped player go stale; loadLineup() heals them.
   ]);
   return { ok: true, added: player.name, dropped: droppedName };

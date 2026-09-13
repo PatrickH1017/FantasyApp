@@ -562,6 +562,9 @@ model FantasyTeamSeason {
   pointsFor      Float?              @default(0)
   pointsAgainst  Float?              @default(0)
   draftPosition  Int?
+  // 1 = first in line for waivers. Set at the end of the draft (reverse draft order) and
+  // moved to the back whenever this team picks someone up — the rolling list ESPN uses.
+  waiverPriority Int?
   finalRank      Int?
   madePlayoffs   Boolean?            @default(false)
   isChampion     Boolean             @default(false)

@@ -86,7 +86,7 @@ export function AddFreeAgentButton({
   );
 }
 
-export function ReleaseButton({ leagueId, year, teamSeasonId, player }: { leagueId: string; year: number; teamSeasonId: string; player: RosterPlayer }) {
+export function ReleaseButton({ leagueId, year, teamSeasonId, player, label = "release" }: { leagueId: string; year: number; teamSeasonId: string; player: RosterPlayer; label?: string }) {
   const { error, pending, run } = useAction();
   return (
     <span className="inline-flex items-center gap-2">
@@ -94,11 +94,11 @@ export function ReleaseButton({ leagueId, year, teamSeasonId, player }: { league
         type="button"
         disabled={pending}
         onClick={() => {
-          if (window.confirm(`Release ${player.name} to free agency?`)) run(() => releasePlayer(leagueId, year, teamSeasonId, player.id));
+          if (window.confirm(`Drop ${player.name} to free agency?`)) run(() => releasePlayer(leagueId, year, teamSeasonId, player.id));
         }}
-        className="text-xs text-muted underline-offset-2 hover:text-danger hover:underline disabled:opacity-60"
+        className="rounded-lg border border-edge px-2 py-0.5 text-xs font-medium text-muted hover:border-danger hover:text-danger disabled:opacity-60"
       >
-        {pending ? "…" : "release"}
+        {pending ? "…" : label}
       </button>
       {error && (
         <span role="alert" className="text-xs text-danger">

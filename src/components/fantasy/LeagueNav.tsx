@@ -59,8 +59,10 @@ export function LeagueNav({ league }: { league: LeagueNavData }) {
   items.push({ label: "Settings", href: `${base}/settings`, current: (p) => p.startsWith(`${base}/settings`) || p.startsWith(`${base}/import`) });
 
   return (
-    <nav aria-label={`${league.name} sections`} className="mb-5 border-b border-edge">
-      <div className="scroll-hidden -mb-px flex gap-1 overflow-x-auto pb-px">
+    // The tabs scroll sideways; the manager-view toggle sits outside that strip so it is
+    // always in view — it is how a commissioner gets back, and it must never be swiped off.
+    <nav aria-label={`${league.name} sections`} className="mb-5 flex items-end gap-2 border-b border-edge">
+      <div className="scroll-strip -mb-px flex min-w-0 flex-1 gap-1 overflow-x-auto pb-px">
         {items.map((item) => {
           const active = item.current(pathname);
           return (
@@ -76,8 +78,12 @@ export function LeagueNav({ league }: { league: LeagueNavData }) {
             </Link>
           );
         })}
-        {league.isCommissioner && <ManagerViewToggle managerView={Boolean(league.managerView)} />}
       </div>
+      {league.isCommissioner && (
+        <div className="shrink-0 pb-1.5">
+          <ManagerViewToggle managerView={Boolean(league.managerView)} />
+        </div>
+      )}
     </nav>
   );
 }

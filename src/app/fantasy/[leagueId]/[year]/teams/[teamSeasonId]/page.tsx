@@ -9,7 +9,8 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
 import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import { TeamBadgePicker } from "@/components/fantasy/TeamBadgePicker";
-import { getLineupView, getTeamRoster, listSeasonRosters } from "@/lib/queries/fantasy";
+import { TeamHeaderStrip } from "@/components/fantasy/TeamHeaderStrip";
+import { getLineupView, getTeamHeader, getTeamRoster, listSeasonRosters } from "@/lib/queries/fantasy";
 import { ordinal, pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { positionLabel } from "@/lib/fantasy/positions";
 import { sortRoster } from "@/lib/roster";
@@ -46,9 +47,10 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
   const currentWeek = underway ? (weeks.find((w) => !scoredWeeks.includes(w)) ?? totalWeeks) : (scoredWeeks.at(-1) ?? 1);
   const requested = Number.parseInt(sp.week ?? "", 10);
   const week = Number.isInteger(requested) && requested >= 1 && requested <= totalWeeks ? requested : currentWeek;
-  const [lineup, rosters] = await Promise.all([
+  const [lineup, rosters, header] = await Promise.all([
     underway || (season.status === "COMPLETE" && !season.imported) ? getLineupView(teamSeasonId, week) : null,
     underway ? listSeasonRosters(season.id) : [],
+    season.imported ? null : getTeamHeader(teamSeasonId),
   ]);
   const rosterPlayers = roster.map((r) => ({ id: r.player.id, name: r.player.name, position: r.player.position }));
   const teamHref = `/fantasy/${leagueId}/${year}/teams/${teamSeasonId}`;
@@ -81,6 +83,8 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
         </p>
       )}
 
+      {header && <TeamHeaderStrip header={header} leagueId={leagueId} year={Number(year)} regularSeasonWeeks={season.regularSeasonWeeks} />}
+
       {lineup && (
         <section className="mb-8">
           <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Lineup</h2>
@@ -105,8 +109,11 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
               </span>
             </h2>
             {underway && canManage && (
-              <Link href={`/fantasy/${leagueId}/${year}/players?team=${teamSeasonId}`} className="text-xs text-accent hover:underline">
-                Find free agents →
+              <Link
+                href={`/fantasy/${leagueId}/${year}/players?team=${teamSeasonId}`}
+                className="rounded-lg border border-edge bg-card px-2.5 py-1 text-xs font-medium hover:border-accent"
+              >
+                + Pick up a player
               </Link>
             )}
           </div>
@@ -128,7 +135,7 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
                   </div>
                   <div className="text-right text-xs text-muted">
                     <div>{p.entry.pick ? `Rd ${p.entry.pick.round}, pick ${p.entry.pick.pickNumber}` : p.entry.acquiredVia.toLowerCase().replace("_", " ")}</div>
-                    {underway && canManage && <ReleaseButton leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} player={{ id: p.id, name: p.name, position: p.position }} />}
+                    {underway && canManage && <ReleaseButton leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} player={{ id: p.id, name: p.name, position: p.position }} label="Drop" />}
                   </div>
                 </li>
               ))}
