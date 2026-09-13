@@ -12,6 +12,9 @@ export type UserProfile = {
   displayName: string;
   role: Role;
   badges: { badge: string; label: string; awardedAt: Date }[];
+  /** A link the user pasted, or null — PlayerAvatar falls back to their initials. */
+  avatarUrl: string | null;
+  bio: string | null;
   /** Set while the account is suspended (shown to moderators; the user reads as signed out). */
   bannedAt: Date | null;
   createdAt: Date;
@@ -41,6 +44,8 @@ export async function getUserProfile(
         email: true,
         role: true,
         badges: { select: { badge: true, label: true, awardedAt: true }, orderBy: { awardedAt: "desc" } },
+        avatarUrl: true,
+        bio: true,
         bannedAt: true,
         createdAt: true,
         isRosterPublic: true,
@@ -64,6 +69,8 @@ export async function getUserProfile(
     displayName: user.displayName,
     role: resolveRole(user),
     badges: user.badges,
+    avatarUrl: user.avatarUrl,
+    bio: user.bio,
     bannedAt: user.bannedAt,
     createdAt: user.createdAt,
     threadCount: user._count.threads,

@@ -15,7 +15,7 @@ import { env } from "@/lib/env";
 import { canViewAs, type Role } from "@/lib/permissions";
 import { authenticate, registerAccount } from "@/lib/services/accounts";
 import { FANTASY_VIEW_COOKIE, VIEW_AS_COOKIE } from "@/lib/session-cookie";
-import { firstIssueMessage, safeNextPath, updateAccountSchema } from "@/lib/validation";
+import { firstIssueMessage, safeNextPath, toNameKey, updateAccountSchema, updateProfileSchema } from "@/lib/validation";
 
 export type AuthFormState = {
   error?: string;
@@ -58,6 +58,44 @@ export async function signOut(formData: FormData): Promise<void> {
 }
 
 export type AccountFormState = { error?: string; success?: string };
+
+/**
+ * Your name, picture and bio. Renaming re-runs toNameKey(), so the same rule sign-up
+ * enforces applies: two accounts can't hold names that collapse to the same key, and a
+ * name with a reputation can't be shadowed by a look-alike.
+ */
+export async function updateProfile(_prev: AccountFormState, formData: FormData): Promise<AccountFormState> {
+  const user = await getCurrentUser();
+  if (!user) return { error: "You need to be signed in." };
+
+  const parsed = updateProfileSchema.safeParse({
+    displayName: String(formData.get("displayName") ?? ""),
+    avatarUrl: String(formData.get("avatarUrl") ?? ""),
+    bio: String(formData.get("bio") ?? ""),
+  });
+  if (!parsed.success) return { error: firstIssueMessage(parsed.error) };
+  const { displayName, avatarUrl, bio } = parsed.data;
+
+  try {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        displayName,
+        nameKey: toNameKey(displayName),
+        avatarUrl: avatarUrl || null,
+        bio: bio || null,
+      },
+    });
+  } catch (err) {
+    if (uniqueViolationTarget(err)?.includes("nameKey")) return { error: "That name is taken." };
+    throw err;
+  }
+
+  // The name rides along on every byline, so the lists that show it have to be rebuilt.
+  revalidatePath(`/u/${user.id}`);
+  revalidatePath("/", "layout");
+  return { success: "Saved." };
+}
 
 /**
  * Change email and/or password. Accounts that predate passwords (no passwordHash) can set

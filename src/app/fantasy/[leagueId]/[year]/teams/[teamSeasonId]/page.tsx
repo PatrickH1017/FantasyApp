@@ -10,7 +10,8 @@ import { PlayerPeek } from "@/components/fantasy/PlayerPeek";
 import { TeamBadge } from "@/components/fantasy/TeamBadge";
 import { TeamBadgePicker } from "@/components/fantasy/TeamBadgePicker";
 import { TeamHeaderStrip } from "@/components/fantasy/TeamHeaderStrip";
-import { countIncomingTrades, getLineupView, getTeamHeader, getTeamRoster, listSeasonRosters, myTeamSeason } from "@/lib/queries/fantasy";
+import { BestLineupButton, PlayoffPeek } from "@/components/fantasy/RosterTools";
+import { countIncomingTrades, getLineupView, getPlayoffLine, getTeamHeader, getTeamRoster, listSeasonRosters, myTeamSeason } from "@/lib/queries/fantasy";
 import { ordinal, pointsLabel, recordLabel } from "@/lib/fantasy/history";
 import { positionLabel } from "@/lib/fantasy/positions";
 import { sortRoster } from "@/lib/roster";
@@ -47,13 +48,16 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
   const currentWeek = underway ? (weeks.find((w) => !scoredWeeks.includes(w)) ?? totalWeeks) : (scoredWeeks.at(-1) ?? 1);
   const requested = Number.parseInt(sp.week ?? "", 10);
   const week = Number.isInteger(requested) && requested >= 1 && requested <= totalWeeks ? requested : currentWeek;
-  const [lineup, rosters, header, offersWaiting, myTeamSeasonId] = await Promise.all([
+  const [lineup, rosters, header, offersWaiting, myTeamSeasonId, playoffLine] = await Promise.all([
     underway || (season.status === "COMPLETE" && !season.imported) ? getLineupView(teamSeasonId, week) : null,
     underway ? listSeasonRosters(season.id) : [],
     season.imported ? null : getTeamHeader(teamSeasonId),
     underway ? countIncomingTrades(teamSeasonId) : 0,
     underway ? myTeamSeason(season.id, user.id) : null,
+    underway ? getPlayoffLine(teamSeasonId) : null,
   ]);
+  // The playoff answer only goes up once the race is real — before that it's noise.
+  const showPlayoffs = playoffLine !== null && playoffLine.week >= 10;
   const isMine = t.owner?.id === user.id;
   // You can only offer a trade if you have a team to trade from (or run the league).
   const canTrade = underway && (myTeamSeasonId !== null || canRun);
@@ -91,29 +95,35 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
 
       {header && <TeamHeaderStrip header={header} leagueId={leagueId} year={Number(year)} regularSeasonWeeks={season.regularSeasonWeeks} teamSeasonId={teamSeasonId} />}
 
+      {/* Trades on one side, the lineup tool on the other, the playoff answer between them.
+          On a phone the three groups wrap into rows in the same order. */}
       {underway && (canManage || canTrade) && (
-        <div className="mb-6 flex flex-wrap items-center gap-2">
-          {canManage && offersWaiting > 0 && (
-            <Link
-              href={`${tradesHref}?team=${teamSeasonId}`}
-              className="rounded-xl border border-accent bg-accent-soft px-3 py-2 text-sm font-semibold hover:opacity-90"
-            >
-              📨 {offersWaiting} trade {offersWaiting === 1 ? "offer" : "offers"} waiting
-            </Link>
-          )}
-          {canTrade && (
-            <Link
-              href={isMine || !myTeamSeasonId ? `${tradesHref}?team=${teamSeasonId}` : `${tradesHref}?with=${teamSeasonId}`}
-              className="rounded-lg border border-edge bg-card px-3 py-2 text-sm font-medium hover:border-accent"
-            >
-              {isMine || !myTeamSeasonId ? "Propose a trade" : `Trade with ${t.name}`}
-            </Link>
-          )}
-          {canManage && offersWaiting === 0 && (
-            <Link href={`${tradesHref}?team=${teamSeasonId}`} className="text-xs text-muted hover:underline">
-              No offers waiting
-            </Link>
-          )}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canManage && offersWaiting > 0 && (
+              <Link
+                href={`${tradesHref}?team=${teamSeasonId}`}
+                className="rounded-xl border border-accent bg-accent-soft px-3 py-2 text-sm font-semibold hover:opacity-90"
+              >
+                📨 {offersWaiting} trade {offersWaiting === 1 ? "offer" : "offers"} waiting
+              </Link>
+            )}
+            {canTrade && (
+              <Link
+                href={isMine || !myTeamSeasonId ? `${tradesHref}?team=${teamSeasonId}` : `${tradesHref}?with=${teamSeasonId}`}
+                className="rounded-lg border border-edge bg-card px-3 py-2 text-sm font-medium hover:border-accent"
+              >
+                {isMine || !myTeamSeasonId ? "Propose a trade" : `Trade with ${t.name}`}
+              </Link>
+            )}
+            {canManage && offersWaiting === 0 && (
+              <Link href={`${tradesHref}?team=${teamSeasonId}`} className="text-xs text-muted hover:underline">
+                No offers waiting
+              </Link>
+            )}
+          </div>
+          {showPlayoffs && <PlayoffPeek line={playoffLine} />}
+          {lineup && canManage && !lineup.locked && <BestLineupButton lineup={lineup} leagueId={leagueId} year={Number(year)} />}
         </div>
       )}
 
@@ -127,7 +137,13 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
             hrefFor={(w) => (w === currentWeek ? teamHref : `${teamHref}?week=${w}`)}
             note={lineup.locked ? "scored — final" : underway && week === currentWeek ? "locks when this week is scored" : undefined}
           />
-          <LineupEditor key={`${week}-${roster.length}`} lineup={lineup} leagueId={leagueId} year={Number(year)} canEdit={underway && canManage} />
+          <LineupEditor
+            key={`${week}-${roster.length}-${lineup.entries.map((e) => e.slot).join("")}`}
+            lineup={lineup}
+            leagueId={leagueId}
+            year={Number(year)}
+            canEdit={underway && canManage}
+          />
         </section>
       )}
 

@@ -120,27 +120,6 @@ export default async function HomePage({ searchParams }: Props) {
         <TrendingStrip entries={trending} />
       </section>
 
-      {user && (
-        <section className="mb-8">
-          <div className="mb-2 flex items-baseline justify-between">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Your team</h2>
-            <Link href={`/u/${user.id}?tab=team`} className="text-xs text-muted hover:underline">
-              {roster.length > 0 ? "edit team" : "build your team"}
-            </Link>
-          </div>
-          {roster.length === 0 ? (
-            <Link
-              href={`/u/${user.id}?tab=team`}
-              className="block rounded-xl border border-dashed border-edge px-4 py-5 text-center text-sm text-muted transition-colors hover:border-accent hover:text-fg"
-            >
-              Add the players you&apos;ve got and their injury news and buzz show up here.
-            </Link>
-          ) : (
-            <TeamFeed roster={roster} threads={rosterFeed} viewer={viewer} />
-          )}
-        </section>
-      )}
-
       <section className="mb-8">
         {/* Views of one list: vote-ranked Top posts, what people just posted, the official
             News & Injury feed (newest first, so it needs no time window) and — once a public
@@ -215,6 +194,27 @@ export default async function HomePage({ searchParams }: Props) {
           />
         )}
       </section>
+
+      {user && (
+        <section className="mb-8">
+          <div className="mb-2 flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Your team</h2>
+            <Link href={`/u/${user.id}?tab=team`} className="text-xs text-muted hover:underline">
+              {roster.length > 0 ? "edit team" : "build your team"}
+            </Link>
+          </div>
+          {roster.length === 0 ? (
+            <Link
+              href={`/u/${user.id}?tab=team`}
+              className="block rounded-xl border border-dashed border-edge px-4 py-5 text-center text-sm text-muted transition-colors hover:border-accent hover:text-fg"
+            >
+              Add the players you&apos;ve got and their injury news and buzz show up here.
+            </Link>
+          ) : (
+            <TeamFeed roster={roster} threads={rosterFeed} viewer={viewer} />
+          )}
+        </section>
+      )}
 
       {user && feed.length > 0 && (
         <section className="mb-8">

@@ -778,6 +778,42 @@ are settled:
   not to be enough — several shows, private spaces, per-space moderators — the Community
   model is the upgrade, and nothing here blocks it.
 
+**Built in the second pass (2026-09-13).**
+
+- **The mobile bug was the header, and it was one bug, not a feel.** Signed in at 375px the
+  document measured **626px wide** — the header's right-hand row (view-as, Mods, Fantasy
+  mode, bell, name, Sign out) never collapsed, so the browser widened the layout to fit it
+  and let you zoom out past the screen. Signed out it fit, which is why the site "looked
+  great at first". Below `sm` that row is now one ☰ button with the crown beside it,
+  opening a menu with only what the bottom tab bar doesn't already carry (name, view-as,
+  Mods, sign out); desktop is unchanged. Every page then measured exactly 375 with zero
+  overflowing elements: home, players, a player page, notifications, mods, league hub, a
+  roster, standings. **When a phone lets you zoom out past the layout, measure
+  `document.documentElement.scrollWidth` against `clientWidth` before touching any CSS** —
+  it names the offending element in seconds.
+- **Crowns.** `RoleBadge` is now a drawn crown — gold for admin, silver for moderator —
+  rather than a text pill, with the tier spelled out on the profile. It needed a read-side
+  change to appear at all: ADMIN isn't stored, so a byline built from the stored role read
+  as a plain user. `toSummary()` now resolves it with `resolveRole()` on the server and
+  maps the email away, so the crown shows on posts and comments and no address reaches the
+  client.
+- **Homepage order.** Trending stays on top (the owner's call — it sets the tone); the
+  posts tabs and "Your team" swapped, so what people are posting is in sight on open.
+- **Profile: name, picture, bio.** `updateProfile` re-runs `toNameKey()` on a rename, so
+  the sign-up uniqueness rule still holds and a taken name comes back as an error rather
+  than a 500. The picture is a pasted https link (no upload pipeline yet — `PlayerAvatar`
+  already falls back to initials when a link is empty or dead) and it previews live in the
+  form.
+- **Roster tools (asked for mid-session, not in the list above).** "⚡ Best lineup" sets the
+  best lineup the week can justify — `bestLineup()` in `lineup.ts`, pure and tested: fixed
+  slots first, FLEX from the best of what's left, IR untouched. It ranks by projected
+  points when a feed exists, the week's real points once games are in, and Sleeper's rank
+  failing both; the tooltip says which, so no number looks invented. Next to it "Playoffs:"
+  hides the answer behind a tap — a green check or a red X for whether you'd be in if the
+  season ended today (live standings, not a projection), tap again to put it back, and it
+  only appears from week 10. Trades sit at one end of that strip and the lineup tool at the
+  other.
+
 **Status of the rest: planning only, nothing built.** Owner-submitted list, kept in the owner's own
 HIGH/Moderate/Low grouping plus two items submitted separately (folded into Moderate
 below, since the owner didn't tag them). Each item below is grounded against the current

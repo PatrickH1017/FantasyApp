@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultLineup, lineupTotals, slotAccepts, sortLineup, validateLineup, type LineupPlayer } from "./lineup";
+import { bestLineup, defaultLineup, lineupTotals, slotAccepts, sortLineup, validateLineup, type LineupPlayer } from "./lineup";
 import { SCORING_PRESETS, scoreStatLine, statLineFromRow, statRowFromLine } from "./scoring";
 import { seedFrom, seededRandom, simulateStatLine, strengthOf } from "./simulate";
 
@@ -176,5 +176,39 @@ describe("simulateStatLine", () => {
       expect(x).toBeGreaterThanOrEqual(0);
       expect(x).toBeLessThan(1);
     }
+  });
+});
+
+describe("bestLineup", () => {
+  const slots = { qbSlots: 1, rbSlots: 2, wrSlots: 2, teSlots: 1, flexSlots: 1, kSlots: 1, defSlots: 1, benchSlots: 5, irSlots: 1 };
+  const p = (id: string, position: string, searchRank: number, injuryStatus: string | null = null) => ({ id, position, searchRank, injuryStatus });
+
+  it("starts the highest-valued player at every slot and flexes the best of the rest", () => {
+    const roster = [p("qb1", "QB", 20), p("rb1", "RB", 5), p("rb2", "RB", 30), p("rb3", "RB", 40), p("wr1", "WR", 10), p("wr2", "WR", 12), p("te1", "TE", 50), p("k1", "K", 90), p("d1", "DEF", 95)];
+    const points: Record<string, number> = { rb3: 30, rb1: 25, rb2: 5, wr1: 20, wr2: 4, te1: 3, qb1: 28, k1: 9, d1: 7 };
+    const out = new Map(bestLineup(roster, slots, (pl) => points[pl.id] ?? 0).map((a) => [a.playerId, a.slot]));
+    // rb3 outscores rb2 despite the worse rank, so it starts and rb2 sits.
+    expect(out.get("rb1")).toBe("RB");
+    expect(out.get("rb3")).toBe("RB");
+    // Fixed slots fill first, so the leftover RB takes FLEX rather than displacing the TE.
+    expect(out.get("te1")).toBe("TE");
+    expect(out.get("wr1")).toBe("WR");
+    expect(out.get("wr2")).toBe("WR");
+    expect(out.get("rb2")).toBe("FLEX");
+  });
+
+  it("leaves IR alone and never breaks the rules it was given", () => {
+    const roster = [p("qb1", "QB", 1), p("rb1", "RB", 2), p("rb2", "RB", 3), p("wr1", "WR", 4), p("wr2", "WR", 5), p("te1", "TE", 6), p("k1", "K", 7), p("d1", "DEF", 8), p("hurt", "RB", 9, "Out")];
+    const assignments = bestLineup(roster, slots, (pl) => -(pl.searchRank ?? 9999), new Set(["hurt"]));
+    expect(assignments.find((a) => a.playerId === "hurt")?.slot).toBe("IR");
+    expect(validateLineup(assignments, roster, slots)).toBeNull();
+  });
+
+  it("falls back to rank when every player is worth the same", () => {
+    const roster = [p("rb1", "RB", 1), p("rb2", "RB", 2), p("rb3", "RB", 3), p("qb1", "QB", 4)];
+    const out = new Map(bestLineup(roster, slots, () => 0).map((a) => [a.playerId, a.slot]));
+    expect(out.get("rb1")).toBe("RB");
+    expect(out.get("rb2")).toBe("RB");
+    expect(out.get("rb3")).toBe("FLEX");
   });
 });

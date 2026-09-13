@@ -28,9 +28,14 @@ model User {
   // displayName reduced to lower-case letters+digits — unique, so a name that has built a
   // reputation can't be shadowed by "Fantasy Mike" vs "FantasyMike". See toNameKey().
   nameKey             String               @unique
-  // MODERATOR is granted by the admin. The single ADMIN is not stored: it's whichever
-  // account's email matches ADMIN_EMAIL (see src/lib/auth.ts), so there can only be one.
+  // MODERATOR is granted by an admin. ADMIN is not stored: it's whoever's email is in the
+  // ADMIN_EMAIL list (see src/lib/auth.ts), so it can never be granted from inside the app.
   role                UserRole             @default(USER)
+  // A picture and a line about yourself. avatarUrl is a link the user pastes — there is no
+  // upload pipeline here (the same shape as Player.photoUrl), and the avatar falls back to
+  // initials when it is empty or the link fails to load.
+  avatarUrl           String?
+  bio                 String?
   // Suspended by a moderator or the admin: can still read, cannot sign in or write.
   bannedAt            DateTime?
   createdAt           DateTime             @default(now())

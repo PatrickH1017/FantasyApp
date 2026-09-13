@@ -75,6 +75,36 @@ export function defaultLineup(roster: LineupPlayer[], slots: LineupSlots): Assig
 }
 
 /**
+ * The best lineup available, by whatever the week can be judged on: fill each fixed slot
+ * with the highest-valued player at that position, then FLEX from the best of whoever is
+ * left among RB/WR/TE, everyone else benched. That order is optimal here because the
+ * position slots are exclusive and FLEX takes a superset of them — nobody the FLEX wants
+ * could have scored more in a slot it was passed over for.
+ *
+ * The caller decides what a player is worth (projected points when a feed exists, the
+ * week's real points once games are in, otherwise Sleeper's rank); ties go to the better
+ * rank. Anyone already on IR stays there — moving a player off IR is a decision, not an
+ * optimisation.
+ */
+export function bestLineup(
+  roster: LineupPlayer[],
+  slots: LineupSlots,
+  value: (player: LineupPlayer) => number,
+  keepOnIr: ReadonlySet<string> = new Set(),
+): Assignment[] {
+  const counts = slotCounts(slots);
+  const ranked = roster.filter((p) => !keepOnIr.has(p.id)).sort((x, y) => value(y) - value(x) || byRank(x, y));
+  const placed = new Map<string, LineupSlot>();
+  for (const slot of ["QB", "RB", "WR", "TE", "K", "DEF"] as const) {
+    for (const p of ranked.filter((p) => p.position === slot).slice(0, counts[slot])) placed.set(p.id, slot);
+  }
+  for (const p of ranked.filter((p) => !placed.has(p.id) && FLEX_ELIGIBLE.has(p.position)).slice(0, counts.FLEX)) {
+    placed.set(p.id, "FLEX");
+  }
+  return roster.map((p) => ({ playerId: p.id, slot: keepOnIr.has(p.id) ? ("IR" as LineupSlot) : (placed.get(p.id) ?? "BN") }));
+}
+
+/**
  * Why a submitted lineup can't be saved, or null if it can. Every rostered player must
  * appear exactly once, each slot only takes eligible players, and no slot is over its
  * count. Under-filled starting slots are allowed (a short roster, a bye week) — they

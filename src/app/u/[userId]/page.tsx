@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { FollowButton } from "@/components/FollowButton";
 import { BanToggle, ModeratorToggle, RoleBadge } from "@/components/ModerationControls";
 import { AccountCard } from "@/components/AccountCard";
+import { ProfileCard } from "@/components/ProfileCard";
 import { AlertSettings } from "@/components/AlertSettings";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { RelativeTime } from "@/components/RelativeTime";
@@ -69,7 +70,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
       <header className="mb-5 flex items-start gap-4">
-        <PlayerAvatar name={profile.displayName} photoUrl={null} size={72} />
+        <PlayerAvatar name={profile.displayName} photoUrl={profile.avatarUrl} size={72} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h1 className="text-2xl font-bold leading-tight">{profile.displayName}</h1>
@@ -105,6 +106,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
               <BanToggle userId={profile.id} isBanned={profile.bannedAt !== null} />
             )}
           </div>
+          {profile.bio && <p className="mt-1 whitespace-pre-line text-sm">{profile.bio}</p>}
           <p className="mt-1 text-sm text-muted">
             Joined <RelativeTime date={profile.createdAt} /> · {plural(profile.threadCount, "thread")} ·{" "}
             {plural(profile.commentCount, "comment")} ·{" "}
@@ -113,7 +115,12 @@ export default async function ProfilePage({ params, searchParams }: Props) {
         </div>
       </header>
 
-      {profile.isViewer && viewer && <AccountCard user={viewer} />}
+      {profile.isViewer && viewer && (
+        <>
+          <ProfileCard user={viewer} avatarUrl={profile.avatarUrl} bio={profile.bio} />
+          <AccountCard user={viewer} />
+        </>
+      )}
 
       {pinned.length > 0 && (
         <section className="mb-5">

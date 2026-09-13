@@ -62,6 +62,27 @@ export const updateAccountSchema = z.object({
   currentPassword: z.string(),
 });
 
+/**
+ * Profile → edit profile: your name, your picture and a line about you. The picture is a
+ * link you paste (there's no upload pipeline yet); it has to be https so a profile can't
+ * drag an insecure request onto the page, and the avatar falls back to initials if the
+ * link is dead.
+ */
+export const BIO_MAX = 300;
+
+export const updateProfileSchema = z.object({
+  displayName: displayNameSchema,
+  avatarUrl: z.union([
+    z.literal(""),
+    z
+      .string()
+      .trim()
+      .max(500, "That link is too long.")
+      .refine((u) => /^https:\/\/\S+$/i.test(u), "Use an https:// link to an image."),
+  ]),
+  bio: z.union([z.literal(""), z.string().trim().max(BIO_MAX, `Keep your bio to ${BIO_MAX} characters or fewer.`)]),
+});
+
 /** Thresholds for "over N comments / upvotes" alerts. */
 export const alertThresholdSchema = z.coerce
   .number()

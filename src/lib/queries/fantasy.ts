@@ -8,7 +8,7 @@ import { rosterSize, snakeOrder, type DraftSlot } from "@/lib/fantasy/draft";
 import { summarizeLine } from "@/lib/fantasy/gamelog";
 import type { ImportedTeamRow } from "@/lib/fantasy/history";
 import { lineupTotals, sortLineup, type LineupSlot, type LineupSlots } from "@/lib/fantasy/lineup";
-import { headToHead, notableMatchups, type ScoredMatchup } from "@/lib/fantasy/standings";
+import { computeStandings, effectivePlayoffTeams, headToHead, notableMatchups, type ScoredMatchup } from "@/lib/fantasy/standings";
 import { rulesFromRows, scoreStatLine, scoringStyle, statLineFromRow, type ScoringRules, type ScoringStyle } from "@/lib/fantasy/scoring";
 import { openSpots, scoringLabel } from "@/lib/fantasy/membership";
 import { loadLineup, PICK_CLOCK, toScored } from "@/lib/fantasy/service";
@@ -904,6 +904,50 @@ export async function myTeamSeason(seasonId: string, userId: string): Promise<st
 /** How many offers are sitting in a team's inbox, waiting on an answer. */
 export async function countIncomingTrades(teamSeasonId: string): Promise<number> {
   return prisma.fantasyTradeOffer.count({ where: { toTeamSeasonId: teamSeasonId, status: "PENDING" } });
+}
+
+export type PlayoffLine = {
+  /** The week being played; the answer only means anything late in the season. */
+  week: number;
+  /** This team's place in the standings right now, 1-based. */
+  seed: number;
+  /** Spots the league actually plays (clamped to the bracket sizes it supports). */
+  spots: number;
+  teams: number;
+  inPlayoffs: boolean;
+};
+
+/**
+ * "Am I in?" — where this team stands against the playoff cut as things are today. It's the
+ * live standings, not a projection: the answer changes every week until the last one, which
+ * is exactly why it's worth hiding behind a tap.
+ */
+export async function getPlayoffLine(teamSeasonId: string): Promise<PlayoffLine | null> {
+  const team = await prisma.fantasyTeamSeason.findUnique({
+    where: { id: teamSeasonId },
+    select: {
+      leagueSeason: {
+        select: {
+          league: { select: { playoffTeams: true, regularSeasonWeeks: true } },
+          teamSeasons: { select: { id: true } },
+          matchups: { select: { week: true, homeTeamSeasonId: true, awayTeamSeasonId: true, homeScore: true, awayScore: true, isPlayoff: true } },
+        },
+      },
+    },
+  });
+  if (!team) return null;
+  const { league, teamSeasons, matchups } = team.leagueSeason;
+  const spots = effectivePlayoffTeams(league.playoffTeams, teamSeasons.length);
+  if (spots === null) return null;
+
+  const table = computeStandings(teamSeasons.map((t) => t.id), matchups.map(toScored));
+  // The engine ranks the table (tiebreaks and all) — take its answer rather than re-deriving
+  // a place from the array order.
+  const seed = table.find((row) => row.teamId === teamSeasonId)?.rank ?? 0;
+  if (seed === 0) return null;
+  const unscored = matchups.filter((m) => !m.isPlayoff && m.homeScore === null).map((m) => m.week);
+  const week = unscored.length > 0 ? Math.min(...unscored) : league.regularSeasonWeeks;
+  return { week, seed, spots, teams: teamSeasons.length, inPlayoffs: seed <= spots };
 }
 
 export type LeagueNavData = {
