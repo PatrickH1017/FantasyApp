@@ -17,13 +17,20 @@ type Props = {
 const MY_TEAM = "__mine__";
 
 /**
- * How many players the homepage shows before you ask for more. The whole tracked set is
- * already on the client (search stays instant), so this is about how much page the list
- * is allowed to take up — a hundred rows underneath everything else is a long scroll to
- * nowhere on a phone. "Show more" adds another batch; searching or filtering starts over
- * from the top of the new results.
+ * How many players the homepage shows before you ask for more, and how tall the list is
+ * allowed to get. The whole tracked set is already on the client (search stays instant),
+ * so this is purely about how much page the section takes up — a hundred rows underneath
+ * everything else is a long scroll to nowhere on a phone.
+ *
+ * Two buttons rather than one that relabels itself: "Show more" adds a batch and, once
+ * you've expanded, a matching "Show less" appears to collapse back to the first batch —
+ * with "Show all" between them, so the row reads more · all · less. No inner scroll box:
+ * the owner tried one and didn't like the scrollbar, and a nested scroller fights the page
+ * scroll on a phone anyway. Searching or filtering starts over from the top.
  */
 const BATCH = 12;
+
+const moreButton = "rounded-lg border border-edge bg-card px-4 py-2 text-sm font-medium hover:border-accent";
 
 /**
  * Searchable, filterable list of tracked players. The full tracked set (~100 rows) is
@@ -150,25 +157,23 @@ export function PlayerList({ players, rosteredIds = [] }: Props) {
         )}
       </ul>
 
-      {rest > 0 && (
-        <div className="mt-2 flex items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => setVisible((n) => n + BATCH)}
-            className="rounded-lg border border-edge bg-card px-4 py-2 text-sm font-medium hover:border-accent"
-          >
-            Show {Math.min(BATCH, rest)} more
-          </button>
-          <button type="button" onClick={() => setVisible(filtered.length)} className="text-xs text-muted hover:text-fg hover:underline">
-            Show all {filtered.length}
-          </button>
-        </div>
-      )}
-      {rest === 0 && visible > BATCH && (
-        <div className="mt-2 text-center">
-          <button type="button" onClick={() => setVisible(BATCH)} className="text-xs text-muted hover:text-fg hover:underline">
-            Show fewer
-          </button>
+      {(rest > 0 || visible > BATCH) && (
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
+          {rest > 0 && (
+            <>
+              <button type="button" onClick={() => setVisible((n) => n + BATCH)} className={moreButton}>
+                Show {Math.min(BATCH, rest)} more
+              </button>
+              <button type="button" onClick={() => setVisible(filtered.length)} className="text-xs text-muted hover:text-fg hover:underline">
+                Show all {filtered.length}
+              </button>
+            </>
+          )}
+          {visible > BATCH && (
+            <button type="button" onClick={() => setVisible(BATCH)} className={moreButton}>
+              Show less
+            </button>
+          )}
         </div>
       )}
     </section>

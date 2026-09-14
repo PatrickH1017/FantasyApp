@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Suspense } from "react";
+import { NavHistoryProbe } from "@/components/NavHistoryProbe";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { MobileNav } from "@/components/MobileNav";
@@ -58,6 +60,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       {/* Bottom padding on phones makes room for the fixed tab bar (see MobileTabBar). */}
       <body className="flex min-h-full flex-col pb-[calc(3.5rem+env(safe-area-inset-bottom))] sm:pb-0">
+        {/* Renders nothing; it remembers where you came from, for BackLink. Suspense
+            because it reads the query string (useSearchParams). */}
+        <Suspense fallback={null}>
+          <NavHistoryProbe />
+        </Suspense>
         <SiteHeader />
         <div className="flex-1">{children}</div>
         <SiteFooter />

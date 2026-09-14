@@ -110,7 +110,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
           <p className="mt-1 text-sm text-muted">
             Joined <RelativeTime date={profile.createdAt} /> · {plural(profile.threadCount, "thread")} ·{" "}
             {plural(profile.commentCount, "comment")} ·{" "}
-            <span title="Sum of votes on this user's threads">{profile.karma} karma</span>
+            <span title="Sum of votes on this user's threads">{profile.aura} aura</span>
           </p>
         </div>
       </header>

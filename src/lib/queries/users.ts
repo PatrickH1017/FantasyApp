@@ -22,8 +22,8 @@ export type UserProfile = {
   createdAt: Date;
   threadCount: number;
   commentCount: number;
-  /** Sum of the scores of the user's threads. Comments aren't voted on in v1. */
-  karma: number;
+  /** Aura: the sum of the scores of the user's threads. Comment votes don't count toward it. */
+  aura: number;
   followerCount: number;
   followingCount: number;
   rosterCount: number;
@@ -37,7 +37,7 @@ export async function getUserProfile(
   userId: string,
   viewerId: string | null = null,
 ): Promise<UserProfile | null> {
-  const [user, karma, viewerFollow] = await Promise.all([
+  const [user, aura, viewerFollow] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -79,7 +79,7 @@ export async function getUserProfile(
     createdAt: user.createdAt,
     threadCount: user._count.threads,
     commentCount: user._count.comments,
-    karma: karma._sum.score ?? 0,
+    aura: aura._sum.score ?? 0,
     followerCount: user._count.followers,
     followingCount: user._count.following,
     rosterCount: user._count.roster,

@@ -245,6 +245,14 @@ climbs fast, and the whole point is who was cheap *before*. The admin can overri
 player either way on the player page (`Player.leagueWinnerEligible`); the rule is in
 `src/lib/league-winner.ts` and tested.
 
+**Heads up (owner, 2026-09-15): the eligibility criteria above may change.** Nothing
+concrete yet — the owner isn't sure what to yet, just flagging it so this isn't treated as
+settled. Don't over-invest in the current `minRank`/`preseasonRank` rule as permanent;
+when a direction firms up, the isolated, tested rule in `src/lib/league-winner.ts` (plus
+the existing per-player admin override, which covers a lot of "the rule got one player
+wrong" cases without touching the rule itself) should make swapping the actual criteria
+a contained change rather than a rearchitecture.
+
 **Seeding and tiebreaks.** Seeds = pick count; equal picks → the bigger underdog (later
 preseason rank), then name — so the "Most picked" list and the bracket always agree.
 Standard layout (1v8, 4v5, 2v7, 3v6) so the top two can only meet in the final. A tied
@@ -1050,6 +1058,51 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
 
 **Moderate**
 
+- **A thread opened from the homepage should go "back" to the homepage, not the player's
+  page — built 2026-09-14.** Implemented along the "fix direction" below, with one addition
+  the diagnosis didn't anticipate: knowing whether there is history to go back to takes
+  bookkeeping, because every cheap signal lies. `document.referrer` keeps whatever the
+  document loaded with through every client-side navigation, and `history.length` counts
+  other sites' entries. So `src/lib/nav-history.ts` (pure, 9 tests) keeps a small picture of
+  the stack — `NavHistoryProbe` in the root layout reports the URL *as it renders* (an
+  effect would run after the page's back link had already decided what to show), and
+  `BackLink` (`src/components/BackLink.tsx`) asks it how many entries to skip. Details worth
+  knowing before touching it:
+  - It steps *over* query-only entries, so flipping the comment sort on the way doesn't
+    become somewhere you "came from" — back still lands on the homepage, not on this thread
+    with the old sort.
+  - A real history move means the feed's **scroll position comes back** too, which a link
+    to `/` would not do. Verified: 800px down the homepage, into a thread, back → 800px.
+  - The label changes with the destination: "← Back" when it's a genuine back, the old
+    "← Bijan · RB · ATL" when it's the fallback. Naming a player we aren't going to would
+    be a lie, and the fallback still names where it goes.
+  - The browser's own back/forward buttons make our picture guesswork, so the link quietly
+    reverts to the fallback for the rest of that page's life. Our *own* jump doesn't —
+    that took handling both orderings, since the router renders the new URL before our
+    popstate listener runs, and scoring our own jump as "someone moved the history" broke
+    the link after a single use.
+  - `threadParentPath()` is now exactly what its doc comment claims: the fallback. The
+    delete-redirect in `actions/moderation.ts` still uses it as a fixed destination, which
+    is right — there's no history to consult on the server.
+
+  Original diagnosis, kept for context: it's not the browser back
+  button — that already works fine, since normal `Link` navigation doesn't interfere with
+  real browser history. The actual culprit is the **in-app "← Bijan" link** on the thread
+  page itself (`ThreadView.tsx:33-34`), driven by `threadParentPath()`
+  (`src/lib/thread-path.ts:10-12`) — its own doc comment says exactly what it does:
+  *"Where 'back' goes from a thread: the primary player's page, or home."* It's
+  hardcoded to always point at the thread's primary player (or `/` for a playerless
+  post), regardless of where the visitor actually came from — homepage, the player's own
+  page, search, a notification, all get the same "← Bijan." That's what reads as "the
+  back button goes to the wrong place": it's not tracking arrival context at all.
+  **Fix direction:** make it context-aware instead of fixed. The standard approach is
+  `router.back()` (real browser history) as the primary action when there's actual history
+  to go back to, falling back to the current fixed behavior (`threadParentPath()`) only
+  when there isn't one — e.g. someone opened a shared thread link directly, or refreshed
+  the page, where there's nothing to go "back" to and the player's page is a reasonable
+  landing spot. Don't just swap the hardcoded target to "always home" — that would break
+  the case of arriving at a thread from the player's own page, which should still go back
+  to the player, not skip past it to home.
 - **League Hub: stop explaining the roster, add season number + scoring format, drop "N
   weeks," hype up the season number.** The line to change is
   `src/app/fantasy/[leagueId]/page.tsx:55-56` — currently
@@ -1183,6 +1236,21 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
 
 **Low**
 
+- **Rename "karma" to "aura" — built 2026-09-14.** Field and label both, as advised:
+  `UserProfile.aura` (the type is `UserProfile`, not `ProfileSummary`) in
+  `src/lib/queries/users.ts`, the profile line now reads "4 aura", and the README's
+  leaderboard note follows. Nothing else referenced it — no API field, no test. One thing
+  the rename surfaced: the field's doc comment still said "Comments aren't voted on in v1",
+  which stopped being true when comment votes shipped. Aura is still `SUM(Thread.score)`
+  only; whether comment scores should count toward it is the owner's call, left alone here.
+  Original note: same concept (sum of votes on a user's threads), just the label. Four spots: the display text and tooltip on the
+  profile page (`src/app/u/[userId]/page.tsx:113` — "{profile.karma} karma", title "Sum
+  of votes on this user's threads"), and the underlying field itself
+  (`ProfileSummary.karma` and the local `karma` variable in
+  `src/lib/queries/users.ts:26,40,82`). Rename the field along with the label rather than
+  just changing the displayed word — leaving code called `karma` under a UI that says
+  "aura" would be a confusing mismatch for no reason, and it's a pure find-and-replace
+  across four lines either way.
 - **Fun/award badges** (e.g. an "original user" badge for the first N accounts). Same
   `UserBadge` model as the tier badges above — a one-time script granting a badge id like
   `"founding-member"` to the first N users by `createdAt`, no new schema.
@@ -1257,16 +1325,127 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
     instead of letting it grow the page, with a "Show more" control — exact mechanics
     (does "show more" raise the container's height, or reveal the next batch inside a
     fixed height, or both) is a small UX call left to whoever builds it, not specified
-    here.
-  - **"Swipable on mobile" needs one clarification before building: does the owner mean
-    the scrollable box should simply support normal touch/swipe-to-scroll (works for free
-    on any `overflow-y-auto` box on a touchscreen, effectively already "done" once it's a
-    scroll container), or a horizontal card-by-card swipe browsing style** (a bigger
-    redesign — the list's search-and-scan character doesn't obviously translate to
-    swiping one player at a time)? Don't assume the bigger one; confirm with the owner.
-    If it does mean touch-scroll polish, reuse the existing `scroll-strip`/`scroll-hidden`
-    conventions already used for `TrendingStrip.tsx` and the "Your team" filter chips
-    (`TeamFeed.tsx`) rather than inventing new scroll styling.
+    here. **Corrected 2026-09-14 — not one relabeling button, two:** clicking "Show more"
+    expands the list *and* a separate "Show less" button appears (rather than "Show more"
+    changing its own label in place) — most sensibly placed at the bottom of the now-expanded
+    content, so "Show more" can stay put near the top while "Show less" lets you collapse
+    back without scrolling back up to find it. Both exist at once once expanded.
+  - **Escape hatch, owner's call:** if the bounded-scroll-box + two-button pattern above
+    turns out awkward at phone width, it's fine to make it a **desktop-only** treatment —
+    phones fall back to the current plain long-scrolling list rather than forcing the
+    same mechanism everywhere. Not a requirement to make it work identically on both;
+    ship whichever reads better per screen size rather than fighting mobile for parity.
+  - **"Swipable on mobile" — retracted 2026-09-14, not a separate requirement.** The
+    owner had asked for this thinking it'd need special handling, then realized normal
+    touch-scroll already works for free on any `overflow-y-auto` box on a touchscreen —
+    the bounded scroll container above already covers it, nothing extra to build. (If a
+    horizontal card-by-card swipe style is ever actually wanted later, that's a bigger,
+    separate redesign — not implied by this item.)
+
+### 12. Security testing plan (owner request, 2026-09-14)
+
+**Correction (2026-09-14): sign-in rate limiting already exists — the "one confirmed bug"
+at the top of this list was a false alarm, and nothing needs fixing here.** The grep that
+found it looked only in `src/lib/actions/auth.ts`, but that action does no work itself: it
+delegates to `authenticate()` in `src/lib/services/accounts.ts`, which calls the limiter on
+both `signin:email:` and `signin:ip:` before it ever touches a password hash (and
+`registerAccount()` limits `signup:ip:` the same way). That's the layer the convention asks
+for — services hold the logic the website and `/api/v1` share — and it means the mobile API
+is covered by the same limits rather than needing its own.
+
+Verified live rather than by reading, since that's what got this wrong the first time: 12
+POSTs to `/api/v1/auth/sign-in` with a bad password for one address returned "Email or
+password didn't match" ten times, then "Too many sign-in attempts. Wait 15 minutes and try
+again." on the 11th and 12th — exactly `LIMITS.signInPerEmail` (10 per 15 minutes). Tune
+the numbers in `LIMITS` (`src/lib/rate-limit.ts`) if they ever feel wrong; the wiring is
+there. **General lesson for this list: grep the whole call chain, not the file the button
+appears to call, and confirm a security claim by exercising it before writing it down as a
+bug.**
+
+**Context: this list already caused one real incident.** While rotating credentials that
+had appeared in this session's tool output (the database password and Resend key,
+flagged under "hygiene" below), the new database password got hand-edited into the
+connection string incorrectly, which took production down for a stretch (server error on
+every page — anything touching the database) until traced to a bad connection string and
+fixed by copying Supabase's ready-made connection string fresh rather than hand-editing
+one. Lesson for next time a credential needs rotating: **always copy the whole connection
+string fresh from Supabase's dashboard, never hand-edit just the password segment into an
+existing one** — Supabase pooler connections use `postgres.<project-ref>` as the
+username, not plain `postgres`, and a hand-assembled string is an easy way to get that
+(or URL-encoding of special characters in the password) subtly wrong. The database
+password and Resend key are already rotated as of this incident; nothing outstanding
+there.
+
+**Critical — test these first:**
+1. **Sign-in brute force**, once rate-limiting is added above: script 20+ rapid
+   wrong-password attempts against one account from one IP and confirm it's throttled.
+   Test per-email and per-IP limits independently — per-email should stop someone hammering
+   *your* account, per-IP should stop someone spraying many emails from one source.
+2. **Privilege escalation — test the Server Action directly, not the button.** CLAUDE.md's
+   own rule is "buttons are just conveniences, the Server Action check is what counts," so
+   verify that by calling actions directly, bypassing the UI: can a `USER` invoke
+   `setModerator`/`setBanned`? Can a `MODERATOR` promote another mod or touch an `ADMIN`?
+   Once Trusted exists (§11), can Trusted grant `TRUSTED`/`ADMIN` itself (it shouldn't —
+   admin-only)? Also test the `lw_view_as` cookie directly: manually set it to a *higher*
+   role than your real one via devtools/curl and confirm the server still enforces
+   "only lower," regardless of what the cookie claims.
+3. **IDOR — reach someone else's stuff by changing an ID.** Delete/edit another user's
+   thread or comment by crafting the request. View a private roster
+   (`isRosterPublic: false`) via the profile page or `/api/v1` directly. Read a private
+   fantasy league's data as a non-member. Use your own bearer token but swap in someone
+   else's user id in a path param (roster, notifications, votes) and see whether the
+   server checks ownership or just trusts the path.
+4. **Suspended accounts enforced everywhere, not just at sign-in.** Ban a test account,
+   then — using its *already-open* session, don't sign out first — try posting, voting,
+   commenting, joining a fantasy league. Docs say a banned user "reads as a visitor to
+   every Server Action"; verify that holds for every write path, not just login.
+5. **Session integrity.** On the live site, inspect the session cookie in devtools and
+   confirm `httpOnly`, `secure`, `sameSite=lax` are actually set in production (the code
+   has them — `session-cookie.ts` — verify deployed behavior matches). Sign out, then
+   replay the *old* cookie value manually (curl with the old `Cookie:` header) and confirm
+   the server-side session row is actually gone, not just the client cookie cleared.
+
+**High:**
+6. **XSS in every free-text field** — thread/comment body and title, display name, bio,
+   fantasy league/team names. Post `<script>alert(1)</script>` and raw HTML tags into
+   each and confirm they render as literal text. No `dangerouslySetInnerHTML` exists
+   anywhere in the codebase (checked directly), so this should hold — worth verifying live
+   anyway since it's cheap and definitive.
+7. **Open redirect** via the sign-in flow's `?next=` param — try
+   `?next=https://evil.example.com` and confirm it's rejected or forced to a relative
+   path, not followed.
+8. **Password reset token handling.** Request a reset, confirm the token can't be reused
+   after consumption, confirm it expires, confirm using it signs out every other session
+   (as documented) — actually run this, don't just read the code.
+9. **Mass-assignment on write actions.** Try sending extra fields a form shouldn't include
+   (e.g. a `role` or `id` tacked onto a profile-update request) and confirm the server
+   ignores anything it didn't explicitly ask for.
+
+**Medium:**
+10. **Spam/abuse cooldowns are server-enforced, not just UI-disabled buttons.** Script
+    rapid-fire thread/comment/vote requests and confirm the stated cooldowns (one
+    thread/20s, one comment/5s) actually reject the extras server-side.
+11. **Admin/mod-only pages return a real 404 to outsiders, not a revealing "forbidden."**
+    `/mods` and `/fantasy` are excluded from `robots.txt`, which is crawler etiquette, not
+    a security control — confirm a signed-out visitor *and* a signed-in plain user both
+    get an honest `notFound()` on direct navigation.
+12. **CORS stays closed.** `API.md` states no CORS headers are set (native-app-only,
+    intentional) — confirm that's still true. A permissive CORS header here would let a
+    malicious website make bearer-authenticated requests using a visitor's stored token
+    from JS running in their browser.
+
+**Hygiene — do these once, then periodically, not just this one time:**
+13. `npm audit` for known dependency vulnerabilities; re-run periodically.
+14. **Add a Content-Security-Policy.** `next.config.ts` already sets solid baseline
+    headers (`X-Frame-Options: DENY`, HSTS, nosniff, etc.) but its own comment says no CSP
+    yet. Nothing found here needs it urgently, but it's real defense-in-depth against
+    whatever XSS bug testing doesn't catch.
+15. **Rotate any secret ever displayed outside its vault** — done for the database
+    password and Resend key (see the incident note above); treat this as standing
+    practice going forward, not a one-time cleanup.
+16. **Confirm `.env` was never committed to git history**, not just gitignored now —
+    `git log --all -- .env`; if it ever appears, every value in it needs treating as
+    compromised regardless of current `.gitignore` status.
 
 ### 3. Score denormalization: keep it, but recompute instead of increment
 

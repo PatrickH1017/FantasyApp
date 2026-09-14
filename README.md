@@ -195,7 +195,7 @@ Rules of thumb that keep this easy to extend:
   one place to change); Sleeper's stats endpoint is the likely source.
 - **Mobile app:** PWA manifest first, then a JSON write API + token auth so a React
   Native/Expo client can post, vote and pick — see DESIGN_NOTES "Next open questions".
-- **Leaderboard:** `getUserProfile` computes karma as `SUM(Thread.score)` per user; a
+- **Leaderboard:** `getUserProfile` computes aura as `SUM(Thread.score)` per user; a
   "top contributors this week" box on the homepage is one `groupBy` away.
 - **More positions / all players:** raise `TRACKED_PLAYER_LIMIT` and widen
   `TRACKED_POSITIONS` in `src/lib/sync/shared.ts`; swap `PlayerList` to server-side search

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BackLink } from "@/components/BackLink";
 import { CommentList } from "@/components/CommentList";
 import { DeleteButton } from "@/components/ModerationControls";
 import { PollCard } from "@/components/PollCard";
@@ -10,7 +11,7 @@ import type { SessionUser } from "@/lib/auth";
 import { canDelete } from "@/lib/permissions";
 import type { CommentSort, ThreadDetail } from "@/lib/queries/threads";
 import type { TopWindow } from "@/lib/validation";
-import { threadPath } from "@/lib/thread-path";
+import { threadParentPath, threadPath } from "@/lib/thread-path";
 
 /** One thread with its comments — the same page whether it lives under a player or at /threads. */
 export function ThreadView({
@@ -29,19 +30,21 @@ export function ThreadView({
   const others = thread.players.filter((p) => p.id !== primary?.id);
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
-      {primary ? (
-        <Link href={`/players/${primary.id}`} className="text-sm text-muted hover:underline">
-          ← {primary.name}
-          <span className="text-muted/70">
-            {" "}
-            · {primary.position} · {primary.team ?? "FA"}
-          </span>
-        </Link>
-      ) : (
-        <Link href="/" className="text-sm text-muted hover:underline">
-          ← Home
-        </Link>
-      )}
+{/* Back goes wherever you came from — the homepage, search, a profile. The player (or
+          home) is only the fallback, for a link opened cold with nothing behind it. */}
+      <BackLink href={threadParentPath(thread)} className="text-sm text-muted hover:underline">
+        {primary ? (
+          <>
+            ← {primary.name}
+            <span className="text-muted/70">
+              {" "}
+              · {primary.position} · {primary.team ?? "FA"}
+            </span>
+          </>
+        ) : (
+          "← Home"
+        )}
+      </BackLink>
 
       <article className="mt-3 flex gap-3 rounded-xl border border-edge bg-card p-4">
         <VoteButtons threadId={thread.id} score={thread.score} viewerVote={thread.viewerVote} isSignedIn={Boolean(user)} />
