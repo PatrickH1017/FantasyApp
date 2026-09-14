@@ -68,7 +68,7 @@ export default async function HomePage({ searchParams }: Props) {
   const [trending, players, feed, roster, rosterFeed, topThreads, season, showMatches, matchups] = await Promise.all([
     getTrendingPlayers(8),
     listPlayers(),
-    user ? listFollowingFeed(user.id, 8) : Promise.resolve([]),
+    user && postsTab === "following" ? listFollowingFeed(user.id, 15) : Promise.resolve([]),
     user ? getRoster(user.id) : Promise.resolve([]),
     user ? listRosterFeedPerPlayer(user.id, 5) : Promise.resolve([]),
     postsTab === "news"
@@ -84,6 +84,10 @@ export default async function HomePage({ searchParams }: Props) {
     postsTab === "matches" ? listTopMatchups(user?.id ?? null, 10) : Promise.resolve([]),
   ]);
   const matchesTab = showMatches || postsTab === "matches";
+  // Following is a signed-in idea: a visitor follows nobody, so the tab shouldn't exist
+  // for them at all rather than sit there empty.
+  const followingTab = user !== null;
+  const threads = postsTab === "following" ? feed : topThreads;
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
@@ -121,6 +125,7 @@ export default async function HomePage({ searchParams }: Props) {
               { value: "top", label: "Top posts", href: topWindow === "week" ? "/" : `/?top=${topWindow}` },
               { value: "recent", label: "Recent", href: "/?posts=recent" },
               { value: "news", label: "News & Injury", href: "/?posts=news" },
+              ...(followingTab ? [{ value: "following", label: "Following", href: "/?posts=following" }] : []),
               ...(matchesTab ? [{ value: "matches", label: "Top matches", href: "/?posts=matches" }] : []),
             ].map((t) => (
               <TabLink
@@ -142,7 +147,13 @@ export default async function HomePage({ searchParams }: Props) {
               <WindowPills topWindow={topWindow} />
             ) : (
               <span className="text-xs text-muted">
-                {postsTab === "matches" ? "close games from public leagues" : postsTab === "recent" ? "newest first, from everyone" : "injuries, clearances, moves, headlines"}
+                {postsTab === "matches"
+                  ? "close games from public leagues"
+                  : postsTab === "recent"
+                    ? "newest first, from everyone"
+                    : postsTab === "following"
+                      ? "the people you follow"
+                      : "injuries, clearances, moves, headlines"}
               </span>
             )}
           </div>
@@ -170,7 +181,7 @@ export default async function HomePage({ searchParams }: Props) {
           )
         ) : (
           <ThreadList
-            threads={topThreads}
+            threads={threads}
             isSignedIn={Boolean(user)}
             showPlayer
             viewer={viewer}
@@ -179,21 +190,14 @@ export default async function HomePage({ searchParams }: Props) {
                 ? "No official updates yet — the news bot posts them as they happen."
                 : postsTab === "recent"
                   ? "Nobody has posted yet — start something."
-                  : "Nothing has been voted up in this window yet — be the first."
+                  : postsTab === "following"
+                    ? "Nothing here yet — follow people from their profile and their posts show up in this tab."
+                    : "Nothing has been voted up in this window yet — be the first."
             }
           />
         )}
       </section>
 
-      <section className="mb-8">
-        <div className="mb-2 flex items-baseline justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
-            Trending now
-          </h2>
-          <span className="text-xs text-muted">last 48h</span>
-        </div>
-        <TrendingStrip entries={trending} />
-      </section>
 
       {user && (
         <section className="mb-8">
@@ -216,19 +220,15 @@ export default async function HomePage({ searchParams }: Props) {
         </section>
       )}
 
-      {user && feed.length > 0 && (
-        <section className="mb-8">
-          <div className="mb-2 flex items-baseline justify-between">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
-              From people you follow
-            </h2>
-            <Link href={`/u/${user.id}?tab=following`} className="text-xs text-muted hover:underline">
-              manage
-            </Link>
-          </div>
-          <ThreadList threads={feed} isSignedIn showPlayer viewer={viewer} />
-        </section>
-      )}
+      <section className="mb-8">
+        <div className="mb-2 flex items-baseline justify-between">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
+            Trending now
+          </h2>
+          <span className="text-xs text-muted">last 48h</span>
+        </div>
+        <TrendingStrip entries={trending} />
+      </section>
 
       <section>
         <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">

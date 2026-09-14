@@ -17,6 +17,15 @@ type Props = {
 const MY_TEAM = "__mine__";
 
 /**
+ * How many players the homepage shows before you ask for more. The whole tracked set is
+ * already on the client (search stays instant), so this is about how much page the list
+ * is allowed to take up — a hundred rows underneath everything else is a long scroll to
+ * nowhere on a phone. "Show more" adds another batch; searching or filtering starts over
+ * from the top of the new results.
+ */
+const BATCH = 12;
+
+/**
  * Searchable, filterable list of tracked players. The full tracked set (~100 rows) is
  * small enough to ship to the client and filter locally, which makes search instant.
  * If the tracked set grows into the thousands, swap this for server-side search via
@@ -27,6 +36,7 @@ export function PlayerList({ players, rosteredIds = [] }: Props) {
   const [position, setPosition] = useState<string | null>(null);
   const rostered = useMemo(() => new Set(rosteredIds), [rosteredIds]);
   const deferredQuery = useDeferredValue(query);
+  const [visible, setVisible] = useState(BATCH);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // "/" focuses search, like GitHub / Reddit.
@@ -59,6 +69,13 @@ export function PlayerList({ players, rosteredIds = [] }: Props) {
     });
   }, [players, deferredQuery, position, rostered]);
 
+  const shown = filtered.slice(0, visible);
+  const rest = filtered.length - shown.length;
+  const pick = (next: string | null) => {
+    setPosition(next);
+    setVisible(BATCH);
+  };
+
   return (
     <section>
       <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -68,22 +85,25 @@ export function PlayerList({ players, rosteredIds = [] }: Props) {
             ref={inputRef}
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setVisible(BATCH);
+            }}
             placeholder="Search players or team (press /)"
             className="w-full rounded-lg border border-edge bg-card px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent"
           />
         </label>
         <div className="flex gap-1" role="group" aria-label="Filter by position">
-          <FilterChip active={position === null} onClick={() => setPosition(null)}>
+          <FilterChip active={position === null} onClick={() => pick(null)}>
             All
           </FilterChip>
           {rostered.size > 0 && (
-            <FilterChip active={position === MY_TEAM} onClick={() => setPosition(MY_TEAM)}>
+            <FilterChip active={position === MY_TEAM} onClick={() => pick(MY_TEAM)}>
               ★ My team
             </FilterChip>
           )}
           {POSITIONS.map((pos) => (
-            <FilterChip key={pos} active={position === pos} onClick={() => setPosition(pos)}>
+            <FilterChip key={pos} active={position === pos} onClick={() => pick(pos)}>
               {pos}
             </FilterChip>
           ))}
@@ -91,7 +111,7 @@ export function PlayerList({ players, rosteredIds = [] }: Props) {
       </div>
 
       <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
-        {filtered.map((p) => (
+        {shown.map((p) => (
           <li key={p.id}>
             <Link
               href={`/players/${p.id}`}
@@ -129,6 +149,28 @@ export function PlayerList({ players, rosteredIds = [] }: Props) {
           </li>
         )}
       </ul>
+
+      {rest > 0 && (
+        <div className="mt-2 flex items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => setVisible((n) => n + BATCH)}
+            className="rounded-lg border border-edge bg-card px-4 py-2 text-sm font-medium hover:border-accent"
+          >
+            Show {Math.min(BATCH, rest)} more
+          </button>
+          <button type="button" onClick={() => setVisible(filtered.length)} className="text-xs text-muted hover:text-fg hover:underline">
+            Show all {filtered.length}
+          </button>
+        </div>
+      )}
+      {rest === 0 && visible > BATCH && (
+        <div className="mt-2 text-center">
+          <button type="button" onClick={() => setVisible(BATCH)} className="text-xs text-muted hover:text-fg hover:underline">
+            Show fewer
+          </button>
+        </div>
+      )}
     </section>
   );
 }

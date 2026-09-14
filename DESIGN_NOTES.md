@@ -968,7 +968,24 @@ to reset). The second is the recommendation.
   - One deliberate difference from Top Posts: `topWindowSchema` falls back to "week", which
     is right for a ranked feed and wrong for a conversation, so an absent window here means
     **all**.
-- **Homepage order** is now Posts → Trending → Your team.
+- **The Players list is bounded now.** It rendered all 121 tracked players in one `<ul>`,
+  which is what made the homepage a long scroll to nowhere. It shows **12** and offers
+  "Show 12 more" / "Show all 121", with "Show fewer" once you have opened it up; searching
+  or changing a position chip starts again from the top of the new results. Chose batches
+  over the bounded-height scroll box the note suggested: a nested scroll area on a phone
+  fights the page scroll, and the goal — the section not dominating the page — is met
+  either way. The whole set still ships to the client, so search stays instant.
+- **Homepage order** (both rounds): **Posts → Your team → Trending → Players**. Round two
+  pulled Trending back down so it sits directly above the player list — they are both
+  "browse players", and next to each other they read as one block instead of two stops.
+- **"From people you follow" is a tab now, not a section.** It was its own block near the
+  bottom that vanished whenever it was empty, which is why it went unnoticed. It is now a
+  **Following** tab beside Top posts / Recent / News & Injury / Top matches, shown only to
+  signed-in people (a visitor follows nobody, so the tab shouldn't exist for them rather
+  than sit there empty), fed by the same `listFollowingFeed` — which now runs only when
+  that tab is the one being read, instead of on every homepage render. Unlike the old
+  section it has a real empty state telling you to follow someone. The standalone section
+  is gone.
 
 **Status of the rest: planning only, nothing built.** Owner-submitted list, kept in the owner's own
 HIGH/Moderate/Low grouping plus two items submitted separately (folded into Moderate
@@ -1190,14 +1207,66 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
 
 **Also folded in here, submitted without a priority tag:**
 
-- **Homepage: posts above trending, not below — confirmed 2026-09-14, try it and see.**
-  `src/app/page.tsx` currently renders Trending (~line 110), then Your team, then the
-  Posts tabs (~line 144). Move the Posts section to render first: **Posts, then Trending,
-  then Your team** — Your team's position relative to the other two stays unchanged since
-  it was never part of the ask. The owner went back and forth on this one before landing
-  here, explicitly as a "try it, we can always move it back" call — it's a pure JSX
-  reorder of two existing `<section>` blocks, no data/schema involved, so reverting later
-  if it feels off is trivial. Not a one-way door; don't over-think it.
+- **Homepage order — round one built, round two requested 2026-09-14.** "Posts above
+  trending" (previous entry) is live: `src/app/page.tsx` currently renders Posts (line
+  113), then Trending (line 188), then Your team (199), then From people you follow (220),
+  then Players + search (233).
+  - **New ask: pull Trending back down so it sits directly above the Players section,
+    not near the top.** Reasoning given: Trending and the player list/search are both
+    fundamentally "browse players" — putting them next to each other should read as one
+    smoother block instead of two separate stops. Minimal-change reading (nothing said
+    about "From people you follow," so its position stays as-is): move the Trending
+    `<section>` to right before the Players `<section>`, everything else unchanged.
+    **Resulting section order: Posts → Your team → Trending → Players (with search).**
+    ("From people you follow" drops out of this list — see the next item, it's folding
+    into Posts as a tab rather than staying its own section.) Same as before — a pure
+    `<section>` reorder, no data/schema involved, cheap to try and cheap to undo if it
+    doesn't read right.
+- **Fold "From people you follow" into the Posts tabs, as a tab (owner request,
+  2026-09-14) — not built, doc only.** Today it's its own standalone section
+  (`src/app/page.tsx:219`, `{user && feed.length > 0 && (...)}` — invisible whenever
+  you're signed out or follow nobody with recent posts, which is why the owner didn't
+  realize it existed). The owner's reasoning after seeing that: it belongs with the other
+  post views (Top/Recent/News & Injury/Top matches), not off on its own. To fold it in:
+  - Add `"following"` to `homePostsTabSchema` (`src/lib/validation.ts:147`, currently
+    `"top" | "recent" | "news" | "matches"`).
+  - **Only show the tab when signed in** — mirrors how the `matches` tab already only
+    appears when `showMatches` is true (`page.tsx`'s tab array is already built
+    conditionally; add `following` to it gated on `user`, same idea). The tab shouldn't
+    exist for a signed-out visitor at all, not just be empty.
+  - Wire it into the same fetch switch the other tabs already use (`postsTab === "news"
+    ? listRecentOfficialThreads(...) : postsTab === "recent" ? ... : ...` in `page.tsx`) —
+    the data source is already `listFollowingFeed(user.id, ...)`, already imported,
+    already used by the section being removed; this is re-plumbing, not a new query.
+  - **Unlike the standalone section (which just disappeared when empty), the tab needs a
+    real empty state** — something like "Follow people to see their posts here," in the
+    same `emptyMessage` slot `ThreadList` already takes for the other tabs (`page.tsx`'s
+    existing `postsTab === "news" ? "..." : postsTab === "recent" ? "..." : ...`
+    ternary). A signed-in user with nobody followed yet should see *why* the tab is
+    empty and what to do about it, not nothing.
+  - Once this is in, delete the standalone section entirely (`page.tsx:219-232`ish) —
+    don't leave both.
+- **Homepage Players section: bound it and add "show more," not one long page (owner
+  request, 2026-09-14) — not built, doc only.** `PlayerList.tsx` currently renders every
+  filtered player (up to `TRACKED_PLAYER_LIMIT`, 100 by default) in one `<ul>` with no cap
+  and no scroll container (`PlayerList.tsx:93-131`) — that's what's making the homepage a
+  long page. The search box and position chips already filter client-side instantly
+  (`PlayerList.tsx:46-60`, the whole tracked set is small enough to ship to the client per
+  its own doc comment), so the fix is presentation, not new data-fetching:
+  - Put the list in a bounded-height scrollable container (`max-h-[…] overflow-y-auto`)
+    instead of letting it grow the page, with a "Show more" control — exact mechanics
+    (does "show more" raise the container's height, or reveal the next batch inside a
+    fixed height, or both) is a small UX call left to whoever builds it, not specified
+    here.
+  - **"Swipable on mobile" needs one clarification before building: does the owner mean
+    the scrollable box should simply support normal touch/swipe-to-scroll (works for free
+    on any `overflow-y-auto` box on a touchscreen, effectively already "done" once it's a
+    scroll container), or a horizontal card-by-card swipe browsing style** (a bigger
+    redesign — the list's search-and-scan character doesn't obviously translate to
+    swiping one player at a time)? Don't assume the bigger one; confirm with the owner.
+    If it does mean touch-scroll polish, reuse the existing `scroll-strip`/`scroll-hidden`
+    conventions already used for `TrendingStrip.tsx` and the "Your team" filter chips
+    (`TeamFeed.tsx`) rather than inventing new scroll styling.
 
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
