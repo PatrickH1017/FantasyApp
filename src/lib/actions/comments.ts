@@ -12,6 +12,7 @@ export type CommentFormState = {
 
 export async function createComment(
   threadId: string,
+  parentId: string | null,
   prev: CommentFormState,
   formData: FormData,
 ): Promise<CommentFormState> {
@@ -20,7 +21,7 @@ export async function createComment(
   const user = await getCurrentUser();
   if (!user) return { ...prev, error: "Sign in to comment.", values };
 
-  const result = await createCommentFor(user, threadId, values);
+  const result = await createCommentFor(user, threadId, { ...values, parentId });
   if (!result.ok) return { ...prev, error: result.error, values };
   return { submitted: prev.submitted + 1 };
 }

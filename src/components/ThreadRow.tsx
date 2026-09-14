@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { UserAvatar } from "@/components/UserAvatar";
 import { VoteButtons } from "@/components/VoteButtons";
 import { RelativeTime } from "@/components/RelativeTime";
 import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationControls";
@@ -68,7 +70,8 @@ export function ThreadMeta({
           <span>in</span>
           <span className="inline-flex flex-wrap gap-x-1">
             {thread.players.slice(0, 3).map((p, i) => (
-              <span key={p.id}>
+              <span key={p.id} className="inline-flex items-center gap-1">
+                <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={18} />
                 <Link href={`/players/${p.id}`} className="font-medium text-fg hover:underline">
                   {p.name}
                 </Link>
@@ -152,6 +155,7 @@ function AuthorLabel({ thread }: { thread: ThreadSummary }) {
   if (!thread.author) return <span>deleted user</span>;
   return (
     <span className="inline-flex items-center gap-1">
+      <UserAvatar name={thread.author.displayName} avatarUrl={thread.author.avatarUrl} size={18} />
       <Link href={`/u/${thread.author.id}`} className="font-medium text-fg hover:underline">
         {thread.author.displayName}
       </Link>

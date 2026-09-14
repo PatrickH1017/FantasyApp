@@ -12,7 +12,7 @@ import type { Role } from "@/lib/permissions";
 /** The viewer's own vote on a thread: +1, -1, or 0 when they haven't voted. */
 export type ViewerVote = 1 | -1 | 0;
 
-export type PlayerRef = { id: string; name: string; team: string | null; position: string };
+export type PlayerRef = { id: string; name: string; team: string | null; position: string; photoUrl: string | null };
 
 export type ThreadSummary = {
   id: string;
@@ -31,7 +31,7 @@ export type ThreadSummary = {
   /** When the author pinned it to their profile. Null for everything else. */
   pinnedAt: Date | null;
   commentCount: number;
-  author: { id: string; displayName: string; role: AuthorRole; badges: BadgeView[] } | null;
+  author: { id: string; displayName: string; role: AuthorRole; avatarUrl: string | null; badges: BadgeView[] } | null;
   viewerVote: ViewerVote;
   /** The start/sit poll, when the thread has one. */
   poll: PollView | null;
@@ -54,16 +54,25 @@ export type BadgeView = { badge: string; label: string };
  */
 export type AuthorRole = Role;
 
+export type CommentSort = "top" | "recent";
+
 export type CommentView = {
   id: string;
   body: string;
   createdAt: Date;
-  author: { id: string; displayName: string; role: AuthorRole; badges: BadgeView[] };
+  score: number;
+  viewerVote: ViewerVote;
+  author: { id: string; displayName: string; role: AuthorRole; avatarUrl: string | null; badges: BadgeView[] };
+  /** Replies to this comment, oldest first. Only top-level comments have any. */
+  replies: CommentView[];
 };
 
 export type ThreadDetail = ThreadSummary & {
   body: string;
+  /** Top-level comments, sorted and filtered as asked; replies hang off each one. */
   comments: CommentView[];
+  /** Comments the window hid — so the page can say so instead of looking empty. */
+  hiddenByWindow: number;
 };
 
 const WINDOW_MS: Record<TopWindow, number | null> = {
@@ -77,8 +86,8 @@ export function threadSelect(viewerId: string | null) {
   return {
     id: true,
     playerId: true,
-    player: { select: { id: true, name: true, team: true, position: true } },
-    players: { orderBy: { order: "asc" as const }, select: { player: { select: { id: true, name: true, team: true, position: true } } } },
+    player: { select: { id: true, name: true, team: true, position: true, photoUrl: true } },
+    players: { orderBy: { order: "asc" as const }, select: { player: { select: { id: true, name: true, team: true, position: true, photoUrl: true } } } },
     title: true,
     score: true,
     createdAt: true,
@@ -86,7 +95,7 @@ export function threadSelect(viewerId: string | null) {
     seedKey: true,
     sourceUrl: true,
     pinnedAt: true,
-    author: { select: { id: true, displayName: true, role: true, email: true, displayBadge: true, badges: { select: { badge: true, label: true } } } },
+    author: { select: { id: true, displayName: true, role: true, email: true, displayBadge: true, avatarUrl: true, badges: { select: { badge: true, label: true } } } },
     _count: { select: { comments: true } },
     // Filtered relation: only the viewer's own vote row (0 or 1 rows).
     votes: viewerId
@@ -126,7 +135,7 @@ export function toSummary(row: ThreadRow): ThreadSummary {
 }
 
 /** Byline shape: the resolved role, and no email past this point. */
-function toAuthor<T extends { id: string; displayName: string; role: UserRole; email: string | null; displayBadge: string | null; badges: BadgeView[] }>(
+function toAuthor<T extends { id: string; displayName: string; role: UserRole; email: string | null; displayBadge: string | null; avatarUrl: string | null; badges: BadgeView[] }>(
   author: T | null,
 ): ThreadSummary["author"] {
   if (!author) return null;
@@ -134,6 +143,7 @@ function toAuthor<T extends { id: string; displayName: string; role: UserRole; e
     id: author.id,
     displayName: author.displayName,
     role: resolveRole(author),
+    avatarUrl: author.avatarUrl,
     badges: bylineBadges(author.badges, author.displayBadge),
   };
 }
@@ -243,32 +253,88 @@ export async function listRecentOfficialThreads({
   return rows.map(toSummary);
 }
 
+const commentSelect = (viewerId: string | null) =>
+  ({
+    id: true,
+    body: true,
+    createdAt: true,
+    score: true,
+    author: {
+      select: { id: true, displayName: true, role: true, email: true, displayBadge: true, avatarUrl: true, badges: { select: { badge: true, label: true } } },
+    },
+    // Filtered relation: the viewer's own vote row (0 or 1), same trick as threads.
+    votes: viewerId
+      ? { where: { userId: viewerId }, select: { value: true }, take: 1 }
+      : { where: { userId: "" }, select: { value: true }, take: 0 },
+  }) satisfies Prisma.CommentSelect;
+
+type CommentRow = Prisma.CommentGetPayload<{ select: ReturnType<typeof commentSelect> }>;
+
+function toComment(row: CommentRow, replies: CommentView[] = []): CommentView {
+  const v = row.votes[0]?.value;
+  return {
+    id: row.id,
+    body: row.body,
+    createdAt: row.createdAt,
+    score: row.score,
+    viewerVote: v === 1 || v === -1 ? v : 0,
+    author: toAuthor(row.author)!,
+    replies,
+  };
+}
+
+/**
+ * One thread, with its comments sorted the way the reader asked.
+ *
+ * Sorting and the time window apply to **top-level comments only** — a reply is a
+ * conversation with one person, not an entry in a ranking, so replies always sit in order
+ * under their parent and come along whatever the window says. Filtering an old thread to
+ * "the last day" can legitimately return nothing; `hiddenByWindow` is how the page says
+ * that out loud instead of looking broken.
+ */
 export async function getThread(
   threadId: string,
   viewerId: string | null = null,
+  opts: { sort?: CommentSort; window?: TopWindow } = {},
 ): Promise<ThreadDetail | null> {
+  const sort = opts.sort ?? "top";
+  const window = opts.window ?? "all";
+  const ms = WINDOW_MS[window];
+  const since = ms === null ? null : new Date(Date.now() - ms);
+
   const row = await prisma.thread.findUnique({
     where: { id: threadId },
-    select: {
-      ...threadSelect(viewerId),
-      body: true,
-      comments: {
-        orderBy: { createdAt: "asc" },
-        select: {
-          id: true,
-          body: true,
-          createdAt: true,
-          author: {
-            select: { id: true, displayName: true, role: true, email: true, displayBadge: true, badges: { select: { badge: true, label: true } } },
-          },
-        },
-      },
-    },
+    select: { ...threadSelect(viewerId), body: true },
   });
   if (!row) return null;
+
+  const [tops, hiddenByWindow] = await Promise.all([
+    prisma.comment.findMany({
+      where: { threadId, parentId: null, ...(since ? { createdAt: { gte: since } } : {}) },
+      orderBy: sort === "top" ? [{ score: "desc" }, { createdAt: "asc" }] : [{ createdAt: "desc" }],
+      select: commentSelect(viewerId),
+    }),
+    since ? prisma.comment.count({ where: { threadId, parentId: null, createdAt: { lt: since } } }) : Promise.resolve(0),
+  ]);
+
+  const replies = tops.length
+    ? await prisma.comment.findMany({
+        where: { parentId: { in: tops.map((c) => c.id) } },
+        orderBy: { createdAt: "asc" },
+        select: { ...commentSelect(viewerId), parentId: true },
+      })
+    : [];
+  const repliesByParent = new Map<string, CommentView[]>();
+  for (const reply of replies) {
+    const list = repliesByParent.get(reply.parentId!) ?? [];
+    list.push(toComment(reply));
+    repliesByParent.set(reply.parentId!, list);
+  }
+
   return {
     ...toSummary(row),
     body: row.body,
-    comments: row.comments.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, author: toAuthor(c.author)! })),
+    comments: tops.map((c) => toComment(c, repliesByParent.get(c.id) ?? [])),
+    hiddenByWindow,
   };
 }

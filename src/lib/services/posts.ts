@@ -96,13 +96,22 @@ export type CreateCommentResult =
 export async function createCommentFor(
   user: SessionUser,
   threadId: string,
-  input: { body: unknown },
+  input: { body: unknown; parentId?: string | null },
 ): Promise<CreateCommentResult> {
   const parsed = commentInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
 
   const thread = await prisma.thread.findUnique({ where: { id: threadId }, select: threadEventSelect });
   if (!thread) return { ok: false, error: "That thread no longer exists." };
+
+  // Replies go one level deep: you answer a comment, not a reply. Checking the parent here
+  // is also what stops a reply being attached to some other thread's comment.
+  const parentId = input.parentId ?? null;
+  if (parentId !== null) {
+    const parent = await prisma.comment.findUnique({ where: { id: parentId }, select: { threadId: true, parentId: true } });
+    if (!parent || parent.threadId !== threadId) return { ok: false, error: "That comment is gone." };
+    if (parent.parentId !== null) return { ok: false, error: "You can reply to a comment, but not to a reply." };
+  }
 
   const recent = await prisma.comment.findFirst({
     where: { authorId: user.id, createdAt: { gte: new Date(Date.now() - COMMENT_COOLDOWN_MS) } },
@@ -111,7 +120,7 @@ export async function createCommentFor(
   if (recent) return { ok: false, error: "Slow down — you just commented." };
 
   const comment = await prisma.comment.create({
-    data: { threadId, authorId: user.id, body: parsed.data.body },
+    data: { threadId, authorId: user.id, body: parsed.data.body, parentId },
     select: { id: true },
   });
   const commentCount = await prisma.comment.count({ where: { threadId } });

@@ -62,3 +62,49 @@ export async function voteOnThread(threadId: string, rawValue: number): Promise<
   revalidatePath(threadPath(thread));
   return { ok: true, ...result };
 }
+
+/**
+ * The same toggle as a thread vote, on a comment: the same arrow again removes it, the
+ * other arrow flips it, and Comment.score is recomputed from CommentVote inside the
+ * transaction rather than incremented, so the denormalized number can't drift.
+ */
+export async function voteOnComment(commentId: string, rawValue: number): Promise<VoteResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "unauthorized" };
+
+  const parsedValue = voteValueSchema.safeParse(rawValue);
+  if (!parsedValue.success) return { ok: false, error: "invalid" };
+  const value = parsedValue.data;
+
+  const comment = await prisma.comment.findUnique({
+    where: { id: commentId },
+    select: { id: true, thread: { select: threadEventSelect } },
+  });
+  if (!comment) return { ok: false, error: "not_found" };
+
+  const result = await prisma.$transaction(async (tx) => {
+    const key = { commentId_userId: { commentId, userId: user.id } };
+    const existing = await tx.commentVote.findUnique({ where: key, select: { value: true } });
+
+    let viewerVote: ViewerVote;
+    if (existing?.value === value) {
+      await tx.commentVote.delete({ where: key });
+      viewerVote = 0;
+    } else if (existing) {
+      await tx.commentVote.update({ where: key, data: { value } });
+      viewerVote = value;
+    } else {
+      await tx.commentVote.create({ data: { commentId, userId: user.id, value } });
+      viewerVote = value;
+    }
+
+    const agg = await tx.commentVote.aggregate({ where: { commentId }, _sum: { value: true } });
+    const score = agg._sum.value ?? 0;
+    await tx.comment.update({ where: { id: commentId }, data: { score } });
+    return { score, viewerVote };
+  });
+
+  revalidatePath(threadPath(comment.thread));
+  return { ok: true, ...result };
+}
+

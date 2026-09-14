@@ -68,6 +68,7 @@ model User {
   fantasyTeams        FantasyTeam[]
   fantasyTradeOffers  FantasyTradeOffer[]
   badges              UserBadge[]
+  commentVotes        CommentVote[]
 }
 
 // ---------------------------------------------------------------------------------------
@@ -448,16 +449,43 @@ model PollVote {
 
 // Flat, v1 only — no parentId / nesting.
 model Comment {
-  id        String   @id @default(cuid())
+  id        String        @id @default(cuid())
   threadId  String
-  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  thread    Thread        @relation(fields: [threadId], references: [id], onDelete: Cascade)
   authorId  String
-  author    User     @relation(fields: [authorId], references: [id])
+  author    User          @relation(fields: [authorId], references: [id])
   body      String
-  createdAt DateTime @default(now())
+  // One level of replies: a reply hangs off a top-level comment and never off another
+  // reply. Deep nesting is an indentation-and-collapse problem this site has not earned
+  // yet; the column does not change if that is ever loosened.
+  parentId  String?
+  parent    Comment?      @relation("Replies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[]     @relation("Replies")
+  // Denormalized like Thread.score: recomputed from CommentVote inside the same
+  // transaction as every vote, never incremented (Decision §3).
+  score     Int           @default(0)
+  createdAt DateTime      @default(now())
+  votes     CommentVote[]
 
   @@index([threadId, createdAt])
+  @@index([threadId, score])
+  @@index([parentId, createdAt])
   @@index([createdAt])
+}
+
+// A vote on a comment. Same shape and rules as Vote on a thread — up or down, one per
+// person, changeable — kept in its own table so neither side needs a nullable column.
+model CommentVote {
+  id        String   @id @default(cuid())
+  commentId String
+  comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  value     Int // +1 or -1
+  createdAt DateTime @default(now())
+
+  @@unique([commentId, userId])
+  @@index([userId])
 }
 
 // ---------------------------------------------------------------------------------------

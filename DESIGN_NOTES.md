@@ -760,9 +760,31 @@ are settled:
   League history — nobody's name is on the trophy yet", "Season 2 — one name on the
   trophy, and everyone else has a year of film on them", a flourish every fifth season. It
   never claims a champion the league hasn't had.
-- **Notifications on mobile — the owner means both, in this order:** fix the existing
-  in-app bell/inbox at phone width first, and plan real push for when the native app
-  lands (so the Web Push build isn't done twice).
+- **Notifications on mobile — updated 2026-09-14: build real push now, don't wait for the
+  native app.** Superseded from the original plan (fix the in-app bell first, defer push
+  to the eventual Expo app) — the owner confirmed directly: real push, phone buzzes even
+  with the app closed. This is a genuine multi-piece build, not a toggle:
+  - A `PushSubscription` model (per browser/device: endpoint + keys, tied to `userId`,
+    cascade-deleted with the user) — one person can have several (phone + laptop).
+  - `web-push` (npm) on the server with a VAPID key pair as env vars
+    (`VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`, same "add to `.env` and
+    Vercel" pattern as every other key here) — the public key is what the client uses to
+    create its `PushManager` subscription, the private key signs what the server sends.
+  - Client: request notification permission, register a service worker, subscribe via
+    `PushManager`, POST the subscription to the server. The service worker itself needs a
+    `push` event handler (show the system notification) and a `notificationclick` handler
+    (focus/open the right page — same `url` every `Notification` row already carries).
+  - Sender: hook into the existing dispatcher (`src/lib/notifications/dispatch.ts`) —
+    every place that already writes a `Notification` row should also push to that user's
+    active subscriptions, wrapped in `.catch` the same way the rest of dispatch is, so a
+    dead/expired subscription can't fail the write that triggered it (prune subscriptions
+    that come back "410 Gone" instead).
+  - **iOS caveat, worth knowing going in:** Web Push on iPhone only works for an installed
+    (Add to Home Screen) PWA on iOS 16.4+, not Safari-in-a-tab — matches the "iOS is the
+    stricter platform" note above. Android/Chrome works in-browser, no install required.
+  - This shares its target (`Notification` rows, `dispatch.ts`) with the Expo push item
+    already in the mobile roadmap ("Next open questions" #4) — building Web Push now
+    means that item becomes "add an Expo sender" later, not "build push twice."
 - **Analyst / Celebrity / Influencer badges — the admin grants them, nobody else.**
   (Considered and rejected: letting moderators grant them.) Admin and Moderator keep the
   gold and silver crowns; analyst gets its own "A", celebrity/influencer a check.
@@ -922,6 +944,32 @@ to reset). The second is the recommendation.
 - `orientation: "portrait"` in the manifest — installed only; a browser tab still rotates.
 - **Not done, on purpose:** pinch-zoom stays enabled (the owner's call, and the right one).
 
+**Built 2026-09-14: bylines, comment votes, replies, comment sorting, homepage order.**
+
+- **Avatars on bylines.** `UserAvatar` mirrors `PlayerAvatar` (image, initials when there
+  isn't one or the link dies) and is fed by `avatarUrl` added once to `toAuthor()` — the
+  choke point every post and comment byline already went through. The tagged player's own
+  headshot sits in the "in ⟨player⟩" line too; `PlayerRef` now carries `photoUrl`, which
+  it didn't, so that was a select change rather than pure plumbing.
+- **Comment votes, not likes.** `CommentVote` is shaped exactly like `Vote`, and
+  `Comment.score` is recomputed from it inside the same transaction as every write
+  (Decision §3) rather than incremented. `CommentVoteButtons` is `VoteButtons` at comment
+  size — same optimistic update, same sign-in redirect.
+- **One level of replies.** `Comment.parentId` self-relation; the service refuses a reply
+  to a reply and a parent from another thread, so depth can't drift past one however the
+  form is driven. The schema comment that said "flat, v1 only" is gone.
+- **Sorting is top-level only.** Top (default) or Recent, each with a 24h / week / all
+  window; replies stay chronological under their parent and come along whatever the window
+  says. The window can legitimately empty an old thread, so the page says how many comments
+  are outside it and offers "Show all" rather than looking broken. `getThread` takes
+  `{ sort, window }`, both thread routes parse them from the query through
+  `src/lib/comment-view.ts`, and the controls are `TabLink`s — they swap the list without
+  a scroll jump and still work with JavaScript off.
+  - One deliberate difference from Top Posts: `topWindowSchema` falls back to "week", which
+    is right for a ranked feed and wrong for a conversation, so an absent window here means
+    **all**.
+- **Homepage order** is now Posts → Trending → Your team.
+
 **Status of the rest: planning only, nothing built.** Owner-submitted list, kept in the owner's own
 HIGH/Moderate/Low grouping plus two items submitted separately (folded into Moderate
 below, since the owner didn't tag them). Each item below is grounded against the current
@@ -1011,13 +1059,60 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   already has. Check whether `src/lib/actions/auth.ts` already has an account-settings
   action for this — its `displayName` field currently only appears in what looks like the
   sign-up form schema — before assuming it needs to be added from scratch.
-- **Profile picture and bio.** Two new nullable `User` columns (`avatarUrl`, `bio` —
-  length-cap the bio, same idea as thread/comment length limits in
-  `src/lib/validation.ts`). No image-upload pipeline exists anywhere in this codebase
-  yet (no blob storage, no S3, nothing) — cheapest v1 is a pasted external image URL
-  (exactly how `Player.photoUrl` already works, no infra needed), with real upload (Vercel
-  Blob is the natural fit given hosting) as a later upgrade if pasting a URL feels too
-  clunky for non-technical users.
+- **Profile picture and bio — built.** `User.avatarUrl`/`User.bio` exist
+  (`prisma/schema.prisma`), a pasted external URL rather than a real upload pipeline, as
+  planned below this note originally. **Not yet wired everywhere it should show** — see
+  the next item, since the avatar specifically isn't threaded into thread/comment bylines
+  yet even though the column exists.
+- **Avatars next to the name on posts and comments (owner request, 2026-09-14).** Mostly
+  plumbing at this point, not new capability — `User.avatarUrl` already exists and
+  `PlayerAvatar.tsx` already has the exact fallback pattern needed (an initials avatar via
+  `initials()` from `src/lib/format.ts` when there's no image / it fails to load, driven
+  off the `<img>` error event). The gap is a `UserAvatar` component mirroring that
+  pattern, and threading `avatarUrl` through the one choke point every author already
+  flows through: `toAuthor()` in `src/lib/queries/threads.ts:129`, which both
+  `threadSelect()`'s author mapping (line 122) and `getThread()`'s comment mapping (line
+  272) already call — add `avatarUrl` to its generic constraint and select clause once,
+  every thread row and every comment byline gets it.
+- **The tagged player's own photo next to their name on a post (owner request,
+  2026-09-14).** Different from the item above — this is the *player's* headshot (already
+  exists, `Player.photoUrl`), not the *author's*. The spot is `ThreadMeta`'s "in ⟨player⟩"
+  line in `src/components/ThreadRow.tsx:66-74`, which currently lists up to 3 tagged
+  players as plain text links. Drop a small `PlayerAvatar` (already used at this size in
+  `TrendingStrip.tsx`) in front of each name — no new data needed, `thread.players`
+  already carries everything `PlayerAvatar` takes.
+- **Liking comments, sorting/time-window, and replies to comments — decided
+  2026-09-14.** `Comment` today is just `{threadId, authorId, body, createdAt}`, flat only
+  (`prisma/schema.prisma:449`: "Flat, v1 only — no parentId / nesting"), and `Vote` is
+  thread-only. Three owner decisions, now settled:
+  - **Votes, not one-way likes — mirror the existing thread up/down exactly.** A
+    `CommentVote` table shaped like `Vote` (`value: 1 | -1`, `@@unique([commentId,
+    userId])`), reusing `VoteButtons.tsx` against comments instead of a new "like" concept.
+    `Comment.score` is denormalized and recomputed in the same transaction as every vote
+    write — the exact `Thread.score` pattern (Decision §3), not incremented.
+  - **Comments can have replies — this reverses the "flat, v1 only" decision above.**
+    Update the doc comment on `Comment` in `schema.prisma:449` when this lands; it'll be
+    wrong. Needs a self-relation: `parentId String?` / `parent Comment? @relation("Replies",
+    ...)` / `replies Comment[] @relation("Replies")`. **Scope recommendation: one level of
+    replies (reply-to-a-top-level-comment), not infinite nesting** — Reddit-style unlimited
+    depth is a much bigger UI problem (indentation, collapse/expand, "load more replies")
+    for comment volumes this site doesn't have yet; a reply-to-top-level-only model covers
+    "someone responds to someone else's comment" with a fraction of the complexity, and the
+    schema (`parentId` self-relation) doesn't have to change if it's ever loosened later.
+    Confirm this scope with the owner before building if a deeper reply chain was actually
+    wanted.
+  - **Sorting and its time window apply to top-level comments only; replies stay
+    chronological under their parent** — replies are a conversation with one other person,
+    not a ranked list; only top-level comments compete for "best." Default is **Top (most
+    voted)**, switchable to **Recent** — both take the window/scope filter (this is a
+    deliberate difference from how threads work today, where the window picker only
+    applies to Top; here it applies to both, e.g. "most recent in the last day" is a valid
+    combination the owner specifically asked for). Reuse the existing `TopWindow` type
+    as-is (`"day" | "week" | "all"`, `src/lib/validation.ts:143`) — "month" was the owner
+    clarifying an earlier ask with an example unit, not a literal required option; no new
+    window value needed, and Top Posts elsewhere is unaffected. Filtering an old thread's
+    comments to "last 24 hours" can legitimately come back empty — that's correct, needs
+    an empty-state message, not a bug to chase.
 - **Official badges — Admin/Moderator/Analyst/Celebrity/Influencer, written-out tier +
   icon, both on the profile page and next to the name in the header.** Two genuinely
   different mechanisms here, not one:
@@ -1095,12 +1190,14 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
 
 **Also folded in here, submitted without a priority tag:**
 
-- **Homepage: posts above trending, not below.** `src/app/page.tsx` currently renders
-  Trending (~line 110), then Your team, then the Posts tabs (~line 144). Move the Posts
-  section to render first. The owner only mentioned trending, not "Your team," so the
-  minimal-change reading is: **Posts, then Trending, then Your team** — Your team's
-  position relative to the other two is assumed unchanged since it wasn't mentioned;
-  confirm with the owner if that assumption is wrong before building.
+- **Homepage: posts above trending, not below — confirmed 2026-09-14, try it and see.**
+  `src/app/page.tsx` currently renders Trending (~line 110), then Your team, then the
+  Posts tabs (~line 144). Move the Posts section to render first: **Posts, then Trending,
+  then Your team** — Your team's position relative to the other two stays unchanged since
+  it was never part of the ask. The owner went back and forth on this one before landing
+  here, explicitly as a "try it, we can always move it back" call — it's a pure JSX
+  reorder of two existing `<section>` blocks, no data/schema involved, so reverting later
+  if it feels off is trivial. Not a one-way door; don't over-think it.
 
 ### 3. Score denormalization: keep it, but recompute instead of increment
 

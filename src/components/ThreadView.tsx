@@ -1,19 +1,29 @@
 import Link from "next/link";
-import { CommentForm } from "@/components/CommentForm";
-import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationControls";
+import { CommentList } from "@/components/CommentList";
+import { DeleteButton } from "@/components/ModerationControls";
 import { PollCard } from "@/components/PollCard";
-import { RelativeTime } from "@/components/RelativeTime";
+
 import { ThreadMeta } from "@/components/ThreadRow";
 import { PinButton } from "@/components/PinButton";
 import { VoteButtons } from "@/components/VoteButtons";
 import type { SessionUser } from "@/lib/auth";
-import { plural } from "@/lib/format";
 import { canDelete } from "@/lib/permissions";
-import type { ThreadDetail } from "@/lib/queries/threads";
+import type { CommentSort, ThreadDetail } from "@/lib/queries/threads";
+import type { TopWindow } from "@/lib/validation";
 import { threadPath } from "@/lib/thread-path";
 
 /** One thread with its comments — the same page whether it lives under a player or at /threads. */
-export function ThreadView({ thread, user }: { thread: ThreadDetail; user: SessionUser | null }) {
+export function ThreadView({
+  thread,
+  user,
+  sort,
+  window,
+}: {
+  thread: ThreadDetail;
+  user: SessionUser | null;
+  sort: CommentSort;
+  window: TopWindow;
+}) {
   const path = threadPath(thread);
   const primary = thread.player;
   const others = thread.players.filter((p) => p.id !== primary?.id);
@@ -63,38 +73,16 @@ export function ThreadView({ thread, user }: { thread: ThreadDetail; user: Sessi
         </div>
       </article>
 
-      <section className="mt-6">
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">{plural(thread.comments.length, "comment")}</h2>
-
-        <div className="mb-6">
-          <CommentForm threadId={thread.id} threadPath={path} isSignedIn={Boolean(user)} />
-        </div>
-
-        {thread.comments.length > 0 && (
-          <ul className="divide-y divide-edge rounded-xl border border-edge bg-card">
-            {thread.comments.map((c) => (
-              <li key={c.id} className="px-4 py-3">
-                <div className="mb-1 flex items-center gap-2 text-xs text-muted">
-                  <Link href={`/u/${c.author.id}`} className="font-medium text-fg hover:underline">
-                    {c.author.displayName}
-                  </Link>
-                  <RoleBadge role={c.author.role} />
-                  <UserBadges badges={c.author.badges} />
-                  <span aria-hidden="true">·</span>
-                  <RelativeTime date={c.createdAt} />
-                  {canDelete(user, c.author.id) && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <DeleteButton kind="comment" id={c.id} />
-                    </>
-                  )}
-                </div>
-                <div className="whitespace-pre-wrap text-[15px] leading-relaxed">{c.body}</div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <CommentList
+        threadId={thread.id}
+        threadPath={path}
+        comments={thread.comments}
+        hiddenByWindow={thread.hiddenByWindow}
+        sort={sort}
+        window={window}
+        viewer={user ? { id: user.id, role: user.role } : null}
+        isSignedIn={Boolean(user)}
+      />
     </main>
   );
 }

@@ -111,16 +111,6 @@ export default async function HomePage({ searchParams }: Props) {
       )}
 
       <section className="mb-8">
-        <div className="mb-2 flex items-baseline justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
-            Trending now
-          </h2>
-          <span className="text-xs text-muted">last 48h</span>
-        </div>
-        <TrendingStrip entries={trending} />
-      </section>
-
-      <section className="mb-8">
         {/* Views of one list: vote-ranked Top posts, what people just posted, the official
             News & Injury feed (newest first, so it needs no time window) and — once a public
             fantasy league has played — the closest games people are upvoting. Plain links —
@@ -193,6 +183,16 @@ export default async function HomePage({ searchParams }: Props) {
             }
           />
         )}
+      </section>
+
+      <section className="mb-8">
+        <div className="mb-2 flex items-baseline justify-between">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
+            Trending now
+          </h2>
+          <span className="text-xs text-muted">last 48h</span>
+        </div>
+        <TrendingStrip entries={trending} />
       </section>
 
       {user && (
