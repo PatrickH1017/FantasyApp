@@ -62,7 +62,8 @@ export type CommentView = {
   createdAt: Date;
   score: number;
   viewerVote: ViewerVote;
-  author: { id: string; displayName: string; role: AuthorRole; avatarUrl: string | null; badges: BadgeView[] };
+  /** Null once the account is deleted — the comment stays, the byline reads "deleted user". */
+  author: { id: string; displayName: string; role: AuthorRole; avatarUrl: string | null; badges: BadgeView[] } | null;
   /** Replies to this comment, oldest first. Only top-level comments have any. */
   replies: CommentView[];
 };
@@ -278,7 +279,7 @@ function toComment(row: CommentRow, replies: CommentView[] = []): CommentView {
     createdAt: row.createdAt,
     score: row.score,
     viewerVote: v === 1 || v === -1 ? v : 0,
-    author: toAuthor(row.author)!,
+    author: toAuthor(row.author),
     replies,
   };
 }

@@ -452,8 +452,11 @@ model Comment {
   id        String        @id @default(cuid())
   threadId  String
   thread    Thread        @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  authorId  String
-  author    User          @relation(fields: [authorId], references: [id])
+  // Deleting an account leaves its comments standing, bylined "deleted user", the same
+  // way Thread.author does. Removing an account — a spammer included — shouldn't be a bulk
+  // delete of content nobody flagged; moderators remove a specific bad comment on purpose.
+  authorId  String?
+  author    User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
   body      String
   // One level of replies: a reply hangs off a top-level comment and never off another
   // reply. Deep nesting is an indentation-and-collapse problem this site has not earned

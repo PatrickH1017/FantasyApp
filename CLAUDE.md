@@ -49,6 +49,11 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
 - UI colors come from the tokens in `src/app/globals.css` (`bg-card`, `text-muted`,
   `border-edge`, `text-accent`, `text-up`/`text-down`, …). Don't introduce raw `gray-*`
   classes — they break dark mode.
+- Never add a root `src/app/loading.tsx`. A loading boundary makes Next flush a 200 shell
+  before the page decides anything, so a gated page's `notFound()` can no longer set the
+  404 status (DESIGN_NOTES §12). Each public area opts into `PageSkeleton` with its own
+  `loading.tsx`; `/mods` and `/fantasy` have none on purpose, and a new staff-gated area
+  must not sit under one either.
 - Client components are the exception, not the rule: only forms, vote/follow buttons,
   the player list filter, avatar fallback, and the user menu need `"use client"`.
 - Lists of threads always go through `threadSelect()` / `toSummary()` in

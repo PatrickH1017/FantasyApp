@@ -144,12 +144,19 @@ function Comment({
       <CommentVoteButtons commentId={comment.id} score={comment.score} viewerVote={comment.viewerVote} isSignedIn={isSignedIn} />
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-          <UserAvatar name={comment.author.displayName} avatarUrl={comment.author.avatarUrl} size={18} />
-          <Link href={`/u/${comment.author.id}`} className="font-medium text-fg hover:underline">
-            {comment.author.displayName}
-          </Link>
-          <RoleBadge role={comment.author.role} />
-          <UserBadges badges={comment.author.badges} />
+          {comment.author ? (
+            <>
+              <UserAvatar name={comment.author.displayName} avatarUrl={comment.author.avatarUrl} size={18} />
+              <Link href={`/u/${comment.author.id}`} className="font-medium text-fg hover:underline">
+                {comment.author.displayName}
+              </Link>
+              <RoleBadge role={comment.author.role} />
+              <UserBadges badges={comment.author.badges} />
+            </>
+          ) : (
+            // Same wording a thread uses when its author is gone (AuthorLabel in ThreadRow).
+            <span>deleted user</span>
+          )}
           <span aria-hidden="true">·</span>
           <RelativeTime date={comment.createdAt} />
           {canReply && (
@@ -160,7 +167,7 @@ function Comment({
               </button>
             </>
           )}
-          {canDelete(viewer, comment.author.id) && (
+          {canDelete(viewer, comment.author?.id ?? null) && (
             <>
               <span aria-hidden="true">·</span>
               <DeleteButton kind="comment" id={comment.id} />
@@ -175,7 +182,7 @@ function Comment({
               threadPath={threadPath}
               isSignedIn={isSignedIn}
               parentId={comment.id}
-              placeholder={`Reply to ${comment.author.displayName}`}
+              placeholder={comment.author ? `Reply to ${comment.author.displayName}` : "Reply"}
               onPosted={() => setReplying(false)}
             />
           </div>

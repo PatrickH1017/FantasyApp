@@ -1376,6 +1376,133 @@ username, not plain `postgres`, and a hand-assembled string is an easy way to ge
 password and Resend key are already rotated as of this incident; nothing outstanding
 there.
 
+**Results — the list was run 2026-09-14.** Against the local dev server and a local
+production build, with two throwaway accounts on the reserved `@probe.invalid` domain (both
+deleted afterwards; the seven real accounts were verified untouched — same roles, same
+session counts, same content). The only live-production traffic was anonymous GETs. Nothing
+exploitable was found. Two things worth fixing, neither a hole:
+
+- **Soft 404 on staff-only pages — fixed 2026-09-14.** `/mods`, `/mods/staff` and
+  `/mods/[ticketId]` now answer a real **404** to anyone who isn't staff, in dev and in a
+  production build. The cause turned out to be one file: **`src/app/loading.tsx` at the
+  root**. A root-level `loading.tsx` wraps *every* route in a Suspense boundary, so Next
+  flushes a 200 shell immediately and streams the page into it — after which `notFound()`
+  can't change the status any more. The gates were never the problem; they already ran in
+  both `generateMetadata` and the page body. Proof it was structural rather than a race: a
+  page whose entire body was `notFound()`, no awaits at all, still answered 200 with that
+  file present and 404 without it.
+
+  The fix keeps the skeleton where it earns its keep instead of deleting it: the markup
+  moved to `src/components/PageSkeleton.tsx`, and each public area opts in with its own
+  one-line `loading.tsx` — `(home)` (a route group, so the homepage keeps a boundary that
+  doesn't cover its siblings), `players/[playerId]`, `threads/[threadId]`, `u/[userId]`,
+  `search`, `league-winner`, `notifications`. `/mods` and `/fantasy` deliberately have
+  none. Verified both directions: a deliberately slowed homepage still streams the
+  skeleton first, and the gated pages 404.
+
+  Bonus from the same change: `/fantasy` now sends a real **307** to the demo league
+  instead of a 200 shell with a client-side redirect inside it, and the demo still opens
+  fine for a signed-out visitor.
+
+  **The landmine to remember: don't reintroduce a root `src/app/loading.tsx`**, and don't
+  put a new staff-gated area underneath a segment that has one — either brings the soft 404
+  back everywhere it covers. This is now a bullet in CLAUDE.md.
+
+  Original finding: `/mods` and `/mods/staff` answer **200** to an
+  anonymous visitor and to a signed-in plain user, where a genuinely missing URL answers
+  404. The body is the site's own not-found page and carries *none* of the moderator data
+  (checked the whole streamed response, not just the shell, for emails, names, role labels
+  and ticket text), and `lw_view_as=ADMIN` forged on the cookie lifts nothing. The status is
+  wrong because the page starts streaming before the gate resolves, so `notFound()` can no
+  longer set the code. **This predates the back-link work — the live deploy behaves the same
+  way**, so it isn't something the root-layout Suspense boundary introduced. Cost is
+  crawlers and caches treating a non-page as a page, not disclosure. Fix, if it's worth it:
+  resolve the gate before anything streams (a `generateMetadata` or a non-streaming parent),
+  or accept it and keep the robots.txt exclusion.
+  **Decided 2026-09-15: patch it, don't just accept it — whichever of the two fixes above
+  is most efficient to land is fine, the owner has no preference between them.**
+- **A user with comments can't be deleted — fixed 2026-09-14, `SetNull` as decided.**
+  Migration `20260914205709_comment_author_set_null`: `Comment.authorId` is nullable and
+  the relation is `onDelete: SetNull`, matching `Thread.author`. `CommentView.author` is
+  nullable in `src/lib/queries/threads.ts` (`toComment` no longer asserts non-null), and
+  `CommentList` renders the same "deleted user" byline `AuthorLabel` already used for
+  threads, with the reply placeholder and the delete check both null-safe (`canDelete`
+  already took `string | null`). Verified end to end against a throwaway account: it
+  posted a comment, the account deleted without the foreign-key error that used to block
+  it, the comment stayed with `authorId = null`, and the thread page rendered it under
+  "deleted user".
+
+  Original decision: `SetNull`, not
+  `Cascade`.** `Comment.author` should behave like `Thread.author` already does: a
+  deleted account's comments stay (byline reads "[deleted]"), rather than disappearing
+  with the account. Reasoning from the owner: an account getting removed (including for
+  spam) shouldn't take otherwise-good comments down with it — moderators already have a
+  separate, deliberate way to remove a *specific* bad comment (`DeleteButton` /
+  `deleteComment`); account deletion shouldn't be a backdoor bulk-delete for content that
+  was never individually flagged. Change `Comment.author`'s relation in
+  `prisma/schema.prisma` to `onDelete: SetNull` (matching `Thread.author`) and make
+  `authorId` nullable if it isn't already.
+
+What passed, and how:
+
+1. **Sign-in brute force** — 10 wrong passwords accepted, 11th and 12th throttled (see the
+   correction above). Per-email and per-IP limits are separate keys.
+2. **Privilege escalation, tested at the Server Action itself** — action ids pulled from the
+   client bundle and POSTed straight at the endpoint with `Next-Action`, no UI in the way.
+   As a plain USER: `setUserRole(victim, "ADMIN")` → "You can't change that account's role";
+   `setUserRole(self, "ADMIN")` → refused; `setBanned(victim, true)` → "You can't suspend
+   that account"; `deleteThread(someone else's)` → "You can't delete that";
+   `setDisplayBadge("analyst"|"celebrity"|"moderator"|"../admin")` → refused for every badge
+   not actually held. Database state confirmed unchanged after each. The `lw_view_as` cookie
+   set to ADMIN by hand changed nothing on `/mods`, `/mods/staff` or `/fantasy`.
+3. **IDOR** — deleting another user's thread and comment through `/api/v1` → 403 both. A
+   private roster (`isRosterPublic: false`) returned `team: null` to another signed-in user
+   and to an anonymous one, while still showing to its owner. The `/api/v1/me/*` routes take
+   their identity from the token, never a path parameter, so there's no id to swap.
+4. **Suspended accounts** — banned mid-session, then, on the session that was already open:
+   posting, commenting, voting and following all refused ("Sign in first."), the website
+   header read as a visitor, and no rows were written. Blocking happens per request rather
+   than by deleting sessions, which is why the open session is harmless.
+5. **Session integrity** — signing out deleted the session row, and replaying the old bearer
+   token afterwards returned 401. (Cookie flags on production still want a live look; the
+   code sets httpOnly/secure/sameSite=lax in `session-cookie.ts`.)
+6. **XSS** — `<script>alert(1)</script><img src=x onerror=...>` posted into a title and body
+   came back HTML-escaped in the page and as plain data through the JSON API. No
+   `dangerouslySetInnerHTML` anywhere in the codebase.
+7. **Open redirect** — `safeNextPath()` rejects `https://evil`, `//evil`, `///evil`,
+   `javascript:`, and every backslash variant (`/evil`, `/evil`), which is the bypass
+   that usually gets missed. `/%2f%2fevil` and `/ /evil` pass through but stay same-origin.
+8. **Password reset** — run end to end in a browser: a valid token set the password, signed
+   the user in, marked itself used, and deleted every other session (an "old phone" session
+   was gone afterwards). Re-using that token and using a pre-expired one both got "That
+   reset link is invalid or has expired."
+9. **Mass assignment** — `authorId`, `score`, `pinnedAt` and `id` sent alongside a new post
+   were all ignored; the post came out owned by its actual author with score 0, unpinned.
+10. **Cooldowns** — three rapid posts: one through, two rejected ("Slow down — you just
+    posted a thread"); same for comments. Six repeat votes on one thread left the score at 0
+    with no stray vote rows, because votes are recomputed rather than incremented (§3).
+11. **Staff-only pages** — no data leak (see the soft-404 finding for the status code).
+12. **CORS** — no `access-control-allow-origin` on `/api/v1` with a hostile `Origin`, so a
+    stolen bearer token still can't be used from another site's JavaScript.
+13. **`npm audit`** — 4 high advisories, all in `mysql2`, which arrives only under the
+    `prisma` CLI package and never runs in this app (Postgres via `@prisma/adapter-pg`, and
+    no mysql2 code in the built server output). The offered fix downgrades Prisma 7 → 6.19.3,
+    a breaking change for no benefit here. **Don't run `npm audit fix --force`**; re-check
+    when Prisma updates the dependency.
+14. **CSP** — still absent, as the note below says. Everything else is set:
+    `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`,
+    `Permissions-Policy`, HSTS with a two-year max-age.
+15. **Secret rotation** — nothing new was exposed by this run.
+16. **`.env` in git history** — `git log --all -- .env` returns nothing, and `.gitignore`
+    covers `.env*`. Never committed.
+
+**Method note for whoever repeats this:** probe accounts used the reserved `@probe.invalid`
+domain so they can't receive mail or collide with a real address, and cleanup deleted only
+accounts matching that domain. Two probe "failures" were the probe's own fault, not the
+app's — the wrong HTTP verb (vote/follow are PUT, not POST), and a badge test that assumed
+the account didn't hold "original" when the first-100 rule had just granted it. Re-check a
+failure before believing it.
+
 **Critical — test these first:**
 1. **Sign-in brute force**, once rate-limiting is added above: script 20+ rapid
    wrong-password attempts against one account from one IP and confirm it's throttled.
