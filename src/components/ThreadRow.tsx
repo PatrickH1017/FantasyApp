@@ -6,6 +6,7 @@ import { RelativeTime } from "@/components/RelativeTime";
 import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationControls";
 import { PinButton } from "@/components/PinButton";
 import { plural } from "@/lib/format";
+import { SITE } from "@/lib/site";
 import { canDelete, type Actor } from "@/lib/permissions";
 import type { ThreadSummary } from "@/lib/queries/threads";
 import { SEED_FLAIR, type SeedKind } from "@/lib/seed-kinds";
@@ -148,7 +149,7 @@ function AuthorLabel({ thread }: { thread: ThreadSummary }) {
     return (
       <span className="inline-flex items-center gap-1.5">
         <SeedFlair kind={thread.seedKind} />
-        <span>LeagueWinner bot</span>
+        <span>{SITE.name} bot</span>
       </span>
     );
   }

@@ -1,4 +1,4 @@
-# LeagueWinner — Design Notes (MVP)
+# WaiverTag — Design Notes (MVP)
 
 ## Status (September 2026)
 
@@ -122,7 +122,7 @@ two schedulers overlapping, a retry, or a manual run can never double-post.
 
 **Decision:** Every user can build a team by picking players; nothing about it is paid.
 The roster is a *watchlist* ("players I care about"), not lineups or scoring, so it
-doesn't step on Sleeper/ESPN — it's the thing that makes LeagueWinner *yours*.
+doesn't step on Sleeper/ESPN — it's the thing that makes WaiverTag *yours*.
 
 **Why manual instead of importing:** an import only works for one host app at a time.
 Sleeper's API is public and read-only (username → leagues → rosters, no auth), so an
@@ -130,7 +130,7 @@ optional "import from Sleeper" is a small add-on later; ESPN has no public equiv
 private leagues. Manual selection works for everyone, so it's the foundation.
 
 **Why free:** traction first. The roster is the retention hook — the reason to open
-LeagueWinner on Sunday instead of the group chat — and locking the hook behind payment
+WaiverTag on Sunday instead of the group chat — and locking the hook behind payment
 starves the thing being validated. If a paid tier ever exists it should cover things that
 cost real money to deliver (push/SMS notifications, premium data), never the core loop.
 
@@ -349,7 +349,7 @@ pills drop under the bar (`WindowPills` in `page.tsx`).
 
 ### 9. Fantasy league hosting — full hosting, planned now, built for real next season
 
-**Decision:** LeagueWinner becomes an actual fantasy football host — leagues draft, set
+**Decision:** WaiverTag becomes an actual fantasy football host — leagues draft, set
 lineups, and get scored here, not on Sleeper/ESPN/Yahoo. This is a deliberate reversal of
 Decision §4 ("rosters are a watchlist, not league management"). The scope is the real
 thing: draft rooms, weekly lineups, live scoring, waivers/trades, standings/playoffs —
@@ -1574,6 +1574,130 @@ failure before believing it.
     `git log --all -- .env`; if it ever appears, every value in it needs treating as
     compromised regardless of current `.gitignore` status.
 
+### 13. Rebrand: LeagueWinner → WaiverTag (owner request, 2026-09-15) — done 2026-09-14
+
+**Landed.** The brand is "WaiverTag" everywhere the site names itself; the League Winner
+award game is untouched — same route, same component and file names, same badge ids, same
+"🏆 League Winner" copy in the header, footer "Explore" column, phone tab bar and privacy
+page. The map below held up; three things it didn't have turned up in the pass:
+
+- **The wordmark is split across JSX**, which is why a grep for "LeagueWinner" missed it:
+  the header and the footer each spelled out `League<span className="text-accent">Winner</span>`
+  by hand. That is now one component, `src/components/SiteWordmark.tsx`, and it takes the
+  split from the name's own second capital ("WaiverTag" → Waiver + Tag), so the logo can't
+  drift from `SITE.name` and the next rename stays one line.
+- **The app icon is a wordmark too** — `public/icon.svg` drew "L" + "W" in the site's two
+  colours. It now draws "W" + "T", and `npm run icons` regenerated `icon-192.png`,
+  `icon-512.png` and `apple-icon.png`.
+- **`src/app/players/[playerId]/page.tsx`** had a hardcoded "How many LeagueWinner teams
+  have this player" tooltip. Like the sign-in heading and the bot byline, it reads
+  `SITE.name` now rather than a literal, so `site.ts` really is the choke point the map
+  wanted it to be.
+
+Everything else went as mapped: `SITE.name`, the footer's own column heading (the
+neighbouring "League Winner" *link* left alone), the sign-in heading, the "WaiverTag bot"
+byline, `package.json`'s name, the doc titles in README/CLAUDE/API and this file, and the
+site-naming code comments in `manifest.ts`, `nav-history.ts`, `queries/trending.ts`,
+`sleeper.ts`, `sync/players.ts` and the example URL in `env.ts`.
+
+**Domain and mail, as instructed, were not touched** beyond text: `EMAIL_FROM`'s display
+name now reads `WaiverTag <no-reply@fleaguewinner.com>` in `.env` (and the same shape in
+`.env.example`) — the address, `APP_URL`, Vercel domains, DNS and Resend verification are
+all untouched and still the owner's separate task. **Two follow-ups for the owner, both
+outside the code:** set the same `EMAIL_FROM` in the Vercel dashboard (production reads it
+there, not from `.env`), and decide whether `NEXT_PUBLIC_CONTACT_EMAIL`
+(`getleaguewinner@gmail.com`) should move with the brand — it's a real mailbox, so that's
+an account decision, not a rename.
+
+**Decided 2026-09-15: yes, it moves — `NEXT_PUBLIC_CONTACT_EMAIL` becomes
+`waivertag@gmail.com`.** This one isn't in local `.env` at all (checked — it's set only
+in Vercel's Environment Variables, never mirrored locally), so update it there directly.
+One thing worth flagging since it's easy to get bitten by: `NEXT_PUBLIC_*` variables are
+baked in at **build time**, not read live like the server-only ones — saving the new
+value in Vercel's dashboard does nothing on its own until the *next* deployment actually
+runs. Update it before the rebrand's own deploy goes out (or trigger one more afterward)
+rather than treating it as a separate, later step — otherwise the contact page will keep
+showing the old address even though the rest of the site has already rebranded.
+
+A final case-insensitive re-grep was run: every remaining "league winner"/"league-winner"
+hit belongs to the game, and no "LeagueWinner" remains outside the quotes in this section.
+
+The map that drove it, kept as the record:
+
+
+
+**Decision: the site's brand/name changes to "WaiverTag." The "League Winner" award
+game does not** — the owner was explicit: "the award can stay, that's the only thing I
+believe, anything related to the brand should change." Those are two different things
+that happen to share a word today, not one rename:
+
+- **Brand — changes.** The site's own identity: its name in titles, metadata, the footer,
+  the PWA manifest, `package.json`, the sign-in page, doc headers, and the seeded-post
+  bot's display name.
+- **The League Winner game — stays exactly as-is.** The annual predict-then-bracket
+  award at `/league-winner` (Decision §7): the route path, `LeagueWinner*` component and
+  file names, the `league-winner-*` badge ids, "🏆 Called it `<year>`" copy, and every
+  place a 🏆 trophy emoji already marks it as the game rather than the site (e.g. the
+  header nav link and the "Explore" footer link both read "League Winner" with a trophy —
+  that's the game, leave it). Don't rename files/functions/badges just because they
+  contain the word "league-winner" — check whether it's naming the site or the game
+  before touching it.
+
+**Domain: not part of this pass.** `fleaguewinner.com` stays for now — the owner is
+switching domains separately (mentioned doing so "tomorrow," i.e. this is his own task,
+not Opus's, and its timing is decoupled from the code rename below). Don't touch
+`APP_URL`, Vercel domain settings, GoDaddy DNS, or Resend's domain verification as part
+of this — that's a repeat of the earlier domain-setup dance and belongs with whatever
+domain the owner actually lands on, separately. One small exception worth doing now
+since it's just text, not infrastructure: `EMAIL_FROM`'s *display name* portion
+(currently `fleaguewinner <no-reply@fleaguewinner.com>`) can read `WaiverTag
+<no-reply@fleaguewinner.com>` — the display name is brand; the address after `@` is the
+untouched domain.
+
+**What's actually brand and needs changing — found by grepping the repo
+case-insensitively for "leaguewinner"/"league winner" (excluding `node_modules`,
+`.next`, and `src/generated`), then sorting each hit by the rule above:**
+- `src/lib/site.ts:6` — `SITE.name: "LeagueWinner"`. This is the one real choke point:
+  most page titles, the manifest, and metadata description already read from `SITE.name`/
+  `SITE.description` rather than hardcoding the string, so fixing it here propagates
+  widely. Verify that propagation rather than assuming it's total — a few spots build
+  their own copy by hand (see below).
+- `src/lib/site.ts:33` — the *second* footer column's heading is literally `"LeagueWinner"`
+  (holding the About/Contact links) — this is brand, unlike the neighboring "Explore"
+  column's `"League Winner"` *link* a few lines above it, which points at `/league-winner`
+  and is the game. Same word, adjacent lines, different thing — easy to fix one and miss
+  the other, or fix both and break the game's footer link label.
+- `src/components/SiteHeader.tsx:30` — `🏆 League Winner` in the header nav: the trophy
+  means this is the game link, not the site logo. Leave it; find where the header
+  actually renders the site's own name/logo (likely already via `SITE.name`) and confirm
+  that's the piece that changes.
+- `src/app/welcome/page.tsx:41` — "Sign in to LeagueWinner" is hardcoded text, not a
+  `SITE.name` reference — won't update just from fixing `site.ts`.
+- `src/components/ThreadRow.tsx` — the seeded-thread byline reads "LeagueWinner bot" for
+  system-seeded posts. Brand, needs an actual replacement name (e.g. "WaiverTag bot," or
+  something better — the owner's call, not specified here).
+- `package.json:2` (`"name": "leaguewinner"`) and the doc titles/headers in `README.md`,
+  `CLAUDE.md`, `API.md`, and this file's own title — cosmetic/internal, not user-facing,
+  but worth sweeping for consistency since the owner called this "very important."
+  `package-lock.json` regenerates on its own from `package.json` after `npm install`;
+  don't hand-edit it.
+- Scattered code **comments only** (no user-facing effect either way, low priority but
+  cheap to sweep in the same pass): `src/lib/nav-history.ts:1`, `src/lib/sleeper.ts:11`,
+  `src/lib/sync/players.ts:1`, `src/lib/env.ts:52` (an example URL in a doc comment,
+  `https://leaguewinner.app`).
+- **Everything under `src/app/league-winner/`, `src/components/LeagueWinner*.tsx`,
+  `src/lib/league-winner.ts`/`.test.ts`, `src/lib/queries/league-winner.ts`,
+  `src/lib/actions/league-winner.ts`, `src/lib/bracket.ts`, `scripts/league-winner.ts`,
+  and every `/api/v1/league-winner/*` route** — the game. Don't touch names here; touch
+  the *copy* only if a specific line turns out to be talking about the site rather than
+  the game (spot-check `src/lib/actions/moderation.ts` and `src/lib/queries/trending.ts`,
+  both flagged by the grep but not yet read closely enough here to sort with confidence).
+
+**Not investigated closely enough to promise completeness — treat the list above as a
+strong starting map, not a final one.** A rename this size deserves a final
+case-insensitive re-grep after the pass to confirm nothing brand-related got missed and
+nothing game-related got wrongly touched, rather than trusting this list alone.
+
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
 **Decision:** `Thread.score` stays as a column so "Top" is an index scan
@@ -1697,7 +1821,7 @@ Comment   id, threadId, authorId, body, createdAt          — flat, v1 only
 ## Validation plan (before building further)
 
 Seed pages for players your own friend group has rostered, live during an actual NFL
-Sunday, and see whether people check LeagueWinner instead of texting the group chat about a
+Sunday, and see whether people check WaiverTag instead of texting the group chat about a
 start/sit call. That behavioral substitution — not feature count — is the real signal
 this idea is working.
 
@@ -1720,7 +1844,7 @@ Practical checklist for that Sunday:
 4. **Mobile app — the next big push.** The owner wants the product molded around an app;
    most users will be on phones. Done so far (Sept 2026): a web app manifest + icons
    (`src/app/manifest.ts`, `npm run icons`), theme colours and safe-area viewport so "Add
-   to Home Screen" opens LeagueWinner full-screen with its own icon, and a fixed bottom
+   to Home Screen" opens WaiverTag full-screen with its own icon, and a fixed bottom
    tab bar on phones (`MobileTabBar`: Players / Winner / Alerts / You) so the main
    surfaces are one thumb away. Every new screen is designed phone-first.
 
@@ -1738,7 +1862,7 @@ Practical checklist for that Sunday:
    1. **React Native / Expo app** against API.md, sharing `src/lib/validation.ts`, the
       response types, and the design tokens. Expo push notifications read the same
       `Notification` rows (a `PushToken` table + a sender in the hourly job).
-   2. **Polish the installed web experience** meanwhile — an "Install LeagueWinner" hint
+   2. **Polish the installed web experience** meanwhile — an "Install WaiverTag" hint
       for iOS Safari (no install prompt there) and moving the header's sign-in/user menu
       into the "You" tab on phones.
    3. **CORS** only if the app is ever served as a website from another origin (Expo web).
@@ -1755,3 +1879,8 @@ Practical checklist for that Sunday:
    in-app inbox's mobile layout or building real push notifications from scratch, and
    whether Analyst/Celebrity/Influencer badges should be grantable by Trusted or
    admin-only.
+9. **Rebrand to WaiverTag.** Not built — see §13 for the full scope: brand changes,
+   the League Winner game keeps its name, the domain stays `fleaguewinner.com` for now
+   (the owner is moving domains separately, on his own timeline). The doc includes a
+   starting map of every file that needs a look, sorted into brand-vs-game, but flags
+   itself as not exhaustively verified — re-grep after the pass to confirm completeness.

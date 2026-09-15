@@ -1,4 +1,4 @@
-# LeagueWinner
+# WaiverTag
 
 Reddit-style fantasy football discussion, indexed by **NFL player** instead of by topic.
 Every tracked player has a permanent page; threads under it are ranked by votes ("Top")

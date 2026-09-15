@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { SITE } from "@/lib/site";
 
-// Web app manifest: lets phones "Add to Home Screen" and open LeagueWinner full-screen,
+// Web app manifest: lets phones "Add to Home Screen" and open WaiverTag full-screen,
 // with its own icon and splash colour — the first step of the mobile app path.
 export default function manifest(): MetadataRoute.Manifest {
   return {

@@ -1,4 +1,4 @@
-// Daily job: pull the Sleeper player dump, decide which players LeagueWinner tracks, upsert
+// Daily job: pull the Sleeper player dump, decide which players WaiverTag tracks, upsert
 // them, and turn injury/team changes into seed threads.
 //
 // Who gets tracked: the top TRACKED_PLAYER_LIMIT skill-position players by Sleeper's

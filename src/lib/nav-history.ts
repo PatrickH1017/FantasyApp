@@ -1,4 +1,4 @@
-// "Would going back keep you on LeagueWinner, and where would it land?" — the router has no
+// "Would going back keep you on WaiverTag, and where would it land?" — the router has no
 // API for that, and the obvious substitutes lie. `document.referrer` keeps whatever the
 // document loaded with through every client-side navigation (so a thread opened from the
 // homepage still claims it came from Google), and `history.length` counts entries belonging

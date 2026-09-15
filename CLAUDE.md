@@ -1,6 +1,6 @@
 @AGENTS.md
 
-# LeagueWinner — notes for AI assistants
+# WaiverTag — notes for AI assistants
 
 Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES.md)
 (product decisions) before changing anything substantial.

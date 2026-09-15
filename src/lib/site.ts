@@ -3,7 +3,7 @@
 // vars so it can be set on Vercel without a code change.
 
 export const SITE = {
-  name: "LeagueWinner",
+  name: "WaiverTag",
   tagline: "player-by-player fantasy buzz",
   description: "Player-indexed fantasy football discussion — every player has a page.",
   /** Shown on the contact page. Empty string shows a "not set yet" note instead. */
@@ -30,7 +30,9 @@ export const FOOTER_COLUMNS: { heading: string; links: FooterLink[] }[] = [
     ],
   },
   {
-    heading: "LeagueWinner",
+    // The site's own column. Its neighbour's "League Winner" link above is the award game
+    // (/league-winner) — same words, different thing, so renaming one never means the other.
+    heading: SITE.name,
     links: [
       { href: "/about", label: "About" },
       { href: "/contact", label: "Contact" },

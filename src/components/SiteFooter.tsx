@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SiteWordmark } from "@/components/SiteWordmark";
 import { FOOTER_COLUMNS, SITE } from "@/lib/site";
 
 export function SiteFooter() {
@@ -14,7 +15,7 @@ export function SiteFooter() {
         <div className="grid gap-8 sm:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div>
             <Link href="/" className="text-lg font-bold tracking-tight">
-              League<span className="text-accent">Winner</span>
+              <SiteWordmark />
             </Link>
             <p className="mt-2 max-w-xs text-sm text-muted">
               Every NFL player has a page. Start/sit debate, injury news, and buzz — ranked by

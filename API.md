@@ -1,4 +1,4 @@
-# LeagueWinner JSON API (`/api/v1`)
+# WaiverTag JSON API (`/api/v1`)
 
 The contract the mobile app is built against. Every route lives under
 `src/app/api/v1/` and reuses the same queries and actions as the website, so the app and

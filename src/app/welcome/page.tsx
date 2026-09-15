@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { SignInForm, SignUpForm } from "@/components/SignInForm";
 import { getCurrentUser } from "@/lib/auth";
+import { SITE } from "@/lib/site";
 import { safeNextPath } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,7 @@ export default async function WelcomePage({ searchParams }: Props) {
 
   return (
     <main className="mx-auto max-w-md px-4 py-12">
-      <h1 className="text-2xl font-bold">Sign in to LeagueWinner</h1>
+      <h1 className="text-2xl font-bold">Sign in to {SITE.name}</h1>
       <p className="mt-2 mb-8 text-sm text-muted">
         Reading is open to everyone. An account is only for posting, voting, commenting,
         building your team, and alerts.

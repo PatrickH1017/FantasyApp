@@ -49,7 +49,7 @@ export const env = {
   /** Admin accounts: a comma-separated list of emails (lower-cased). The first is the owner; all get the ADMIN role. */
   adminEmails: (process.env.ADMIN_EMAIL ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
 
-  /** Public origin used in emailed links, e.g. https://leaguewinner.app. Derived from the request when unset. */
+  /** Public origin used in emailed links, e.g. https://waivertag.app. Derived from the request when unset. */
   appUrl: process.env.APP_URL ?? "",
   /** Absolute origin for sitemap/robots/Open Graph: APP_URL in production, localhost otherwise. */
   baseUrl: (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, ""),

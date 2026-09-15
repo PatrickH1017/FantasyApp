@@ -4,6 +4,7 @@ import { countUnreadNotifications } from "@/lib/queries/notifications";
 import { SearchBox } from "@/components/SearchBox";
 import { showcaseLeagueId } from "@/lib/fantasy/gate";
 import { canModerate } from "@/lib/permissions";
+import { SiteWordmark } from "@/components/SiteWordmark";
 import { UserMenu } from "@/components/UserMenu";
 import { Suspense } from "react";
 
@@ -18,7 +19,7 @@ export async function SiteHeader() {
       {/* Wider than the 3xl content column: the header carries more than a page does. */}
       <div className="relative mx-auto flex h-14 max-w-5xl items-center gap-3 px-4 sm:gap-4">
         <Link href="/" className="text-lg font-bold tracking-tight">
-          League<span className="text-accent">Winner</span>
+          <SiteWordmark />
         </Link>
         <span className="hidden text-xs text-muted md:inline">
           player-by-player fantasy buzz

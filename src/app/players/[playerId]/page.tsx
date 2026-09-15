@@ -12,6 +12,7 @@ import { RosterButton } from "@/components/RosterButton";
 import { SortTabs } from "@/components/SortTabs";
 import { ThreadList } from "@/components/ThreadList";
 import { getCurrentUser } from "@/lib/auth";
+import { SITE } from "@/lib/site";
 import { isAdmin } from "@/lib/permissions";
 import { compactNumber } from "@/lib/format";
 import { getPlayer, getPlayerGameLog } from "@/lib/queries/players";
@@ -108,7 +109,7 @@ export default async function PlayerPage({ params, searchParams }: Props) {
               </span>
             )}
             {rosteredBy > 0 && (
-              <span title="How many LeagueWinner teams have this player">
+              <span title={`How many ${SITE.name} teams have this player`}>
                 on {rosteredBy} {rosteredBy === 1 ? "team" : "teams"}
               </span>
             )}

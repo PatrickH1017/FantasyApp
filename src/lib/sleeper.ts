@@ -8,7 +8,7 @@
 const BASE_URL = "https://api.sleeper.app/v1";
 const CDN_URL = "https://sleepercdn.com/content/nfl/players/thumb";
 
-/** The subset of Sleeper's player record that LeagueWinner reads. */
+/** The subset of Sleeper's player record that WaiverTag reads. */
 export type SleeperPlayer = {
   player_id: string;
   /** Null for team defenses, which only carry first_name ("Houston") + last_name ("Texans"). */
