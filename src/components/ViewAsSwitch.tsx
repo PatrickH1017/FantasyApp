@@ -8,8 +8,10 @@ import { ROLE_LABEL, viewableRoles, type Role } from "@/lib/permissions";
 /**
  * "View as" for admins and moderators: browse the site with a lower role's permissions
  * to see what other people see. The real role is always offered as the way back.
+ *
+ * `className` lets the header give it a fixed-width slot (DESIGN_NOTES §11).
  */
-export function ViewAsSwitch({ actual, current }: { actual: Role; current: Role }) {
+export function ViewAsSwitch({ actual, current, className = "" }: { actual: Role; current: Role; className?: string }) {
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const options = viewableRoles(actual);
@@ -19,9 +21,9 @@ export function ViewAsSwitch({ actual, current }: { actual: Role; current: Role 
   return (
     <label
       title="See the site the way a moderator or a regular user sees it. Only affects your own browsing."
-      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs ${
+      className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs ${
         previewing ? "border-accent text-accent" : "border-edge text-muted"
-      }`}
+      } ${className}`}
     >
       <span aria-hidden="true">👁</span>
       <span className="sr-only">View the site as</span>

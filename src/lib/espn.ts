@@ -90,27 +90,40 @@ export function mapEspnTeam(abbr: string): string {
   return TEAM_ALIASES[abbr] ?? abbr;
 }
 
+/** A game as the live scoreboard shows it: the schedule row plus where the game stands right now. */
+export type EspnScoreboardGame = EspnGame & {
+  /** ESPN's own: "pre" before kickoff, "in" while playing, "post" when done. */
+  state: "pre" | "in" | "post";
+  /** ESPN's short status line — "10:32 - 3rd", "Halftime", "Final", "Final/OT", "Sun 1:00 PM". */
+  detail: string | null;
+};
+
 type RawScoreboard = {
   events?: {
     id?: string | number;
     date?: string;
-    status?: { type?: { completed?: boolean } };
+    status?: { type?: { completed?: boolean; state?: string; shortDetail?: string } };
     competitions?: { competitors?: { homeAway?: string; score?: string | number; team?: { abbreviation?: string } }[] }[];
   }[];
 };
 
-/** Regular-season week `week` of `season` (seasontype 2 = regular season). */
-export async function fetchWeekSchedule(season: number, week: number): Promise<EspnGame[]> {
+/**
+ * Regular-season week `week` of `season` (seasontype 2 = regular season) with live state.
+ * The same free endpoint the schedule sync uses; it updates during play, so polling it is
+ * what makes the rail's scoreboard live (DESIGN_NOTES §11).
+ */
+export async function fetchWeekScoreboard(season: number, week: number): Promise<EspnScoreboardGame[]> {
   const res = await fetch(`${SCOREBOARD_URL}?seasontype=2&week=${week}&dates=${season}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`ESPN scoreboard ${res.status} for ${season} week ${week}`);
   const data = (await res.json()) as RawScoreboard;
-  const games: EspnGame[] = [];
+  const games: EspnScoreboardGame[] = [];
   for (const e of data.events ?? []) {
     const comp = e.competitions?.[0]?.competitors ?? [];
     const home = comp.find((c) => c.homeAway === "home");
     const away = comp.find((c) => c.homeAway === "away");
     if (!e.id || !e.date || !home?.team?.abbreviation || !away?.team?.abbreviation) continue;
     const score = (v: string | number | undefined) => (v === undefined || v === "" ? null : Number(v));
+    const rawState = e.status?.type?.state;
     games.push({
       id: String(e.id),
       season,
@@ -121,7 +134,24 @@ export async function fetchWeekSchedule(season: number, week: number): Promise<E
       isOver: Boolean(e.status?.type?.completed),
       homeScore: score(home.score),
       awayScore: score(away.score),
+      state: rawState === "in" ? "in" : rawState === "post" || e.status?.type?.completed ? "post" : "pre",
+      detail: e.status?.type?.shortDetail ?? null,
     });
   }
   return games;
+}
+
+/** The schedule shape the daily sync stores — the scoreboard rows without their live state. */
+export async function fetchWeekSchedule(season: number, week: number): Promise<EspnGame[]> {
+  return (await fetchWeekScoreboard(season, week)).map((g) => ({
+    id: g.id,
+    season: g.season,
+    week: g.week,
+    homeTeam: g.homeTeam,
+    awayTeam: g.awayTeam,
+    kickoff: g.kickoff,
+    isOver: g.isOver,
+    homeScore: g.homeScore,
+    awayScore: g.awayScore,
+  }));
 }

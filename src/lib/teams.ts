@@ -189,5 +189,83 @@ export function nextGame(games: readonly ScheduleGame[], teamId: string, now: Da
   );
 }
 
+// ---------------------------------------------------------------------------------------
+// Standings and playoff seeding, from records. The ordering is the simple one — winning
+// percentage, then wins, then name — not the NFL's full tiebreaker procedure (head-to-head,
+// division record, common games…); it is right whenever records differ and merely
+// approximate when they tie. Good enough for "where do my teams stand", flagged so nobody
+// mistakes it for the official table. Pure; tested.
+// ---------------------------------------------------------------------------------------
+
+/** Wins plus half a win per tie, over games played. 0 before the season starts. */
+export function winPct(r: TeamRecord): number {
+  const games = r.wins + r.losses + r.ties;
+  return games === 0 ? 0 : (r.wins + r.ties / 2) / games;
+}
+
+/** Better record first; ties broken by wins, then alphabetically so the order is stable. */
+export function compareStanding(a: { name: string; record: TeamRecord }, b: { name: string; record: TeamRecord }): number {
+  return winPct(b.record) - winPct(a.record) || b.record.wins - a.record.wins || a.name.localeCompare(b.name);
+}
+
+export type Seeding = {
+  /** 1–7 for the conference's playoff field (four division winners, then three wild cards); null outside it. */
+  seed: number | null;
+  /** 1–16, the team's place in the conference table. */
+  rank: number;
+  /** 1–4 within the division. */
+  divisionPlace: number;
+};
+
+/**
+ * Every team's playoff seed and conference rank, the way the NFL builds the field: the
+ * four division winners take seeds 1–4 in record order, the best three of the rest are
+ * the wild cards at 5–7, and everyone else is ranked below them.
+ */
+export function conferenceSeeding<T extends { id: string; name: string; conference: string; division: string; record: TeamRecord }>(
+  teams: readonly T[],
+): Map<string, Seeding> {
+  const out = new Map<string, Seeding>();
+  for (const conference of new Set(teams.map((t) => t.conference))) {
+    const members = teams.filter((t) => t.conference === conference);
+    const winners = new Set<string>();
+    for (const division of new Set(members.map((t) => t.division))) {
+      const group = members.filter((t) => t.division === division).sort(compareStanding);
+      group.forEach((t, i) => out.set(t.id, { seed: null, rank: 0, divisionPlace: i + 1 }));
+      if (group[0]) winners.add(group[0].id);
+    }
+    const ordered = [...members.filter((t) => winners.has(t.id)).sort(compareStanding), ...members.filter((t) => !winners.has(t.id)).sort(compareStanding)];
+    ordered.forEach((t, i) => {
+      const s = out.get(t.id)!;
+      s.rank = i + 1;
+      s.seed = i < 7 ? i + 1 : null;
+    });
+  }
+  return out;
+}
+
+/** "1st", "2nd", "3rd", "11th". */
+export function ordinal(n: number): string {
+  const mod100 = n % 100;
+  const suffix = mod100 >= 11 && mod100 <= 13 ? "th" : n % 10 === 1 ? "st" : n % 10 === 2 ? "nd" : n % 10 === 3 ? "rd" : "th";
+  return `${n}${suffix}`;
+}
+
+/** How long after kickoff a game is treated as possibly still on. */
+export const GAME_WINDOW_MS = 5 * 60 * 60 * 1000;
+
+/**
+ * The NFL week that is "now": the first week whose last game hasn't been over for a while
+ * (its kickoff plus the game window), or the last week on file once the season is done.
+ * Null with no games at all. What the scoreboard shows by default.
+ */
+export function currentNflWeek(games: readonly { week: number; kickoff: Date }[], now: Date = new Date()): number | null {
+  const ends = new Map<number, number>();
+  for (const g of games) ends.set(g.week, Math.max(ends.get(g.week) ?? 0, g.kickoff.getTime() + GAME_WINDOW_MS));
+  const weeks = [...ends.keys()].sort((a, b) => a - b);
+  if (weeks.length === 0) return null;
+  return weeks.find((w) => ends.get(w)! >= now.getTime()) ?? weeks[weeks.length - 1];
+}
+
 export const POSITIONS = ["QB", "RB", "WR", "TE"] as const;
 export type Position = (typeof POSITIONS)[number];

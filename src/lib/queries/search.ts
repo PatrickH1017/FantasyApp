@@ -13,13 +13,15 @@ export type SearchResults = {
   /** Matched from the static team list — no query. */
   teams: TeamMatch[];
   players: PlayerSummary[];
+  /** Of the matched players, the ones on the viewer's team — so a result can offer add/remove in place. Empty when signed out. */
+  rosteredIds: string[];
   users: { id: string; username: string; role: string; createdAt: Date; _count: { threads: number } }[];
   threads: ThreadSummary[];
 };
 
 export async function searchSite(q: string, viewerId: string | null, limit = 10): Promise<SearchResults> {
   const term = q.trim();
-  if (term.length < SEARCH_MIN) return { teams: [], players: [], users: [], threads: [] };
+  if (term.length < SEARCH_MIN) return { teams: [], players: [], users: [], threads: [], rosteredIds: [] };
   const contains = { contains: term, mode: "insensitive" as const };
   const [players, users, threads] = await Promise.all([
     prisma.player.findMany({
@@ -41,5 +43,8 @@ export async function searchSite(q: string, viewerId: string | null, limit = 10)
       select: threadSelect(viewerId),
     }),
   ]);
-  return { teams: matchTeams(term), players, users, threads: threads.map(toSummary) };
+  const rostered = viewerId && players.length > 0
+    ? await prisma.rosterEntry.findMany({ where: { userId: viewerId, playerId: { in: players.map((p) => p.id) } }, select: { playerId: true } })
+    : [];
+  return { teams: matchTeams(term), players, users, threads: threads.map(toSummary), rosteredIds: rostered.map((r) => r.playerId) };
 }

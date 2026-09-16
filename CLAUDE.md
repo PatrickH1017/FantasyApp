@@ -66,11 +66,15 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   takes the same `className`/children, so it's a drop-in.
 - Client components are the exception, not the rule: only forms, vote/follow buttons,
   the player list filter, avatar fallback, and the user menu need `"use client"`.
-- The left-edge rail (`SideRail`/`SideRailClient`, DESIGN_NOTES §11) is desktop-only and
-  a *container*: `RailTab` in `src/lib/queries/rail.ts` is a discriminated union and the
-  drawer switches on `kind`. A new tab = a new union member + `listRailTabs` entry + one
-  panel component; never a second rail. Panel data goes through a website-only
-  `/api/rail/*` route, not `/api/v1`.
+- The rails (DESIGN_NOTES §11) are desktop-only and one architecture: `RailShell`
+  (`src/components/rail/RailShell.tsx`, `side` + `layout` + a list of `RailPanel`s) is
+  rendered twice by `SideRailClient` — left (`layout="tabs"`: your fantasy rosters) and
+  right (`layout="stack"`: the scoreboard above your favourite NFL teams). Persistent 320px
+  cards in the page margins from `2xl`, an icon dock + drawer from `lg` to `2xl`. A new
+  panel = one `RailPanel` entry in `SideRailClient` + one panel component under
+  `src/components/rail/`; never a third shell. Panel data goes through a website-only
+  `/api/rail/*` route, not `/api/v1`. The scoreboard's ESPN refresh lives in
+  `queries/scoreboard.ts` and is throttled per instance — don't add another ESPN poller.
 - Lists of threads always go through `threadSelect()` / `toSummary()` in
   `src/lib/queries/threads.ts` so every list (player page, profile, feed) has one shape.
 - NFL teams are real rows (`Team`, id = Sleeper abbreviation — DESIGN_NOTES §14). Static

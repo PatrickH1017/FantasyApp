@@ -112,3 +112,46 @@ describe("matchTeams", () => {
     expect(matchTeams("zzz")).toEqual([]);
   });
 });
+
+describe("conferenceSeeding", () => {
+  const rec = (wins: number, losses: number, ties = 0) => ({ wins, losses, ties });
+  const t = (id: string, division: string, record: ReturnType<typeof rec>, conference = "AFC") => ({ id, name: id, conference, division, record });
+  const teams = [
+    t("E1", "East", rec(3, 1)), t("E2", "East", rec(2, 2)), t("E3", "East", rec(1, 3)), t("E4", "East", rec(0, 4)),
+    t("N1", "North", rec(4, 0)), t("N2", "North", rec(3, 1)), t("N3", "North", rec(3, 1)), t("N4", "North", rec(1, 3)),
+    t("S1", "South", rec(2, 2)), t("S2", "South", rec(2, 2)), t("S3", "South", rec(1, 3)), t("S4", "South", rec(0, 4)),
+    t("W1", "West", rec(1, 3)), t("W2", "West", rec(1, 3)), t("W3", "West", rec(0, 4)), t("W4", "West", rec(0, 3, 1)),
+    t("X1", "East", rec(4, 0), "NFC"),
+  ];
+
+  it("seeds the four division winners first, then three wild cards, and ranks the rest", async () => {
+    const { conferenceSeeding, ordinal, winPct } = await import("./teams");
+    const s = conferenceSeeding(teams);
+    // Division winners in record order: N1 (4-0), E1 (3-1), S1 (2-2, alphabetical over S2), W1 (1-3).
+    expect([s.get("N1")!.seed, s.get("E1")!.seed, s.get("S1")!.seed, s.get("W1")!.seed]).toEqual([1, 2, 3, 4]);
+    // Wild cards: the best non-winners — N2 and N3 (3-1), then E2/S2 (2-2, alphabetical).
+    expect([s.get("N2")!.seed, s.get("N3")!.seed, s.get("E2")!.seed]).toEqual([5, 6, 7]);
+    expect(s.get("S2")!.seed).toBeNull();
+    expect(s.get("S2")!.rank).toBe(8);
+    expect(s.get("W4")!.rank).toBe(13); // 0-3-1 (.125) edges the three 0-4 teams
+    expect(s.get("W3")!.rank).toBe(16);
+    expect(s.get("W4")!.divisionPlace).toBe(3);
+    expect(s.get("X1")).toEqual({ seed: 1, rank: 1, divisionPlace: 1 });
+    expect(winPct(rec(0, 3, 1))).toBeCloseTo(0.125);
+    expect(winPct(rec(0, 0))).toBe(0);
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd"]);
+  });
+});
+
+describe("currentNflWeek", () => {
+  it("is the first week still in play, or the last week once the season is done", async () => {
+    const { currentNflWeek } = await import("./teams");
+    const wk = (week: number, day: number) => ({ week, kickoff: new Date(Date.UTC(2026, 8, day, 17)) });
+    const games = [wk(1, 10), wk(1, 13), wk(2, 17), wk(2, 20), wk(3, 27)];
+    expect(currentNflWeek(games, new Date(Date.UTC(2026, 8, 1)))).toBe(1);
+    expect(currentNflWeek(games, new Date(Date.UTC(2026, 8, 13, 19)))).toBe(1); // Sunday, games on
+    expect(currentNflWeek(games, new Date(Date.UTC(2026, 8, 15)))).toBe(2); // Tuesday after
+    expect(currentNflWeek(games, new Date(Date.UTC(2026, 9, 30)))).toBe(3); // season over
+    expect(currentNflWeek([], new Date())).toBeNull();
+  });
+});

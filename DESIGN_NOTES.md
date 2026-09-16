@@ -1751,6 +1751,18 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   version on anything narrower); today's `SideRailClient` already has all the working parts
   (the icon strip, the drawer, the panel content), so this is a layout/breakpoint change to
   that component, not new panel work.
+  **Built (same day).** `SideRailClient` now has the two shapes: from Tailwind's `2xl`
+  (1536px) up, the 320px panel is a persistent card in the left margin, anchored to the
+  content column rather than the window edge (`left: calc(50vw − 45.5rem)` = 1.5rem left of
+  the 48rem column; the owner asked for it closer to the middle), no dock and nothing to click, with a row of team badges at its
+  top as the switcher when there is more than one team (first team shown by default);
+  below `2xl` down to `lg` it is exactly the icon dock + overlay drawer as before. One
+  correction to the arithmetic above: every content column is `max-w-3xl` (768px), not
+  `max-w-5xl` (only the header and phone tab bar are wider), so at 1536px the margin is
+  already 384px a side and the 320px card fits with ~48px to spare — which is why the
+  breakpoint is `2xl` rather than a custom ~1600px one. Both shells are CSS-gated so the
+  first paint is right before hydration; a `matchMedia` hook decides which shell mounts
+  the panel content, so nothing is fetched twice.
 
   The original ask, kept for context: A new, scrollable, vertical strip of tabs pinned to the left edge of the
   screen (distinct from `LeagueNav`'s in-league top nav and from the phone's bottom
@@ -1891,6 +1903,188 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
     a storage provider (Vercel Blob is the natural fit given the rest of the stack), an
     upload endpoint, and probably server-side resizing so a phone photo doesn't ship at full
     resolution. Confirm which of these two is actually wanted; they're not the same ask.
+
+- **A right-edge counterpart to the rail: live scoreboard on top, standings below (owner
+  request, 2026-09-16) — BUILT 2026-09-16, with two refinements from the owner the same
+  day.** How each point below was resolved:
+  - **The rule conflict:** resolved exactly as suggested — one architecture, two mirrored
+    instances. The chrome moved into `src/components/rail/RailShell.tsx` (`side`, `layout`,
+    a list of `RailPanel`s); `SideRailClient` composes a left shell (`layout="tabs"`, one
+    roster panel per fantasy team) and a right shell (`layout="stack"`). The CLAUDE.md rule
+    now reads "never a third shell". Both sides share the same responsive shape (persistent
+    from `2xl`, dock + drawer from `lg`), the right one anchored to the right of the column
+    (`right: calc(50vw − 45.5rem)`) and its dock on the right edge.
+  - **Composition:** two stacked cards, as specified, each `flex-1 min-h-0` inside the same
+    `top-[4.5rem]`–`bottom-4` footprint the roster card uses, so the pair splits the height
+    evenly and scrolls internally; a visitor with only the scoreboard gets it full height.
+    Width stays 320px.
+  - **Scoreboard:** built on the good find. `fetchWeekScoreboard()` in `src/lib/espn.ts` now
+    also reads ESPN's live `state` ("pre"/"in"/"post") and `shortDetail` ("10:32 - 3rd",
+    "Final") — `fetchWeekSchedule()` is derived from it, so the nightly sync is unchanged.
+    `getScoreboard()` (`src/lib/queries/scoreboard.ts`) picks the current NFL week
+    (`currentNflWeek()`, pure, tested), reads that week's `NflGame` rows, and while any game
+    is inside its window refreshes them from ESPN — throttled to once per 30 s per server
+    instance however many people are looking — and writes changed scores back to
+    `NflGame`, so team records and pages see finals without waiting for the nightly job.
+    The panel polls every 30 s while live, every 2 min otherwise. **Every game this week**,
+    not just games with a rostered player: the scoreboard is the NFL's public one, so
+    every visitor gets the card, signed in or not (a Reddit-style "what's on" widget);
+    filtering to "your" games would be a small follow-up if wanted.
+  - **Standings — the owner redirected this (same day): not the fantasy league's table,
+    the records and *seeding* of your favourite NFL teams.** Built as the "Your teams"
+    card: each favourite's record, its playoff seed in the conference (#1–#7: the four
+    division winners in record order, then three wild cards) or its conference rank
+    outside the field, its division place, and its next game. `conferenceSeeding()` in
+    `src/lib/teams.ts` is pure and tested; it orders by winning percentage, then wins, then
+    name — **not** the NFL's full tiebreaker procedure (head-to-head, division record…),
+    which the card says in a footnote. The note above that "no team win/loss is tracked
+    anywhere" was stale: records have been computed from `NflGame` since the team pages
+    shipped. **Also at the owner's request: an "+ Add team" control on the card** (filters
+    the 32 teams, picking one favourites it through `toggleFavoriteTeam`, the same action
+    as the team page's star) and a hover-revealed × on each row to drop one — so the card
+    is self-sufficient, no trip to /teams needed. Routes: `GET /api/rail/scoreboard`
+    (public) and `GET /api/rail/favorites` (signed in), website-only like the rest of
+    `/api/rail`.
+  The original ask, kept for context: One rule conflict to resolve, one genuinely good find.
+  - **Conflict with an existing rule, worth resolving explicitly rather than picking
+    silently.** The convention written for the left rail says "never a second rail" —
+    meaning don't fork the tab/panel system into a second, divergent one. "Duplicated to
+    the right" is exactly a second rail in the literal sense. Read charitably, that rule was
+    written when the only known need was "more tabs for the left side," not "something on
+    the other edge entirely" — so the sensible resolution is to treat this as *one*
+    rail architecture rendered as two mirrored instances (left and right), not a fork: same
+    `RailTab`-style discriminated union, same responsive shell (persistent card from `2xl`,
+    icon dock + drawer from `lg` to `2xl`, per `SideRailClient.tsx`'s own comment), just
+    anchored to the right of the content column instead of the left. Whether that's
+    literally the same component parameterized by a `side` prop or a sibling component
+    sharing the same panel-registration pattern is an implementation detail; the point to
+    settle with the owner is that this is an intentional *second instance* of the pattern,
+    not a violation of the rule that pattern was protecting.
+  - **Composition is different from the left rail, worth being precise about.** The left
+    rail is one card with a badge-switcher between per-team tabs. This ask reads as **two
+    separate stacked cards** on the right — Scoreboard on top, Standings below it — not one
+    card with an internal switcher between "Scoreboard" and "Standings." Build it as two
+    panels stacked in the right margin, each its own card, not a tabbed pair.
+  - **Sizing (owner, same day; refined twice — height, not width, and the reason is that
+    both cards need to fit together).** The roster panel stretches to fill the whole
+    available vertical space (`top-[4.5rem]` to `bottom-4`, `SideRailClient.tsx:98`); the
+    point of making Scoreboard and Standings shorter is so the two of them **stacked
+    together stay within that same vertical footprint**, rather than each growing to fit
+    its content independently and the pair overflowing past where the roster panel ends.
+    In practice that likely means each card gets its own bounded height (roughly splitting
+    the available space) with internal scrolling for whatever doesn't fit — the same
+    `overflow-y-auto` treatment the roster panel's own list already uses — rather than the
+    page growing taller than the rail itself. Width stays whatever the shared shell already
+    uses (320px today) so the three cards still line up as a tidy column; the exact height
+    split between the two is an implementation call, not specified further here.
+  - **Scoreboard — good news, this is more buildable than the projections/live-stats gaps
+    elsewhere in this doc, not blocked by the same "no money spent" constraint.** Real,
+    live-updating game scores (not player-level stats) are a coarser thing than what's
+    blocked: `NflGame` (`schema.prisma:1053-1066`) already has `homeScore`/`awayScore`
+    columns, and `fetchWeekSchedule()` (`src/lib/espn.ts:73,103`) already pulls them from
+    ESPN's free public scoreboard endpoint — the same one many hobby scoreboards run on,
+    and it does update during live play, not just at final. Today that sync only runs once
+    a day (alongside the player sync), which is fine for a schedule but not for "live" —
+    building this tab mostly means polling that same endpoint on a short interval during
+    live windows, the same pattern the roster panel already uses (`LIVE_REFRESH_MS`,
+    `SideRailClient.tsx:29,155`), not sourcing new data from nowhere. Worth deciding: every
+    game this week, or just games involving a rostered/tracked player (closer to the
+    rail's existing "your stuff" framing)?
+  - **Standings — likely means the active fantasy league's standings, worth confirming.**
+    Two real readings: (a) the fantasy league's own standings for whichever team-tab is
+    active — buildable today, reusing the existing standings engine
+    (`src/lib/fantasy/*`, deterministic tiebreaks, Decision §9) and the `/fantasy/
+    {league}/{year}` standings page's data, just condensed into a card; or (b) real NFL
+    division/conference standings — not buildable from anything in the schema today (no
+    team win/loss is tracked anywhere; `Team`, `schema.prisma`, has none). Given the rail is
+    entirely "your fantasy team(s)" in scope today, (a) is the natural fit and the cheap
+    build; (b) is a real, separate feature (new data + modeling) if that's actually what's
+    wanted. Same as the Scoreboard/Communities/Analyst mixups earlier in this section:
+    confirm before building rather than guessing past it a fourth time.
+
+- **Add/remove-from-team toggle directly on search results (owner request, 2026-09-16) —
+  BUILT 2026-09-16, to the spec below.** `RosterToggle` (`src/components/RosterToggle.tsx`)
+  is the compact "+ Add" / "✓ On team" pill: `toggleRosterPlayer` with optimistic state, no
+  navigation on success, `/welcome?next=…` when signed out, and a three-second "Full" state
+  in place of the error line there is no room for. In the header dropdown each player row
+  is now a row button (→ profile) with the toggle as a *sibling* control — a button inside
+  a button is invalid HTML, so the row was restructured rather than nested; the wrapper
+  swallows mousedown so the input keeps focus and the dropdown stays open through the
+  click. The same pill sits beside each player on the /search results page. Plumbing:
+  `searchSite()` returns `rosteredIds` for the viewer and `/api/search` puts `onRoster` on
+  each player plus a top-level `signedIn`. The original ask, kept: So people can add a player to their team straight from the search dropdown
+  without opening the profile page first. Fully specified after a few follow-ups, worth
+  restating as one clear spec since it came in pieces:
+  - This is the free watchlist roster (Decision §4 — `RosterEntry`, "My team"), not a
+    fantasy league roster; search is global and fantasy hosting is still staff-only, so
+    that's the only "team" this could sensibly mean. Flagging it anyway rather than
+    assuming silently, per this section's own habit.
+  - Each player row in the search dropdown (`SearchBox.tsx:106-118`) gets a button that
+    reads "+ Add" or "✓ On team" depending on current membership, and toggles either way —
+    exactly `RosterButton.tsx`'s existing add/remove pattern (`toggleRosterPlayer`,
+    optimistic local state, no navigation on success), reused rather than reinvented.
+  - **Explicitly must not redirect to the profile page** — the whole point is avoiding a
+    trip there. `RosterButton.tsx` already behaves this way (it only navigates if the
+    visitor isn't signed in, to `/welcome?next=...`, which is fine and should carry over
+    unchanged) — the new button should match that, not introduce a new redirect.
+  - **Clicking the rest of the row should still go to the player's profile, unchanged** —
+    the owner was explicit that's still a needed option, not something this replaces. Today
+    the whole row is one `onSelect` button (`SearchBox.tsx:108-116`); adding an inner button
+    means giving it its own click handler (stop the event from bubbling to the row's
+    `onSelect`) so both coexist — click the row body → profile page, click the new button →
+    toggle team membership in place.
+  - **Plumbing gap:** `/api/search`'s player results don't currently say whether the viewer
+    already has that player on their team, so the button doesn't know its starting state.
+    That needs adding to whatever `searchSite()`/the player suggestion shape returns for a
+    signed-in viewer (parallel to how other viewer-scoped flags already ride along on
+    similar list shapes elsewhere in the app, e.g. `ThreadSummary.viewerVote`).
+  - Signed-out visitors: same fallback as `RosterButton.tsx` today, a click sends them to
+    `/welcome?next=...` rather than silently failing.
+
+- **Header button positions shouldn't shift by role — reserve the space, don't remove the
+  element (owner request, 2026-09-16) — BUILT 2026-09-16, with one deliberate change to
+  the fix below.** The space is reserved, but **not** by keeping the staff links in the DOM
+  as `invisible` elements: the owner ruled that out the same day (no hidden staff controls
+  in a member's page, however inert). Instead `UserMenu`'s desktop row has three
+  fixed-width *slots* — view-as, Mods, Fantasy mode — that hold the real control for
+  staff and an empty, `aria-hidden` `<span>` of the same size for everyone else: nothing
+  to read, focus, follow or discover. Widths are pinned to the admin's own controls (116 /
+  64 / 116px, measured), so the admin's header — which the owner had signed off on — is
+  unchanged, and a member's row is the same width as the admin's; the view-as box gets a
+  `min-w` rather than a fixed width so a moderator's longer label never clips. The
+  `ViewAsSwitch` question below was checked: it did return `null` for a non-staff viewer,
+  and it is covered by the same slot. "Finish setup" stays conditional — it reflects an
+  account's state, not a role, and disappears once the account is set up. Phone menu
+  untouched, as scoped. The original note, kept: The owner likes where the universal buttons sit
+  (bell, avatar/username + badges, sign out) and specifically doesn't want the search bar
+  dragged around by role. Root cause: `UserMenu.tsx:50-59` and `:60-71` conditionally
+  render the "🛠 Mods" and "🏈 Fantasy mode" links with `{isStaff && (...)}` — normal JSX
+  omission, which removes the element from the flex row entirely rather than hiding it in
+  place. Since `SiteHeader.tsx` groups `SearchBox` and `UserMenu` together under `ml-auto`
+  (this section, header redesign entry above), `UserMenu`'s total width changes with role —
+  wider for staff (two extra links), narrower for everyone else — and because the pair is
+  right-anchored as a group, that width change visibly shifts where `SearchBox` sits. This
+  is exactly backwards from a stable layout: the buttons *everyone* has should be fixed,
+  and the ones only some people have should vanish without moving anything else.
+  **Fix: reserve the space instead of omitting the element.** Keep the "🛠 Mods" and
+  "🏈 Fantasy mode" links in the DOM unconditionally, and toggle `invisible` (Tailwind's
+  visibility-only hide, which keeps the layout box) rather than conditionally rendering
+  them — non-staff sees the exact same header shape as staff, just with those two slots
+  blank, so the bell/avatar/sign-out cluster and the search bar never move regardless of
+  role. Needs `aria-hidden="true"` and `tabIndex={-1}` alongside `invisible` for a
+  non-staff viewer, since `invisible` alone still leaves an element keyboard-focusable and
+  visible to screen readers — an invisible button someone can still Tab into is worse than
+  the current behavior, not better.
+  **Worth checking:** `ViewAsSwitch` (`UserMenu.tsx:49`) is rendered unconditionally
+  already — if it internally returns `null` for a viewer with no lower role to switch to
+  (rather than an invisible-but-space-holding placeholder), it has the exact same
+  space-collapsing problem and needs the same treatment; not confirmed here since that
+  component wasn't read for this note.
+  **Scope: the desktop row only (`UserMenu.tsx:48-98`), not the phone dropdown
+  (`PhoneMenu`, `UserMenu.tsx:122-171`).** A vertical dropdown list doesn't have a "things
+  shift position in a row" problem the same way a horizontal bar does, and blank reserved
+  gaps in a dropdown menu would look like a bug rather than fix one — the phone menu's
+  existing conditional rendering is fine as-is unless told otherwise.
 
 ### 12. Security testing plan (owner request, 2026-09-14)
 

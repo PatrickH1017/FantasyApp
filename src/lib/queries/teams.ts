@@ -6,7 +6,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { seasonYearFor } from "@/lib/league-winner";
 import { playerSummarySelect, type PlayerSummary } from "@/lib/queries/players";
-import { CONFERENCES, DIVISIONS, buildTeamSchedule, computeRecord, nextGame, type ScheduleGame, type TeamRecord, type TeamScheduleRow } from "@/lib/teams";
+import { CONFERENCES, DIVISIONS, buildTeamSchedule, computeRecord, conferenceSeeding, nextGame, type ScheduleGame, type Seeding, type TeamRecord, type TeamScheduleRow } from "@/lib/teams";
 import type { Prisma } from "@/generated/prisma/client";
 
 export const teamSelect = {
@@ -110,4 +110,41 @@ export async function getTeam(teamId: string): Promise<TeamSummary | null> {
 export async function listFavoriteTeams(userId: string): Promise<TeamSummary[]> {
   const rows = await prisma.favoriteTeam.findMany({ where: { userId }, orderBy: { createdAt: "asc" }, select: { team: { select: teamSelect } } });
   return rows.map((r) => r.team);
+}
+
+export type FavoriteTeamStanding = TeamSummary & {
+  record: TeamRecord;
+  seeding: Seeding;
+  /** The next unplayed game, for the "up next" line. */
+  next: { opponent: string; home: boolean; kickoff: string } | null;
+};
+
+/**
+ * The rail's "your teams" card (DESIGN_NOTES §11): each favourite's record and where it
+ * sits in the playoff picture. Seeding needs every team's record, so this reads the whole
+ * season's games once and seeds both conferences; cheap (one small table, ~270 rows).
+ */
+export async function listFavoriteTeamStandings(userId: string, season: number = seasonYearFor()): Promise<FavoriteTeamStanding[]> {
+  const [favorites, teams, games] = await Promise.all([
+    prisma.favoriteTeam.findMany({ where: { userId }, orderBy: { createdAt: "asc" }, select: { teamId: true } }),
+    prisma.team.findMany({ select: teamSelect }),
+    prisma.nflGame.findMany({ where: { season }, select: gameSelect }),
+  ]);
+  if (favorites.length === 0) return [];
+  const withRecord = teams.map((t) => ({ ...t, record: computeRecord(games, t.id) }));
+  const seeding = conferenceSeeding(withRecord);
+  const byId = new Map(withRecord.map((t) => [t.id, t]));
+  return favorites.flatMap(({ teamId }) => {
+    const team = byId.get(teamId);
+    const seed = seeding.get(teamId);
+    if (!team || !seed) return [];
+    const next = nextGame(games, teamId);
+    return [
+      {
+        ...team,
+        seeding: seed,
+        next: next ? { opponent: next.homeTeam === teamId ? next.awayTeam : next.homeTeam, home: next.homeTeam === teamId, kickoff: next.kickoff.toISOString() } : null,
+      },
+    ];
+  });
 }

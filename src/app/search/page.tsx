@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { RosterToggle } from "@/components/RosterToggle";
 import { TeamLogo } from "@/components/TeamLogo";
 import { RoleBadge } from "@/components/ModerationControls";
 import { ThreadList } from "@/components/ThreadList";
@@ -24,6 +25,7 @@ export default async function SearchPage({ searchParams }: Props) {
   const q = ((await searchParams).q ?? "").trim();
   const user = await getCurrentUser();
   const results = await searchSite(q, user?.id ?? null);
+  const rostered = new Set(results.rosteredIds);
   const total = results.teams.length + results.players.length + results.users.length + results.threads.length;
 
   return (
@@ -70,8 +72,8 @@ export default async function SearchPage({ searchParams }: Props) {
               <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Players</h2>
               <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
                 {results.players.map((p) => (
-                  <li key={p.id}>
-                    <Link href={`/players/${p.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-hover">
+                  <li key={p.id} className="flex items-center gap-2 pr-3 hover:bg-hover">
+                    <Link href={`/players/${p.id}`} className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2">
                       <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={32} injuryStatus={p.injuryStatus} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">{p.name}</span>
@@ -81,6 +83,7 @@ export default async function SearchPage({ searchParams }: Props) {
                         </span>
                       </span>
                     </Link>
+                    <RosterToggle playerId={p.id} onRoster={rostered.has(p.id)} isSignedIn={Boolean(user)} size="sm" />
                   </li>
                 ))}
               </ul>

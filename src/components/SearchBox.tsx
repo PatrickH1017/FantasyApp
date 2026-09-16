@@ -10,17 +10,19 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { RosterToggle } from "@/components/RosterToggle";
 import { TeamLogo } from "@/components/TeamLogo";
 import { positionLabel } from "@/lib/fantasy/positions";
 import { matchTeams, SEARCH_MIN } from "@/lib/queries/search-shared";
 
 type Suggestions = {
-  players: { id: string; name: string; position: string; team: string | null; photoUrl: string | null; injuryStatus: string | null }[];
+  signedIn: boolean;
+  players: { id: string; name: string; position: string; team: string | null; photoUrl: string | null; injuryStatus: string | null; onRoster: boolean }[];
   users: { id: string; username: string }[];
   threads: { id: string; title: string; path: string }[];
 };
 
-const EMPTY: Suggestions = { players: [], users: [], threads: [] };
+const EMPTY: Suggestions = { signedIn: false, players: [], users: [], threads: [] };
 
 export function SearchBox() {
   const params = useSearchParams();
@@ -106,7 +108,13 @@ export function SearchBox() {
           {results.players.length > 0 && (
             <Group label="Players">
               {results.players.map((p) => (
-                <Row key={p.id} onSelect={() => go(`/players/${p.id}`)}>
+                <Row
+                  key={p.id}
+                  onSelect={() => go(`/players/${p.id}`)}
+                  // Add to / drop from "my team" right here, without the trip to the page
+                  // (DESIGN_NOTES §11). The row itself still opens the profile.
+                  aside={<RosterToggle playerId={p.id} onRoster={p.onRoster} isSignedIn={results.signedIn} size="sm" />}
+                >
                   <PlayerAvatar name={p.name} photoUrl={p.photoUrl} size={24} injuryStatus={p.injuryStatus} />
                   <span className="min-w-0 flex-1 truncate">{p.name}</span>
                   <span className="shrink-0 text-xs text-muted">
@@ -188,12 +196,19 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function Row({ onSelect, children }: { onSelect: () => void; children: React.ReactNode }) {
+/** One suggestion: the row is a button that navigates; `aside` is a sibling control that doesn't. */
+function Row({ onSelect, aside, children }: { onSelect: () => void; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <li>
-      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onSelect} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-hover">
+    <li className="flex items-center hover:bg-hover">
+      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onSelect} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-sm">
         {children}
       </button>
+      {/* mousedown is swallowed so the input keeps focus and the dropdown stays open through the click. */}
+      {aside && (
+        <span className="shrink-0 pr-2" onMouseDown={(e) => e.preventDefault()}>
+          {aside}
+        </span>
+      )}
     </li>
   );
 }

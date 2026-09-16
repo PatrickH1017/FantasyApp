@@ -86,7 +86,9 @@ src/app/                      routes (App Router)
 src/proxy.ts                  renews the session cookie on every visit (sliding expiry)
 src/components/               UI. Client components are marked "use client"; the rest are server
   MobileTabBar.tsx            fixed bottom tabs on phones (Players / Winner / Alerts / You); hidden from `sm` up
-  SideRail.tsx, SideRailClient.tsx   desktop-only left-edge tab rail (your fantasy rosters with live points); renders nothing without a tab
+  SideRail.tsx, SideRailClient.tsx   the desktop rails: left = your fantasy rosters with live points, right = live NFL scoreboard + your favourite teams' records and seeding
+  rail/                       RailShell (the shared chrome: persistent cards from 2xl, dock + drawer below) and one file per panel
+  RosterToggle.tsx            "+ Add" / "✓ On team" pill for the watchlist roster, used in search results
 src/app/manifest.ts, robots.ts, sitemap.ts   PWA manifest ("Add to Home Screen"), crawler rules, sitemap of player pages
 public/icon.svg               the app icon; `npm run icons` rasterizes it into the PNG sizes the manifest and iOS need
 src/lib/
