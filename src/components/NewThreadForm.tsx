@@ -5,18 +5,21 @@ import { usePathname } from "next/navigation";
 import { useActionState, useState } from "react";
 import { PlayerTagPicker, type TagPlayer } from "@/components/PlayerTagPicker";
 import { PollEditor } from "@/components/PollEditor";
+import { TeamTagPicker, type TagTeam } from "@/components/TeamTagPicker";
 import { createPost, createThread, type ThreadFormState } from "@/lib/actions/threads";
 import { THREAD_BODY_MAX, THREAD_TITLE_MAX } from "@/lib/validation";
 
 type Props = {
   /** The page's player — fixed as the post's first tag. Null on the homepage: a general post unless players are tagged. */
   player: TagPlayer | null;
+  /** The page's NFL team — fixed as the post's first team tag (a team page). */
+  team?: TagTeam | null;
   isSignedIn: boolean;
   /** The collapsed prompt. Tiny (a "+ New post" pill) on the homepage. */
   variant?: "wide" | "pill";
 };
 
-export function NewThreadForm({ player, isSignedIn, variant = "wide" }: Props) {
+export function NewThreadForm({ player, team = null, isSignedIn, variant = "wide" }: Props) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const [state, action, pending] = useActionState<ThreadFormState, FormData>(player ? createThread.bind(null, player.id) : createPost, {});
@@ -32,7 +35,7 @@ export function NewThreadForm({ player, isSignedIn, variant = "wide" }: Props) {
         onClick={() => setOpen(true)}
         className="mb-4 w-full rounded-xl border border-edge bg-card px-4 py-3 text-left text-sm text-muted transition-colors hover:border-accent hover:text-fg"
       >
-        Start a thread about {player?.name ?? "anything"}…
+        Start a thread about {player?.name ?? (team ? `the ${team.nickname}` : "anything")}…
       </button>
     );
   }
@@ -68,7 +71,8 @@ export function NewThreadForm({ player, isSignedIn, variant = "wide" }: Props) {
         placeholder="Context, links, your take (optional)"
         className="w-full resize-y rounded-lg border border-edge bg-bg px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent"
       />
-      <PlayerTagPicker fixed={player} />
+      <PlayerTagPicker fixed={player} emptyLabel={team ? "no particular player" : undefined} />
+      <TeamTagPicker fixed={team} />
       <PollEditor player={player} />
       <label className="flex w-fit cursor-pointer items-center gap-1.5 text-sm">
         <input name="isHighlight" type="checkbox" className="accent-[var(--accent)]" />

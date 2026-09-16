@@ -59,32 +59,37 @@ default) so the app can render the settings panel without hard-coding it.
 | `GET /home?top=day\|week\|all&limit=` | `{ trending, top: { window, threads }, news, season }` + `{ roster, rosterFeed, following }` when signed in |
 | `GET /players?q=&position=&limit=&untracked=1` | `{ players, rosteredIds }` — `untracked=1` also searches the fantasy draft pool |
 | `GET /players/:id?sort=top\|recent&t=day\|week\|all` | `{ player, threads: { sort, window, items }, rosteredBy, onRoster, rules, leagueWinner: { picks, titles, seasonYear } }` |
+| `GET /teams` | `{ divisions: [{ conference, division, teams: [{ id, name, city, nickname, conference, division, color, altColor, logoUrl, record: { wins, losses, ties }, favoriteCount, viewerFavorite }] }] }` — AFC then NFC, East → North → South → West, standings order within a division (DESIGN_NOTES §14) |
+| `GET /teams/:id?view=discussion\|news\|roster\|schedule&sort=top\|recent&t=&feed=moments&limit=` | `{ team, seasonThreads, threads?, news? }` — `team` always carries the record, `next` game, `roster` (tracked players) and the season's `schedule` rows; `threads` (`{ sort, window, moments, items }`) comes with `view=discussion` (the default), `news` with `view=news`. `seasonThreads` are the per-season team threads, newest year first, each with a `year` |
 | `GET /threads/:id` | `{ thread }` — includes `body` and `comments` |
 | `GET /users/:id?tab=threads\|comments\|team\|followers\|following` | `{ profile, <tab> }` — `team` is `null` when private. `profile` carries `bannerUrl` (may be null) alongside `avatarUrl`, `aura`, `threadCount` — the website's hover card reads this with `limit=1` |
 | `GET /league-winner` | `{ season, standings, bracket, pastSeasons, callers, yourPick, eligible }` |
 
 Every thread in every list has the same shape (`ThreadSummary` in
 `src/lib/queries/threads.ts`): `id, playerId, player, title, score, createdAt,
-isSystemSeeded, seedKind, sourceUrl, commentCount, author, viewerVote, poll, players`. `playerId`/`player`
-are the primary player (null for a general post); `players` lists every tagged player. `poll` is null or
+isSystemSeeded, seedKind, sourceUrl, commentCount, author, viewerVote, poll, players, teams`. `playerId`/`player`
+are the primary player (null for a general post); `players` lists every tagged player; `teams` lists every
+tagged NFL team (`{ id, name, nickname, logoUrl }`, primary first — usually empty). `excerpt` is a Thread's
+full body for the preview under its title (clamp it to a couple of lines; null for Moments). `poll` is null or
 `{ id, total, options: [{ id, label, playerId, votes }], viewerOptionId }`. `seedKind` is
-`injury | injury-cleared | team | news | trending | intro | null` — the flair; labels and
+`injury | injury-cleared | team | team-season | news | trending | intro | null` — the flair; labels and
 colours are in `src/lib/seed-kinds.ts`.
 
 ## Posting & voting 🔒
 
 | Method & path | Body | Returns |
 | --- | --- | --- |
-| `POST /players/:id/threads` | `{ title, body, poll?, playerIds? }` — the route's player is the first tag; `playerIds` adds more; `poll` is `{ options: [{ playerId?, label }] }` (2–5) for a start/sit poll (its players get tagged too) | `201 { threadId, playerId, path }` |
+| `POST /players/:id/threads` | `{ title, body, poll?, playerIds?, teamIds? }` — the route's player is the first tag; `playerIds` adds more; `teamIds` (≤ 3 Sleeper codes) tags NFL teams; `poll` is `{ options: [{ playerId?, label }] }` (2–5) for a start/sit poll (its players get tagged too) | `201 { threadId, playerId, path }` |
 | `GET /moments?sort=recent\|top&top=day\|week\|all&playerId=&limit=` | `{ moments }` — Moments (DESIGN_NOTES §14): same shape as threads, with `kind: "MOMENT"` and `moment: { body, mediaUrl }` |
-| `POST /moments` (bearer) `{ body, mediaUrl?, isHighlight?, playerIds? }` | `201 { threadId, playerId, path }` — body ≤ 280 chars; `mediaUrl` must be a direct https link on an allowed host (Giphy/Tenor/Imgur/Reddit/X) or it's refused |
-| `POST /threads` | same body; `playerIds` may be empty for a general post | `201 { threadId, playerId, path }` — `path` is where the thread lives (`/players/:id/threads/:id` or `/threads/:id`) |
+| `POST /moments` (bearer) `{ body, mediaUrl?, isHighlight?, playerIds?, teamIds? }` | `201 { threadId, playerId, path }` — body ≤ 280 chars; `mediaUrl` must be a direct https link on an allowed host (Giphy/Tenor/Imgur/Reddit/X) or it's refused |
+| `POST /threads` | same body; `playerIds` may be empty for a general post; `teamIds` optional | `201 { threadId, playerId, path }` — `path` is where the thread lives (`/players/:id/threads/:id` or `/threads/:id`) |
 | `POST /threads/:id/comments` | `{ body }` | `201 { commentId, commentCount }` |
 | `PUT /threads/:id/vote` | `{ value: 1 \| -1 }` | `{ score, viewerVote }` — same vote again removes it |
 | `PUT /threads/:id/poll` | `{ optionId }` | `{ poll }` — vote on the start/sit poll; voting again moves it |
 | `DELETE /threads/:id` | — | `204` (author, moderator or admin) |
 | `DELETE /comments/:id` | — | `204` (author, moderator or admin) |
 | `PUT /users/:id/follow` | `{ following: boolean }` | `{ following, followerCount }` (idempotent) |
+| `PUT /teams/:id/favorite` | `{ favorite: boolean }` | `{ favorite, favoriteCount }` (idempotent) — an NFL team, not a fantasy team |
 
 Posting has the website's cooldowns (one thread per 20 s, one comment per 5 s) and length
 limits (`src/lib/validation.ts`).

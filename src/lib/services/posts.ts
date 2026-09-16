@@ -20,6 +20,8 @@ const THREAD_COOLDOWN_MS = 20_000;
 const MOMENT_COOLDOWN_MS = 8_000;
 /** Enough for a start/sit poll with a few names; more than that is a list, not a post. */
 export const MAX_THREAD_PLAYERS = 6;
+/** A trade rumour names two clubs; a post about more than that is about the league. */
+export const MAX_THREAD_TEAMS = 3;
 const COMMENT_COOLDOWN_MS = 5_000;
 
 export type CreateThreadResult =
@@ -29,15 +31,19 @@ export type CreateThreadResult =
 /**
  * A new post. `playerIds` are the players it's about, primary first — none for a general
  * post; players named in a poll are tagged too, so a start/sit poll shows up on both
- * players' pages.
+ * players' pages. `teamIds` are the NFL teams it's about (DESIGN_NOTES §14), primary
+ * first — a team page fixes its own team there.
  */
 export async function createThreadFor(
   user: SessionUser,
   playerIds: string[],
-  input: { title: unknown; body: unknown; poll?: unknown; isHighlight?: unknown },
+  input: { title: unknown; body: unknown; poll?: unknown; isHighlight?: unknown; teamIds?: string[] },
 ): Promise<CreateThreadResult> {
   const parsed = threadInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+
+  const teamTags = await resolveTeamTags(input.teamIds ?? []);
+  if (!teamTags.ok) return teamTags;
 
   const wanted = [...new Set([...playerIds, ...(parsed.data.poll?.options.flatMap((o) => (o.playerId ? [o.playerId] : [])) ?? [])])];
   if (wanted.length > MAX_THREAD_PLAYERS) return { ok: false, error: `A post can be about at most ${MAX_THREAD_PLAYERS} players.` };
@@ -77,6 +83,7 @@ ${parsed.data.body}`,
       body: parsed.data.body,
       isHighlight: input.isHighlight === true,
       players: { create: tags.map((id, order) => ({ playerId: id, order })) },
+      teams: { create: teamTags.ids.map((id, order) => ({ teamId: id, order })) },
       ...(poll
         ? { poll: { create: { options: { create: poll.options.map((o, order) => ({ playerId: o.playerId ?? null, label: o.label, order })) } } } }
         : {}),
@@ -97,8 +104,19 @@ ${parsed.data.body}`,
   }).catch((err) => console.error("[threads] flag failed", err));
 
   for (const id of tags) revalidatePath(`/players/${id}`);
+  for (const id of teamTags.ids) revalidatePath(`/teams/${id}`);
   revalidatePath("/");
   return { ok: true, threadId: thread.id, playerId, path: threadPath(thread) };
+}
+
+/** The team tags a post asked for, checked against the table (the client sends codes). */
+async function resolveTeamTags(teamIds: string[]): Promise<{ ok: true; ids: string[] } | { ok: false; error: string }> {
+  const wanted = [...new Set(teamIds.map((id) => id.trim().toUpperCase()).filter(Boolean))];
+  if (wanted.length === 0) return { ok: true, ids: [] };
+  if (wanted.length > MAX_THREAD_TEAMS) return { ok: false, error: `A post can be about at most ${MAX_THREAD_TEAMS} teams.` };
+  const found = new Set((await prisma.team.findMany({ where: { id: { in: wanted } }, select: { id: true } })).map((t) => t.id));
+  if (wanted.some((id) => !found.has(id))) return { ok: false, error: "One of those teams isn't known." };
+  return { ok: true, ids: wanted };
 }
 
 /**
@@ -111,10 +129,13 @@ ${parsed.data.body}`,
 export async function createMomentFor(
   user: SessionUser,
   playerIds: string[],
-  input: { body: unknown; mediaUrl?: unknown; isHighlight?: unknown },
+  input: { body: unknown; mediaUrl?: unknown; isHighlight?: unknown; teamIds?: string[] },
 ): Promise<CreateThreadResult> {
   const parsed = momentInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+
+  const teamTags = await resolveTeamTags(input.teamIds ?? []);
+  if (!teamTags.ok) return teamTags;
 
   let mediaUrl: string | null = null;
   if (parsed.data.mediaUrl) {
@@ -158,6 +179,7 @@ export async function createMomentFor(
       mediaUrl,
       isHighlight: parsed.data.isHighlight === true,
       players: { create: tags.map((id, order) => ({ playerId: id, order })) },
+      teams: { create: teamTags.ids.map((id, order) => ({ teamId: id, order })) },
     },
     select: threadEventSelect,
   });
@@ -172,6 +194,7 @@ export async function createMomentFor(
   }).catch((err) => console.error("[moments] flag failed", err));
 
   for (const id of tags) revalidatePath(`/players/${id}`);
+  for (const id of teamTags.ids) revalidatePath(`/teams/${id}`);
   revalidatePath("/");
   return { ok: true, threadId: thread.id, playerId, path: threadPath(thread) };
 }

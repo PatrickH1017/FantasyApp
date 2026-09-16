@@ -5,6 +5,7 @@ import {
   buildIntroSeed,
   buildNewsSeed,
   buildTeamChangeSeed,
+  buildTeamSeasonSeed,
   buildTrendingSeed,
   type PlayerSnapshot,
 } from "./seeds";
@@ -70,6 +71,10 @@ describe("buildTeamChangeSeed", () => {
     expect(buildTeamChangeSeed(player({ team: "BUF" }), player({ team: "KC" }), NOW)?.title).toContain(
       "Kansas City Chiefs",
     );
+    // Both clubs are tagged, the new one first, so the move shows on both team pages.
+    expect(buildTeamChangeSeed(player({ team: "BUF" }), player({ team: "KC" }), NOW)?.teamIds).toEqual(["KC", "BUF"]);
+    expect(buildTeamChangeSeed(player({ team: null }), player({ team: "KC" }), NOW)?.teamIds).toEqual(["KC"]);
+    expect(buildTeamChangeSeed(player({ team: "BUF" }), player({ team: null }), NOW)?.teamIds).toEqual(["BUF"]);
     expect(buildTeamChangeSeed(player({ team: null }), player({ team: "KC" }), NOW)?.title).toContain(
       "signs with",
     );
@@ -82,6 +87,14 @@ describe("buildTeamChangeSeed", () => {
 describe("other seeds", () => {
   it("intro seed key is stable per player", () => {
     expect(buildIntroSeed(player()).seedKey).toBe("intro:1");
+  });
+
+  it("team season thread is one per team per year, about the team and no player", () => {
+    const seed = buildTeamSeasonSeed({ id: "KC", name: "Kansas City Chiefs" }, 2026);
+    expect(seed.seedKey).toBe("team-season:KC:2026");
+    expect(seed.playerId).toBeNull();
+    expect(seed.teamIds).toEqual(["KC"]);
+    expect(seed.title).toBe("Kansas City Chiefs — 2026 season thread");
   });
 
   it("trending seed is once per player per UTC day", () => {

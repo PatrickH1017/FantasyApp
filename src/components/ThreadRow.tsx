@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { TeamLogo } from "@/components/TeamLogo";
 import { UserAvatar } from "@/components/UserAvatar";
 import { UserLink } from "@/components/UserLink";
 import { VoteButtons } from "@/components/VoteButtons";
@@ -43,8 +44,10 @@ export function ThreadRow({ thread, isSignedIn, showPlayer = false, viewer = nul
             {thread.moment.mediaUrl && <MomentMedia url={thread.moment.mediaUrl} />}
           </>
         ) : (
-          <Link href={threadPath(thread)} className="block font-medium leading-snug hover:underline">
-            {thread.title}
+          <Link href={threadPath(thread)} className="group block">
+            <span className="block font-medium leading-snug group-hover:underline">{thread.title}</span>
+            {/* The body, cut off at the fold: two lines, however many characters that is. */}
+            {thread.excerpt && <span className="mt-0.5 line-clamp-2 whitespace-pre-line text-sm text-muted">{thread.excerpt}</span>}
           </Link>
         )}
         <ThreadMeta thread={thread} showPlayer={showPlayer}>
@@ -80,7 +83,7 @@ export function ThreadMeta({
     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
       <AuthorLabel thread={thread} />
       {thread.isHighlight && <HighlightPill />}
-      {showPlayer && thread.players.length > 0 && (
+      {showPlayer && (thread.players.length > 0 || thread.teams.length > 0) && (
         <>
           <span>in</span>
           <span className="inline-flex flex-wrap gap-x-1">
@@ -90,14 +93,23 @@ export function ThreadMeta({
                 <Link href={`/players/${p.id}`} className="font-medium text-fg hover:underline">
                   {p.name}
                 </Link>
-                {i < Math.min(thread.players.length, 3) - 1 && ","}
+                {(i < Math.min(thread.players.length, 3) - 1 || thread.teams.length > 0) && ","}
               </span>
             ))}
-            {thread.players.length > 3 && <span>+{thread.players.length - 3} more</span>}
+            {thread.players.length > 3 && <span>+{thread.players.length - 3} more{thread.teams.length > 0 && ","}</span>}
+            {thread.teams.map((t, i) => (
+              <span key={t.id} className="inline-flex items-center gap-1">
+                <TeamLogo team={t} size={18} />
+                <Link href={`/teams/${t.id}`} className="font-medium text-fg hover:underline">
+                  {t.nickname}
+                </Link>
+                {i < thread.teams.length - 1 && ","}
+              </span>
+            ))}
           </span>
         </>
       )}
-      {showPlayer && thread.players.length === 0 && !thread.isSystemSeeded && <span className="rounded bg-hover px-1 py-px text-[10px] font-bold uppercase tracking-wide">General</span>}
+      {showPlayer && thread.players.length === 0 && thread.teams.length === 0 && !thread.isSystemSeeded && <span className="rounded bg-hover px-1 py-px text-[10px] font-bold uppercase tracking-wide">General</span>}
       {thread.pinnedAt && (
         <span title="Pinned to the author's profile" className="rounded bg-accent-soft px-1 py-px text-[10px] font-bold uppercase tracking-wide text-accent">
           📌 Pinned

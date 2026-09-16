@@ -9,9 +9,14 @@ import { positionLabel } from "@/lib/fantasy/positions";
 
 export type TagPlayer = { id: string; name: string; position: string; team: string | null };
 
-type Props = { fixed?: TagPlayer | null; max?: number };
+type Props = {
+  fixed?: TagPlayer | null;
+  max?: number;
+  /** What an empty row says. A team page's composer overrides the "general post" wording. */
+  emptyLabel?: string;
+};
 
-export function PlayerTagPicker({ fixed = null, max = 6 }: Props) {
+export function PlayerTagPicker({ fixed = null, max = 6, emptyLabel = "nobody in particular (a general post)" }: Props) {
   const [tags, setTags] = useState<TagPlayer[]>([]);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<TagPlayer[]>([]);
@@ -50,7 +55,7 @@ export function PlayerTagPicker({ fixed = null, max = 6 }: Props) {
       <input type="hidden" name="playerIds" value={JSON.stringify(tags.map((t) => t.id))} />
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-xs text-muted">About:</span>
-        {all.length === 0 && <span className="text-xs text-muted">nobody in particular (a general post)</span>}
+        {all.length === 0 && <span className="text-xs text-muted">{emptyLabel}</span>}
         {all.map((p) => (
           <span key={p.id} className={`inline-flex items-center gap-1 rounded-full border px-2 py-px text-xs ${p.id === fixed?.id ? "border-accent" : "border-edge"}`}>
             <span className="font-medium">{p.name}</span>

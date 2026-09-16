@@ -10,7 +10,10 @@ import { teamName } from "@/lib/teams";
 import { utcDateKey } from "@/lib/format";
 
 export type SeedThread = {
-  playerId: string;
+  /** The player it's about (the primary tag). Null for a seed about a team alone. */
+  playerId: string | null;
+  /** The teams it's about, primary first (DESIGN_NOTES §14) — a team change names both. */
+  teamIds?: string[];
   seedKey: string;
   title: string;
   body: string;
@@ -110,9 +113,13 @@ export function buildTeamChangeSeed(
   if (!prev || prev.team === next.team) return null;
 
   const key = `team:${next.id}:${next.team ?? "FA"}:${utcDateKey(now)}`;
+  // Tagged with every club involved, so the move shows on the page he left as well as the
+  // one he joined (his Player.team only ever points at the new one).
+  const teamIds = [next.team, prev.team].filter((t): t is string => Boolean(t));
   if (next.team && prev.team) {
     return {
       playerId: next.id,
+      teamIds,
       seedKey: key,
       title: `${next.name} is now with the ${teamName(next.team)}`,
       body:
@@ -123,6 +130,7 @@ export function buildTeamChangeSeed(
   if (next.team) {
     return {
       playerId: next.id,
+      teamIds,
       seedKey: key,
       title: `${next.name} signs with the ${teamName(next.team)}`,
       body: `${next.name} (${next.position}) is now on the ${teamName(next.team)} roster per Sleeper.\n\nWorth a roster spot?`,
@@ -130,9 +138,29 @@ export function buildTeamChangeSeed(
   }
   return {
     playerId: next.id,
+    teamIds,
     seedKey: key,
     title: `${next.name} released by the ${teamName(prev.team)}`,
     body: `${next.name} (${next.position}) is no longer listed on a team per Sleeper.\n\nHold or drop?`,
+  };
+}
+
+// ---------------------------------------------------------------------------------------
+// A team's standing thread for one season (DESIGN_NOTES §14) — seeded by the team sync,
+// one per team per year, so every team page has somewhere to talk from day one and the
+// page can offer a season timeline (2026, 2027, …) as the years accumulate.
+// ---------------------------------------------------------------------------------------
+
+export function buildTeamSeasonSeed(team: { id: string; name: string }, year: number): SeedThread {
+  return {
+    playerId: null,
+    teamIds: [team.id],
+    seedKey: `team-season:${team.id}:${year}`,
+    title: `${team.name} — ${year} season thread`,
+    body:
+      `The ${team.name} in ${year}: the offense, the depth chart, who's getting the targets, who's losing them, and everything else that ` +
+      `decides your lineups. Injury reports and team news post as their own threads on this page — this one is for the season-long conversation.\n\n` +
+      `Got a specific question? Start a new thread so it can get voted to the top.`,
   };
 }
 

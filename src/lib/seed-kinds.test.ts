@@ -6,6 +6,7 @@ describe("seedKind", () => {
     expect(seedKind("injury:123:Questionable:1700000000")).toBe("injury");
     expect(seedKind("injury-cleared:123:2026-09-11")).toBe("injury-cleared");
     expect(seedKind("team:123:KC:2026-09-11")).toBe("team");
+    expect(seedKind("team-season:KC:2026")).toBe("team-season");
     expect(seedKind("espn:987:123")).toBe("news");
     expect(seedKind("trending-add:123:2026-09-11")).toBe("trending");
     expect(seedKind("intro:123")).toBe("intro");
@@ -24,5 +25,6 @@ describe("seedKind", () => {
     for (const kind of OFFICIAL_KINDS) expect(SEED_FLAIR[kind].official).toBe(true);
     expect(SEED_FLAIR.trending.official).toBe(false);
     expect(SEED_FLAIR.intro.official).toBe(false);
+    expect(SEED_FLAIR["team-season"].official).toBe(false);
   });
 });

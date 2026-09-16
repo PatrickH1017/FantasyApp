@@ -45,9 +45,11 @@ export async function insertSeeds(seeds: SeedThread[]): Promise<number> {
   // already in the table.
   const seen = new Set<string>();
   const data: Prisma.ThreadCreateManyInput[] = [];
+  const teamsByKey = new Map<string, string[]>();
   for (const s of seeds) {
     if (seen.has(s.seedKey)) continue;
     seen.add(s.seedKey);
+    if (s.teamIds?.length) teamsByKey.set(s.seedKey, [...new Set(s.teamIds)]);
     data.push({
       playerId: s.playerId,
       seedKey: s.seedKey,
@@ -75,12 +77,20 @@ export async function insertSeeds(seeds: SeedThread[]): Promise<number> {
   }
 
   if (created > 0) {
-    // createMany can't write the tag rows; add the seed's player as the single tag.
-    const insertedIds = await prisma.thread.findMany({ where: { seedKey: { in: fresh.map((d) => d.seedKey!) } }, select: { id: true, playerId: true } });
+    // createMany can't write the tag rows; add the seed's player as the single player tag
+    // and its teams (a team change names two) as the team tags.
+    const insertedIds = await prisma.thread.findMany({ where: { seedKey: { in: fresh.map((d) => d.seedKey!) } }, select: { id: true, playerId: true, seedKey: true } });
     await prisma.threadPlayer.createMany({
       data: insertedIds.flatMap((t) => (t.playerId ? [{ threadId: t.id, playerId: t.playerId, order: 0 }] : [])),
       skipDuplicates: true,
     });
+    const teamTags = insertedIds.flatMap((t) => (teamsByKey.get(t.seedKey!) ?? []).map((teamId, order) => ({ threadId: t.id, teamId, order })));
+    if (teamTags.length > 0) {
+      // Only teams the table knows — a code Sleeper uses that the static list doesn't
+      // must not fail the whole batch.
+      const known = new Set((await prisma.team.findMany({ where: { id: { in: [...new Set(teamTags.map((t) => t.teamId))] } }, select: { id: true } })).map((t) => t.id));
+      await prisma.threadTeam.createMany({ data: teamTags.filter((t) => known.has(t.teamId)), skipDuplicates: true });
+    }
     const inserted = await prisma.thread.findMany({
       where: { id: { in: insertedIds.map((t) => t.id) } },
       select: threadEventSelect,

@@ -80,10 +80,13 @@ src/app/                      routes (App Router)
   api/sync/news               hourly job (cron-protected); also advances League Winner bracket rounds that have run out of time
   api/players[/id]            read-only JSON (legacy; the app uses /api/v1)
   api/v1/**                   the mobile app's JSON API — bearer-token auth, one route per screen/action; see API.md
-                              (api/v1/moments: list/create the short, Twitter-shaped posts — DESIGN_NOTES §14)
+                              (api/v1/moments: list/create the short, Twitter-shaped posts — DESIGN_NOTES §14;
+                              api/v1/teams[/id]: the 32 NFL teams as standings, and one team's page)
+  teams/, teams/[teamId]/     NFL team index (standings) and one team's page: record, roster, schedule, discussion (DESIGN_NOTES §14)
 src/proxy.ts                  renews the session cookie on every visit (sliding expiry)
 src/components/               UI. Client components are marked "use client"; the rest are server
   MobileTabBar.tsx            fixed bottom tabs on phones (Players / Winner / Alerts / You); hidden from `sm` up
+  SideRail.tsx, SideRailClient.tsx   desktop-only left-edge tab rail (your fantasy rosters with live points); renders nothing without a tab
 src/app/manifest.ts, robots.ts, sitemap.ts   PWA manifest ("Add to Home Screen"), crawler rules, sitemap of player pages
 public/icon.svg               the app icon; `npm run icons` rasterizes it into the PNG sizes the manifest and iOS need
 src/lib/
@@ -107,7 +110,7 @@ src/lib/
   roster.ts                   ROSTER_MAX + lineup ordering (client-safe)
   sync/                       the jobs: players.ts, trending.ts, news.ts + pure seeds.ts
   sleeper.ts, espn.ts         external API clients
-  teams.ts, format.ts, injury.ts   pure helpers (injury.ts = status → ring/badge/pill styles)
+  teams.ts, format.ts, injury.ts   pure helpers (teams.ts = the 32 NFL teams as static data + record/schedule maths; injury.ts = status → ring/badge/pill styles)
   media.ts                    which pasted GIF/image links a Moment may embed inline (allowlist)
   seed-kinds.ts               seedKey prefix → kind + flair ("Official · Injury" …); which kinds the News & Injury feed shows
 scripts/sync.ts               CLI entry for the jobs

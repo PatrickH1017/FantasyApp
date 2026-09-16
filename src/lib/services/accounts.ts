@@ -3,7 +3,6 @@
 // session: the caller decides between a cookie (web) and a bearer token (app).
 import "server-only";
 
-import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { LIMITS, rateLimit } from "@/lib/rate-limit";
@@ -17,12 +16,21 @@ import { sendEmailVerification } from "@/lib/services/email-verification";
 
 export type AccountResult = { ok: true; userId: string } | { ok: false; error: string };
 
+/**
+ * Which unique constraint a P2002 hit. Checked by shape, not `instanceof`: the dev bundler
+ * gives each server layer its own copy of the generated Prisma classes while the client
+ * itself is a singleton on globalThis, so an error thrown in one layer fails `instanceof`
+ * in another. The pg driver adapter (Prisma 7) also leaves `meta.target` empty and names
+ * the constraint in the message instead ("… on the constraint: `User_email_key`").
+ */
 function uniqueViolationTarget(err: unknown): string | null {
-  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-    const target = err.meta?.target;
-    return Array.isArray(target) ? target.join(",") : String(target ?? "");
-  }
-  return null;
+  if (!err || typeof err !== "object") return null;
+  const e = err as { code?: unknown; meta?: { target?: unknown }; message?: unknown };
+  if (e.code !== "P2002") return null;
+  const target = e.meta?.target;
+  const named = Array.isArray(target) ? target.join(",") : typeof target === "string" ? target : "";
+  if (named) return named;
+  return /constraint: `([^`]+)`/.exec(String(e.message ?? ""))?.[1] ?? "";
 }
 
 /** Creates an account. `input` is raw (form or JSON) — validation happens here. */

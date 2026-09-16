@@ -9,8 +9,10 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
 
 - `npm run dev` — dev server on :3000. `npm run build` runs `prisma generate` first.
 - `npm run lint && npm run typecheck && npm test` — all three must pass before finishing.
-- `npm run sync [players|schedule|news|trending]` — run the seeding jobs locally. Sleeper's
+- `npm run sync [players|schedule|news|trending|teams]` — run the seeding jobs locally. Sleeper's
   `/players/nfl` dump should be fetched at most once a day; `news`/`trending` are cheap.
+  `teams` upserts the 32 `Team` rows from `src/lib/teams.ts` (the players job runs it first);
+  a fresh database needs it once before anything can tag a team.
 - Schema change → edit `prisma/schema.prisma` → `npm run db:migrate:dev -- --name <what>`
   (interactive). In a non-interactive shell use
   `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`
@@ -64,8 +66,21 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   takes the same `className`/children, so it's a drop-in.
 - Client components are the exception, not the rule: only forms, vote/follow buttons,
   the player list filter, avatar fallback, and the user menu need `"use client"`.
+- The left-edge rail (`SideRail`/`SideRailClient`, DESIGN_NOTES §11) is desktop-only and
+  a *container*: `RailTab` in `src/lib/queries/rail.ts` is a discriminated union and the
+  drawer switches on `kind`. A new tab = a new union member + `listRailTabs` entry + one
+  panel component; never a second rail. Panel data goes through a website-only
+  `/api/rail/*` route, not `/api/v1`.
 - Lists of threads always go through `threadSelect()` / `toSummary()` in
   `src/lib/queries/threads.ts` so every list (player page, profile, feed) has one shape.
+- NFL teams are real rows (`Team`, id = Sleeper abbreviation — DESIGN_NOTES §14). Static
+  facts (names, divisions, colours) live in `src/lib/teams.ts` and are *seeded* into the
+  table by `syncTeams()`; never hand-edit a Team row. `Player.team` stays a plain string
+  (no FK) so an unknown Sleeper code can't break the daily sync. Posts carry team tags
+  (`ThreadTeam` / `thread.teams`) exactly like player tags; "about this team" queries go
+  through `aboutTeam()` in `queries/threads.ts` (tagged with the team, or with a player on
+  it today). Team pages are `/teams/[teamId]`; a per-season team thread is the
+  `team-season:` seed kind.
 - Moments are Threads with `kind = MOMENT` (DESIGN_NOTES §14): same votes, comments,
   tags, moderation. Any query that means "threads" must say `kind: "THREAD"`; Moments
   lists go through `listMoments()`. A Moment's `title` is a derived excerpt — never show

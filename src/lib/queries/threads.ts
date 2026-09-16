@@ -14,6 +14,11 @@ export type ViewerVote = 1 | -1 | 0;
 
 export type PlayerRef = { id: string; name: string; team: string | null; position: string; photoUrl: string | null };
 
+/** A tagged NFL team, as a row shows it (DESIGN_NOTES §14). */
+export type TeamRef = { id: string; name: string; nickname: string; logoUrl: string | null };
+
+export const teamRefSelect = { id: true, name: true, nickname: true, logoUrl: true } satisfies Prisma.TeamSelect;
+
 export type PostKind = "THREAD" | "MOMENT";
 
 /** What a Moment shows instead of a title: its text, and the one embedded picture if any. */
@@ -30,11 +35,20 @@ export type ThreadSummary = {
   isHighlight: boolean;
   /** Present for Moments only — the body is the content, so lists need it. */
   moment: MomentView | null;
+  /**
+   * A Thread's body, for the preview under its title (DESIGN_NOTES §11). The full text,
+   * not a server-side cut: rows clamp it to what fits (`line-clamp`), so "cut off at the
+   * fold" is literal. Null for Moments (their body is `moment.body`). Worst case is ~250KB
+   * of text on a 50-row page before compression — measured and accepted in the notes.
+   */
+  excerpt: string | null;
   /** The primary player (first tag); null for a general post. */
   playerId: string | null;
   player: PlayerRef | null;
   /** Every player the thread is about, primary first. Empty for a general post. */
   players: PlayerRef[];
+  /** Every NFL team the thread is about, primary first. Usually empty; a team page's posts carry its team. */
+  teams: TeamRef[];
   title: string;
   score: number;
   createdAt: Date;
@@ -103,11 +117,12 @@ export function threadSelect(viewerId: string | null) {
     playerId: true,
     player: { select: { id: true, name: true, team: true, position: true, photoUrl: true } },
     players: { orderBy: { order: "asc" as const }, select: { player: { select: { id: true, name: true, team: true, position: true, photoUrl: true } } } },
+    teams: { orderBy: { order: "asc" as const }, select: { team: { select: teamRefSelect } } },
     kind: true,
     isHighlight: true,
     mediaUrl: true,
-    // Fetched for every row because a Moment's body is its content; a Thread's body is
-    // dropped again in toSummary, so list payloads stay the size they were.
+    // Every row carries its body: a Moment's is its content, a Thread's is the preview
+    // under the title (`excerpt`). Clamped in the row, not cut here — DESIGN_NOTES §11.
     body: true,
     title: true,
     score: true,
@@ -141,9 +156,11 @@ export function toSummary(row: ThreadRow): ThreadSummary {
     kind: row.kind,
     isHighlight: row.isHighlight,
     moment: row.kind === "MOMENT" ? { body: row.body, mediaUrl: row.mediaUrl } : null,
+    excerpt: row.kind === "MOMENT" ? null : row.body.trim() || null,
     playerId: row.playerId,
     player: row.player,
     players: row.players.map((p) => p.player),
+    teams: row.teams.map((t) => t.team),
     title: row.title,
     score: row.score,
     createdAt: row.createdAt,
@@ -310,20 +327,67 @@ export async function listMoments({
 export async function listRecentOfficialThreads({
   viewerId = null,
   limit = 8,
+  teamId,
 }: {
   viewerId?: string | null;
   limit?: number;
+  /** Only one team's news: tagged with it (a team change tags both clubs) or about a player on it now. */
+  teamId?: string;
 } = {}): Promise<ThreadSummary[]> {
   const rows = await prisma.thread.findMany({
     where: {
       isSystemSeeded: true,
       OR: OFFICIAL_SEED_PREFIXES.map((prefix) => ({ seedKey: { startsWith: prefix } })),
+      ...(teamId ? { AND: [aboutTeam(teamId)] } : {}),
     },
     orderBy: { createdAt: "desc" },
     take: limit,
     select: threadSelect(viewerId),
   });
   return rows.map(toSummary);
+}
+
+/**
+ * "About this team": tagged with it, or tagged with a player who plays for it today. The
+ * second half is what makes a team page lively on day one — every Mahomes thread is
+ * Chiefs talk — and a player's Player.team moves with him, so old posts follow the player.
+ */
+export function aboutTeam(teamId: string): Prisma.ThreadWhereInput {
+  return { OR: [{ teams: { some: { teamId } } }, { players: { some: { player: { team: teamId } } } }] };
+}
+
+/** A team page's discussion (DESIGN_NOTES §14): threads or moments about the team, sorted like a player page. */
+export async function listThreadsForTeam(
+  teamId: string,
+  { sort, window, viewerId = null, limit = 50, kind = "THREAD" }: ListThreadsOptions,
+): Promise<ThreadSummary[]> {
+  const windowMs = sort === "top" ? WINDOW_MS[window] : null;
+  const rows = await prisma.thread.findMany({
+    where: {
+      kind,
+      // The seeded season thread is shown in its own place on the page, not in the feed. A
+      // plain NOT would also drop every user post: in SQL, NOT (NULL LIKE ...) is NULL.
+      AND: [aboutTeam(teamId), { OR: [{ seedKey: null }, { NOT: { seedKey: { startsWith: "team-season:" } } }] }],
+      ...(windowMs ? { createdAt: { gte: new Date(Date.now() - windowMs) } } : {}),
+    },
+    orderBy: sort === "recent" ? [{ createdAt: "desc" }] : [{ score: "desc" }, { createdAt: "desc" }],
+    take: limit,
+    select: threadSelect(viewerId),
+  });
+  return rows.map(toSummary);
+}
+
+/** A team's seeded per-season threads, newest season first — the page's season timeline. */
+export async function listTeamSeasonThreads(teamId: string, viewerId: string | null = null): Promise<(ThreadSummary & { year: number })[]> {
+  const rows = await prisma.thread.findMany({
+    where: { seedKey: { startsWith: `team-season:${teamId}:` } },
+    orderBy: { createdAt: "desc" },
+    select: threadSelect(viewerId),
+  });
+  return rows
+    .map((row) => ({ ...toSummary(row), year: Number(row.seedKey!.split(":")[2]) }))
+    .filter((t) => Number.isFinite(t.year))
+    .sort((a, b) => b.year - a.year);
 }
 
 const commentSelect = (viewerId: string | null) =>

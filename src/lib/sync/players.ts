@@ -35,6 +35,7 @@ import {
   playerSnapshotSelect,
   toSnapshot,
 } from "@/lib/sync/shared";
+import { syncTeams } from "@/lib/sync/teams";
 
 export type SyncPlayersResult = {
   fetched: number;
@@ -112,6 +113,10 @@ function toPlayerRow(
 
 export async function syncPlayers(now: Date = new Date()): Promise<SyncPlayersResult> {
   const started = Date.now();
+
+  // Teams first: the team-change seeds below tag Team rows, and a fresh database has none
+  // until this runs. Static data, so it's a handful of no-op upserts on every later day.
+  await syncTeams();
 
   const [all, trendingAdds] = await Promise.all([
     fetchAllPlayers(),

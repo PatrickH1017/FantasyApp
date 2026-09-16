@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
+import { TeamLogo } from "@/components/TeamLogo";
 import { CommentList } from "@/components/CommentList";
 import { DeleteButton } from "@/components/ModerationControls";
 import { PollCard } from "@/components/PollCard";
@@ -29,6 +30,9 @@ export function ThreadView({
   const path = threadPath(thread);
   const primary = thread.player;
   const others = thread.players.filter((p) => p.id !== primary?.id);
+  // With no primary player, the primary team is where the post "lives" (DESIGN_NOTES §14).
+  const primaryTeam = primary ? null : (thread.teams[0] ?? null);
+  const otherTeams = thread.teams.filter((t) => t.id !== primaryTeam?.id);
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
 {/* Back goes wherever you came from — the homepage, search, a profile. The player (or
@@ -42,6 +46,8 @@ export function ThreadView({
               · {primary.position} · {primary.team ?? "FA"}
             </span>
           </>
+        ) : primaryTeam ? (
+          <>← {primaryTeam.name}</>
         ) : (
           "← Home"
         )}
@@ -66,12 +72,17 @@ export function ThreadView({
             </ThreadMeta>
             {canDelete(user, thread.author?.id ?? null) && <DeleteButton kind="thread" id={thread.id} redirectAfter className="mt-1" />}
           </div>
-          {(others.length > 0 || (!primary && !thread.isSystemSeeded)) && (
+          {(others.length > 0 || otherTeams.length > 0 || (!primary && !primaryTeam && !thread.isSystemSeeded)) && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-muted">{primary ? "Also about" : "General post"}</span>
+              <span className="text-muted">{primary || primaryTeam ? "Also about" : "General post"}</span>
               {others.map((p) => (
                 <Link key={p.id} href={`/players/${p.id}`} className="rounded-full border border-edge px-2 py-px font-medium hover:border-accent">
                   {p.name} <span className="font-normal text-muted">{p.position}</span>
+                </Link>
+              ))}
+              {otherTeams.map((t) => (
+                <Link key={t.id} href={`/teams/${t.id}`} className="inline-flex items-center gap-1 rounded-full border border-edge py-px pl-0.5 pr-2 font-medium hover:border-accent">
+                  <TeamLogo team={t} size={16} /> {t.nickname}
                 </Link>
               ))}
             </div>

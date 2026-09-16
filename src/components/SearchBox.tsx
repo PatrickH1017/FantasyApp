@@ -1,16 +1,18 @@
 "use client";
 
-// The header search. A text box from `sm` up; on a phone a magnifying glass that expands
-// into the box. Typing shows the closest matches in a dropdown (players, then people, then
-// posts) — Enter or the button still goes to /search for the full list, so it works
-// without JavaScript too.
+// The header search. From `sm` up it is the header's centrepiece — a wide, pill-shaped bar
+// that fills the middle column (DESIGN_NOTES §11); on a phone a magnifying glass that
+// expands into the same box. Typing shows the closest matches in a dropdown (teams, then
+// players, people, posts) — Enter or the magnifier still goes to /search for the full
+// list, so it works without JavaScript too.
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { TeamLogo } from "@/components/TeamLogo";
 import { positionLabel } from "@/lib/fantasy/positions";
-import { SEARCH_MIN } from "@/lib/queries/search-shared";
+import { matchTeams, SEARCH_MIN } from "@/lib/queries/search-shared";
 
 type Suggestions = {
   players: { id: string; name: string; position: string; team: string | null; photoUrl: string | null; injuryStatus: string | null }[];
@@ -29,6 +31,8 @@ export function SearchBox() {
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const searching = query.trim().length >= SEARCH_MIN;
+  // Teams match locally — the list is static — so they appear as you type, before the fetch.
+  const teams = searching ? matchTeams(query) : [];
 
   useEffect(() => {
     if (!searching) return;
@@ -49,7 +53,7 @@ export function SearchBox() {
     };
   }, [query, searching]);
 
-  const total = results.players.length + results.users.length + results.threads.length;
+  const total = teams.length + results.players.length + results.users.length + results.threads.length;
   const go = (href: string) => {
     setOpen(false);
     setExpanded(false);
@@ -61,12 +65,16 @@ export function SearchBox() {
       action="/search"
       method="get"
       role="search"
-      className="relative flex items-center gap-1"
+      className="relative w-full"
       onSubmit={() => {
         setOpen(false);
         setExpanded(false);
       }}
     >
+      {/* The magnifier sits inside the bar's left edge and is the submit button. */}
+      <button type="submit" aria-label="Search" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted hover:text-fg">
+        🔍
+      </button>
       <input
         ref={inputRef}
         name="q"
@@ -74,16 +82,27 @@ export function SearchBox() {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onFocus={() => total > 0 && setOpen(true)}
+        onKeyUp={() => teams.length > 0 && setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
-        placeholder="Players, people, posts"
-        aria-label="Search players, people and posts"
-        className="w-full rounded-lg border border-edge bg-bg px-3 py-1.5 text-sm outline-none placeholder:text-muted focus:border-accent sm:w-40 md:w-56 lg:w-64"
+        placeholder="Search players, teams, people, posts"
+        aria-label="Search players, teams, people and posts"
+        className="h-9 w-full rounded-full border border-edge bg-bg pl-9 pr-3 text-sm outline-none placeholder:text-muted focus:border-accent"
       />
-      <button type="submit" aria-label="Search" className="rounded-md px-1.5 py-1 text-muted hover:bg-hover hover:text-fg">
-        🔍
-      </button>
+      {/* The dropdown is as wide as the bar from `sm` up; on a phone's expanded strip it hangs
+          from the right edge and stays inside the viewport. */}
       {open && searching && total > 0 && (
-        <div className="absolute right-0 top-full z-30 mt-1 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-edge bg-card shadow-lg">
+        <div className="absolute right-0 top-full z-30 mt-1 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-edge bg-card shadow-lg sm:left-0 sm:w-auto sm:max-w-none">
+          {teams.length > 0 && (
+            <Group label="Teams">
+              {teams.map((t) => (
+                <Row key={t.id} onSelect={() => go(`/teams/${t.id}`)}>
+                  <TeamLogo team={t} size={24} />
+                  <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                  <span className="shrink-0 text-xs text-muted">{t.id}</span>
+                </Row>
+              ))}
+            </Group>
+          )}
           {results.players.length > 0 && (
             <Group label="Players">
               {results.players.map((p) => (

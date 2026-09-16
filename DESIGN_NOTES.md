@@ -1659,36 +1659,211 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
 - **Header profile link should also show identity badges (owner request, 2026-09-16) —
   BUILT 2026-09-16.** `SessionUser` now carries `badges` (`bylineBadges()` applied to the
   account's badges + `displayBadge`, fetched in the same session lookup — no extra query),
-  and `UserMenu` renders `<UserBadges>` right after the crown, on desktop and on the phone
-  menu button, the same component a byline uses. "Verified" here is the identity mark, not
-  `emailVerifiedAt`. The original note, kept: Right now `UserMenu.tsx:73-79` only ever renders the staff crown next to the
-  header username:
+  and `UserMenu` renders `<UserBadges badges={user.badges} />` right next to the crown, on
+  desktop and on the phone menu button — the same component a byline uses. "Verified" here
+  is the existing cosmetic identity mark, not `User.emailVerifiedAt`.
+
+- **Header redesign — more Reddit-like: centered search, account cluster further right,
+  logo/tagline and Fantasy pinned left (owner request, 2026-09-16) — BUILT 2026-09-16.**
+  `SiteHeader.tsx` is now three clusters in one flex row from `sm` up: left = wordmark,
+  tagline (`2xl` and up only — a staff account's right cluster is wide, and the bar keeps its width on a 1280px laptop), then the section links with
+  **Fantasy first, hard against the logo**, then Teams, then League Winner; middle = the
+  search bar, a pill with the magnifier inside it, `flex-1` up to 38rem and `mx-auto` so it
+  centres itself in whatever the two clusters leave over; right = `UserMenu` alone at the
+  edge. A three-column grid was tried first and rejected: on a 1024px laptop the fixed
+  outer columns couldn't hold the nav and the bar overlapped it, whereas the flex version
+  degrades by shrinking the bar (min 10rem) and is exactly centred once the viewport is
+  wide enough to fit the max bar — the same trade-off Reddit's own header makes. The
+  header container widened from `max-w-5xl` to `max-w-screen-2xl` so "far right" means the
+  edge on a laptop without stranding the clusters on an ultra-wide. The dropdown is now as
+  wide as the bar. **Phone: unchanged** — the compact strip (logo left, magnifier and
+  account button right), exactly as the beat of thought below concluded. The original ask,
+  kept for the record: Today's layout (`SiteHeader.tsx:17-46`) was one flex row: logo (`SiteWordmark`) + tagline, then
+  "🏆 League Winner", then (staff/demo) "🏟️ Fantasy", then `ml-auto` pushes `SearchBox` and
+  `UserMenu` together at the far right — so search and the account menu are already
+  neighbors today, not separated. The ask:
+  - **Search becomes the visual centerpiece** — a wide bar, roughly centered in the header,
+    not a small right-hugging box. `SearchBox` (`components/SearchBox.tsx`) is the component;
+    this is a sizing/positioning change to it and its container, not new search behavior —
+    `searchSite()` (Decision §10) is unaffected.
+  - **Account cluster (`UserMenu`) moves further right**, i.e. it and the search bar stop
+    being adjacent — search centered, account pinned to the far right edge on its own.
+  - **Logo + tagline stay left** (already true today — just don't let the centered search
+    bar's layout push them anywhere).
+  - **The Fantasy link shifts further left** — read as: further left within the left-side
+    nav cluster than it sits today (currently second, after League Winner); exactly where
+    (ahead of League Winner, right against the logo, etc.) is a small call left to whoever
+    builds it, same as other undercooked layout specifics in this doc.
+  - Not addressed by the owner, worth a beat of thought when building: how this collapses
+    on a phone. The header already hides the tagline below `md` and the two nav links below
+    `sm` (`hidden ... sm:inline`); a full-width centered search bar at 375px has very
+    different math than at desktop width, and the mobile bottom tab bar (`MobileTabBar`)
+    already owns primary navigation on phones — so the phone header likely keeps today's
+    compact treatment rather than literally centering a big bar into a 375px viewport.
+
+- **A persistent left-edge vertical tab rail — fantasy rosters (live/projected points) and
+  a Communities tab, more tabs later (owner request, 2026-09-16) — container + roster tab
+  BUILT 2026-09-16; Communities NOT built (needs its design pass — questions below still
+  open for the owner).** What exists: `SideRail` (server, in the root layout — renders
+  nothing for a visitor with no tabs, so the site is unchanged for everyone else) →
+  `SideRailClient` (`hidden lg:flex`, a 3.5rem strip pinned under the header at the left
+  edge, one round badge per tab; clicking opens a 20rem drawer beside it with that tab's
+  panel, click again or Esc closes). `RailTab` in `src/lib/queries/rail.ts` is a
+  discriminated union and the drawer switches on `kind`, so **adding a tab later is one
+  union member plus one panel component** — the "build the container so a tab is cheap"
+  requirement. Panel data loads when a tab is first opened (`GET /api/rail/roster/:id`,
+  website-only like `/api/search`, owner-or-staff only) and is cached for the page's
+  life; it re-polls once a minute only while a starter's game is live.
+  **Calls made on the two open points:** (a) **one tab per fantasy team**, not a switcher
+  — the owner's phrasing read that way and the badge-per-team strip is what makes the rail
+  legible at a glance; a person with several leagues gets several badges. Teams shown are
+  the ones the viewer *owns* in a season that is IN_SEASON or PLAYOFFS. (b) **Projections
+  were not faked.** The row's right-hand figure reads as a projection slot before kickoff
+  ("— proj"), switches to the live number once the game is on ("● live", polled) and to
+  the final one after; the total is the starters' points so far with "N of M started". The
+  projection stays "—" until a real feed exists — inventing one from Sleeper rank the way
+  `simulate.ts` fakes stat lines would show fans made-up numbers on a surface that looks
+  authoritative, and the notes below correctly call that a product decision for the
+  owner, not one to assume. The moment a feed lands, `LineupEntryView.projected` is the
+  only thing to fill; the rail already renders it. The original ask, kept: A new, scrollable, vertical strip of tabs pinned to the left edge of the
+  screen (distinct from `LeagueNav`'s in-league top nav and from the phone's bottom
+  `MobileTabBar`) — this reads as desktop-only by nature: a persistent side rail has no
+  room at 375px, and the bottom tab bar already covers primary phone navigation, so treat
+  this as another desktop-only surface unless told otherwise. Only one tab's content is
+  specified now; the rest are explicitly undecided:
+  1. **Fantasy team roster/points (specified).** For a fantasy team you're on, a compact
+     list: each row is position, player headshot + name, and a points figure — before that
+     player's game starts it should read as a projection, once the game starts it switches
+     to that player's live/actual points — plus a total row. The owner's own comparison is
+     "similar to how it worked on a normal matchup page," which is close but not quite
+     built yet: the closest existing machinery is `getWeekStats()`
+     (`src/lib/queries/fantasy.ts:646`, joins `PlayerWeekStat` to `NflGame` for the
+     opponent + whether the game is over) and `LineupEditor`'s total row pattern
+     (`LineupEditor.tsx:97,134,148`, `TotalRow`) — **but today's "Proj" column is always
+     blank** (`LineupEditor.tsx:97`: "null until a projections feed exists";
+     `MatchupScoreBox.tsx:80`: `Proj {projected === null ? "—" : ...}`), because there is
+     no real projections feed, per the "no money spent" constraint in §9. So the specific
+     behavior asked for — a total that's live points for already-started players plus
+     *projected* points for not-yet-started players, continuously — is blocked on the same
+     missing piece §9 already documents, not a new gap. Building this now means either (a)
+     waiting on a real projections source, or (b) faking a projection the way `simulate.ts`
+     already fakes stat lines (deterministic from Sleeper rank), which is a product call for
+     the owner, not an implementation detail to assume. Also unresolved: whether a user with
+     several fantasy teams gets one tab per team or one tab with an in-panel team switcher —
+     the owner's phrasing ("tabs... that will take your rosters from your leagues") reads
+     like the former but isn't pinned down.
+  2. **Communities — genuinely new, user-created topic groups, plus a "Popular
+     communities" tab (added same day, owner request; clarified same day: "someone makes a
+     community for Home Run lovers or something").** Not player pages — this is a real
+     subreddit-style feature that doesn't exist anywhere in the codebase today: any user can
+     start a named community around an arbitrary interest, unrelated to any single player. A
+     bigger, mostly-undefined feature, closer in scope to Fantasy hosting (§9) or Moments
+     (§14) than a UI tweak — needs its own real design pass before Opus builds it, not just
+     this paragraph. Open questions worth settling first, none answered by the owner yet:
+     - **Schema.** Presumably a `Community` (or similar) model — name/slug, description,
+       creator, created date — and something that ties a `Thread` to a community the way
+       `ThreadPlayer` ties one to players today. Does a thread belong to at most one
+       community, or can it also carry player tags at the same time (a "Home Run lovers"
+       post about a specific player, tagged both ways)? Does joining/subscribing exist as a
+       concept (needed for a real "popular by members" signal), or is popularity purely
+       activity-based like player trending already is?
+     - **Creation and moderation.** Can any signed-in user create one (parallels the free,
+       no-paid-tier posture elsewhere in this doc), or is there a threshold (Trusted+, like
+       some identity marks)? Who moderates a community's content — the creator, site mods,
+       both? This is new moderation surface beyond the existing global mod/admin model
+       (Decision §6), not a drop-in reuse of it.
+     - **Discovery beyond "popular."** A directory/search for communities, or is "Popular
+       communities" (this sidebar tab) the only way to find one at first?
+     - **Naming collision with the existing metaphor.** DESIGN_NOTES' own framing describes
+       every *player* page as already functioning like a subreddit/community. Introducing a
+       second, literal `Community` concept alongside that needs care so the two don't read
+       as the same thing with different names — worth the owner explicitly stating how they
+       relate (e.g., is a player page technically a special built-in community, or a wholly
+       separate system that happens to share the metaphor?).
+     Once shaped, "Popular communities" itself is the easy part — same style of
+     activity-ranked list as `getTrendingPlayers()` (`src/lib/queries/trending.ts:41`)
+     already produces for players, just over the new `Community` rows instead.
+  3. **Scoreboard and/or Chat — floated, not decided, not built.** The owner is explicit
+     these are maybes for later, not part of this pass. Build the tab container so adding a
+     tab later is cheap, but don't stub these two out now.
+
+- **Post rows should preview the body text, cut off at the fold, not just the title —
+  comments should get the same treatment (owner request, 2026-09-16; payload concern
+  checked and settled same day) — BUILT 2026-09-16.** Exactly as decided below:
+  `ThreadSummary.excerpt` is a Thread's full body (null for Moments, whose body is already
+  the row), `ThreadRow` renders it under the title with `line-clamp-2` inside the same
+  link, and the `threadSelect()` comment that said the body is dropped was rewritten. The
+  profile's comment-history rows got `line-clamp-3`; `CommentList` (a thread's own
+  comments) deliberately stays full-length, per the per-surface call below. API.md notes
+  the new field. The original ask, kept: Today a regular Thread's row was
+  (`ThreadRow.tsx:46-48`) is title only:
   ```
-  <span className="inline-flex items-center gap-1 text-muted">
-    <Link href={`/u/${user.id}`} ...>
-      <UserAvatar ... /> {user.username}
-    </Link>
-    <RoleBadge role={user.role} />
-  </span>
+  <Link href={threadPath(thread)} className="block font-medium leading-snug hover:underline">
+    {thread.title}
+  </Link>
   ```
-  `RoleBadge` (`ModerationControls.tsx:69`) is the crown (gold/admin, gold-on-silver/trusted,
-  silver/moderator) — that part already works. What's missing is the account's **identity
-  badge** (Analyst "A" / Verified check — §11 above, `User.displayBadge`), which today only
-  shows in thread/comment bylines via `bylineBadges()` (`src/lib/badges.ts:66`) and on the
-  profile page via `BadgeShelf` (`u/[userId]/page.tsx:125`) — never in the header. The ask is
-  to render that here too, next to the crown, the same way it already renders in a byline.
-  `getCurrentUser()`'s `SessionUser` would need to start carrying `displayBadge` (and
-  whatever badge-label lookup `bylineBadges` uses) for the header to have it without an
-  extra query — right now `SessionUser` (`src/lib/auth.ts`) stops at `hasPassword` and
-  `role`.
-  **Correction (2026-09-16): "Analyst," not a new "Agent" status.** Analyst and Verified
-  (§11) are the only two identity marks and both already exist — nothing new to design here,
-  this is purely the header-wiring gap above: surface whichever of the two `displayBadge`
-  holds (if any) next to the crown, same rendering `bylineBadges()` already does for a
-  byline. One thing still worth a beat of care: "Verified" here should mean the existing
-  Verified identity mark (admin/trusted-granted, cosmetic), not `User.emailVerifiedAt`
-  (email-confirmation) — the two are unrelated fields today and only the former is a visible
-  badge.
+  There's no body preview because the body is deliberately kept out of list payloads —
+  `threadSelect()`'s own comment says why (`queries/threads.ts:109-111`): "Fetched for every
+  row because a Moment's body is its content; a Thread's body is dropped again in
+  `toSummary`, so list payloads stay the size they were." (`ThreadSummary`, `queries/
+  threads.ts:25-52`, has no body/excerpt field today — only `title`.)
+
+  **Checked the actual size of that concern before deciding: it's negligible here.**
+  `THREAD_BODY_MAX` is 5,000 characters, `COMMENT_BODY_MAX` 2,000 (`validation.ts:12-14`);
+  the largest list size in the app is 50 rows. Worst case — every single row maxed out,
+  which real posts never do — is ~250KB of raw text on a page that also already loads
+  several player photos of comparable or greater size; text also compresses 70-80% over
+  gzip/brotli in practice. **Decision: send the full body and clamp it visually
+  (`line-clamp-2` or similar) rather than truncating server-side.** That's a straight
+  reversal of the "drop the body" comment in `threadSelect()` — update that comment when
+  this is built so it doesn't mislead the next reader — and matches "cut off what doesn't
+  fit" literally, since line-clamp truncates to however much actually renders, not a fixed
+  character count.
+  - **Threads:** add `excerpt` (or just stop dropping `body`) to `ThreadSummary`, render it
+    under the title in `ThreadRow.tsx` with `line-clamp-2`-ish styling.
+  - **Comments — same ask, and further along than it looks.** `listUserComments()`
+    (`queries/users.ts:143-157`) already selects the *full* `body`, and the profile's
+    comment-history tab already renders all of it, completely untruncated
+    (`u/[userId]/page.tsx:301`: `whitespace-pre-wrap`, no clamp at all) — so this one is a
+    pure CSS fix, no query changes needed: add the same `line-clamp-N` treatment there.
+    Worth checking whether any other comment listing (e.g. inside `CommentList.tsx`, for a
+    thread's own comment section) should stay full-length rather than clamped — a comment
+    read in its native thread context arguably shouldn't truncate the way a cross-thread
+    history list should; that's a per-surface call, not a blanket rule.
+  - **Moments are unaffected.** A Moment's body already *is* the row's content in full
+    (`ThreadRow.tsx:36-44`, `thread.moment.body`) — this ask is about giving Threads
+    (title + body) and comment-history rows the preview they currently lack.
+
+- **Banner reposition control; PNG for the banner and avatar (owner request, 2026-09-16) —
+  not built, and the PNG half may already be a non-issue.** Two asks, worth separating
+  because they land very differently on the "how much work is this" scale:
+  - **Repositioning the banner is a real, currently-missing feature.** Today
+    `ProfileBanner.tsx:26` renders the image with `object-cover` and the browser's default
+    centering (`object-position: 50% 50%`) — there's no stored position anywhere (`User`
+    has no `bannerPosition`/`bannerOffsetY` column) and no control to set one. Building this
+    means: a stored offset (most banners are wide-and-short, so in practice this is usually
+    just a vertical percentage, not full 2D positioning — worth confirming that's enough
+    before building 2D), an editing control on the profile settings page (the common pattern,
+    Twitter/X-style, is drag-to-reposition inside the fixed-height crop window, save one
+    number), and rendering with that value as `object-position` instead of the default. Exact
+    control mechanics (drag vs. a slider) are a small UX call left to whoever builds it.
+  - **PNG likely already works — worth confirming what's actually being asked for.** Both
+    `avatarUrl` and `bannerUrl` are pasted links, not uploaded files
+    (`ProfileBanner.tsx:3-5`'s own comment: "A pasted link"; `updateProfileSchema` in
+    `validation.ts:114-119` uses `imageLinkSchema`, which only checks `https://` + a length
+    cap — `validation.ts:104-111` — no format/extension restriction at all). A link to a
+    `.png` renders exactly the same as a `.jpg` through a plain `<img>` tag today, so if the
+    ask is literally "let me use a PNG," there's nothing to build. What's more likely
+    actually wanted — worth asking the owner before Opus builds the wrong thing, same as the
+    Analyst/Agent and Communities/player-page mixups earlier in this section — is **real
+    file upload** (pick an image from your device) rather than needing it already hosted
+    somewhere else with a link first. That's a materially bigger feature: there's no
+    upload/storage pipeline for avatar or banner images anywhere in the codebase today (only
+    Moments have anything upload-adjacent, and even `src/lib/media.ts`'s allowlist is a
+    validator over URLs, not a file-storage mechanism) — building real uploads means picking
+    a storage provider (Vercel Blob is the natural fit given the rest of the stack), an
+    upload endpoint, and probably server-side resizing so a phone photo doesn't ship at full
+    resolution. Confirm which of these two is actually wanted; they're not the same ask.
 
 ### 12. Security testing plan (owner request, 2026-09-14)
 
@@ -2047,7 +2222,57 @@ strong starting map, not a final one.** A rename this size deserves a final
 case-insensitive re-grep after the pass to confirm nothing brand-related got missed and
 nothing game-related got wrongly touched, rather than trusting this list alone.
 
-### 14. Moments, Team pages, and a real Team entity (owner request, 2026-09-16) — Moments BUILT 2026-09-16; Teams still planning only
+### 14. Moments, Team pages, and a real Team entity (owner request, 2026-09-16) — Moments BUILT 2026-09-16; Team entity + team pages BUILT 2026-09-16
+
+**Built 2026-09-16 — the Team entity and team pages, along the path recommended below.
+What exists now, and the calls made where the notes left room:**
+- **Schema (migration `20260916150000_teams`):** `Team` (id = Sleeper abbreviation;
+  name/city/nickname/conference/division, primary + secondary brand colours, Sleeper CDN
+  logo), `ThreadTeam` (the team-side twin of `ThreadPlayer`, `order 0` = primary) and
+  `FavoriteTeam` (userId + teamId, uncapped). `Player.team` stays a plain string on
+  purpose: it is whatever Sleeper says on each sync, and a code the table doesn't know
+  must not break the daily job — joins are string matches. Nothing about `Team` assumes
+  the row is read-only (the claimable-profile future below stays open).
+- **Seed data:** `TEAMS` in `src/lib/teams.ts` (32 entries, tested for four-per-division and
+  valid hex) is the single source; `TEAM_NAMES` is now derived from it. `syncTeams()`
+  (`src/lib/sync/teams.ts`) upserts the rows and runs first inside the daily players job
+  and as `npm run sync teams`. A fresh database needs one run before any post can tag a
+  team; the app degrades to an empty index with a hint until then.
+- **Pages:** `/teams` (standings-shaped: AFC then NFC, one card per division, records from
+  `NflGame`, favourite stars in place) and `/teams/[teamId]` — header band in the club's
+  colours (text colour chosen by `readableTextOn()`), record, next game, favourite button
+  with fan count, the season thread, then four views: **Discussion** (composer with the
+  team fixed as a tag, Top/Recent/Moments like a player page), **News & Injury**
+  (`listRecentOfficialThreads({ teamId })`, as recommended), **Roster** (tracked players
+  grouped by position in depth-chart order) and **Schedule** (every week with byes,
+  dates, and W/L results, our score first).
+- **"About this team" means two things, deliberately.** A team's discussion and news are
+  posts tagged with the team *or* tagged with a player who plays for it today
+  (`aboutTeam()` in `queries/threads.ts`). The second half is what makes a team page lively
+  on day one — every Mahomes thread is Chiefs talk — and since `Player.team` moves with a
+  player, old posts follow him rather than the club. Explicit team tags are for posts
+  about the team as a whole (a trade rumour tags two clubs).
+- **Season thread:** `team-season:<teamId>:<year>`, one per team per year, seeded by
+  `syncTeams()` (`buildTeamSeasonSeed`), tagged with the team and no player, kind
+  `team-season` in `seed-kinds.ts` (a discussion, not "official"). The page shows the
+  current one in its own card and, once there is more than one year, a row of year pills —
+  that is the timeline. It is kept out of the discussion feed so it can't be voted around.
+- **Team tags on posts and Moments:** `thread.teams` mirrors `thread.players` everywhere
+  (`threadSelect`/`ThreadSummary.teams`, at most 3 per post, validated against the table);
+  `TeamTagPicker` on both composers (static list, no fetch), rows show "in 🏈 Chiefs" next
+  to the player chips, the detail page shows "Also about", and a post with a team but no
+  player lives at `/threads/:id` with "back" going to the primary team's page. Team-change
+  seeds tag both clubs, as the wrinkle below asked.
+- **Favourites:** `toggleFavoriteTeam` action + `PUT /api/v1/teams/:id/favorite`; a strip of
+  logos on the profile; "Your teams" at the top of `/teams`. Not on the homepage yet (the
+  notes call that the obvious next step, not a request).
+- **Elsewhere:** teams in search (header dropdown matches them locally, results page has a
+  Teams group), the player page's team name links to the team page, a "🏈 Teams" header
+  link (the Reddit-style relayout in §11 will reposition it) and a footer link;
+  `GET /api/v1/teams` and `GET /api/v1/teams/:id` documented in API.md.
+- **Not built, by design:** favourite teams feeding the homepage; a Teams tab in the phone
+  bottom bar (five tabs is the limit; phones reach teams via search, player pages and the
+  footer); an FK from `Player.team`.
 
 **Built 2026-09-16 — Moments, exactly along the "extend Thread" path recommended below,
 with the owner's three answers folded in (asked, not assumed):** 280 characters; desktop
@@ -2500,10 +2725,10 @@ Practical checklist for that Sunday:
    (the owner is moving domains separately, on his own timeline). The doc includes a
    starting map of every file that needs a look, sorted into brand-vs-game, but flags
    itself as not exhaustively verified — re-grep after the pass to confirm completeness.
-10. **Moments, Team pages, and a real Team entity.** Planning only — see §14. The big
-    underlying piece is introducing an actual `Team` model where today there's only a
-    string; Moments is a new Twitter-shaped content type alongside Threads, with its own
-    independent "Following" filter in each tab's sort dropdown (decided 2026-09-16).
+10. **Moments, Team pages, and a real Team entity.** Both built 2026-09-16 — see §14.
+    `Team` is a real model now (seeded from `src/lib/teams.ts` by `syncTeams()`), with
+    `/teams` and `/teams/[teamId]`, team tags on posts/Moments, favourites and a per-season
+    team thread; Moments is the Twitter-shaped content type alongside Threads.
 11. **New logo/brand assets — final logo confirmed and vectorized 2026-09-16.** See §15.
     Real vector source is saved at `public/brand/logo-final.svg` (the icon-over-wordmark
     lockup); the mascot is a secondary asset for mascot appearances and social posts.

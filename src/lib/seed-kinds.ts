@@ -3,11 +3,12 @@
 // Client-safe: drives the flair pill on every thread row and the homepage News & Injury
 // feed. Tested in seed-kinds.test.ts.
 
-export type SeedKind = "injury" | "injury-cleared" | "team" | "news" | "trending" | "intro";
+export type SeedKind = "injury" | "injury-cleared" | "team" | "team-season" | "news" | "trending" | "intro";
 
 const PREFIXES: [string, SeedKind][] = [
   ["injury-cleared:", "injury-cleared"], // before "injury:" — it's the longer prefix
   ["injury:", "injury"],
+  ["team-season:", "team-season"], // a team page's standing thread for one season (DESIGN_NOTES §14)
   ["team:", "team"],
   ["espn:", "news"],
   ["trending-add:", "trending"],
@@ -42,6 +43,7 @@ export const SEED_FLAIR: Record<SeedKind, SeedFlair> = {
   injury: { label: "Official · Injury", icon: "🩹", className: "bg-danger/10 text-danger", official: true },
   "injury-cleared": { label: "Official · Cleared", icon: "✅", className: "bg-accent-soft text-accent", official: true },
   team: { label: "Official · Team change", icon: "🔁", className: "bg-down/10 text-down", official: true },
+  "team-season": { label: "Season thread", icon: "🏟️", className: "bg-hover text-muted", official: false },
   news: { label: "Official · News", icon: "📰", className: "bg-up/10 text-up", official: true },
   trending: { label: "Trending", icon: "🔥", className: "bg-accent-soft text-accent", official: false },
   intro: { label: "Discussion", icon: "💬", className: "bg-hover text-muted", official: false },

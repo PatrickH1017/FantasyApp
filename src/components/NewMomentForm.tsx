@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useActionState, useState } from "react";
 import { MomentMedia } from "@/components/MomentMedia";
 import { PlayerTagPicker, type TagPlayer } from "@/components/PlayerTagPicker";
+import { TeamTagPicker, type TagTeam } from "@/components/TeamTagPicker";
 import { createMoment, type MomentFormState } from "@/lib/actions/threads";
 import { normalizeMediaUrl } from "@/lib/media";
 import { MOMENT_BODY_MAX } from "@/lib/validation";
@@ -12,6 +13,8 @@ import { MOMENT_BODY_MAX } from "@/lib/validation";
 type Props = {
   /** The page's player — fixed as the first tag. Null on the homepage. */
   player: TagPlayer | null;
+  /** The page's NFL team — fixed as the first team tag (a team page). */
+  team?: TagTeam | null;
   isSignedIn: boolean;
   /** Start open (the Moments feed leads with the box, Twitter-style) or behind a prompt. */
   defaultOpen?: boolean;
@@ -23,7 +26,7 @@ type Props = {
  * so a link that won't embed is obvious before posting), player tags, and a Highlight tag.
  * No title: Moments are reactions, not topics (DESIGN_NOTES §14).
  */
-export function NewMomentForm({ player, isSignedIn, defaultOpen = false }: Props) {
+export function NewMomentForm({ player, team = null, isSignedIn, defaultOpen = false }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   const pathname = usePathname();
   const [state, action, pending] = useActionState<MomentFormState, FormData>(createMoment.bind(null, player?.id ?? null), {});
@@ -39,7 +42,7 @@ export function NewMomentForm({ player, isSignedIn, defaultOpen = false }: Props
         onClick={() => setOpen(true)}
         className="mb-4 w-full rounded-xl border border-edge bg-card px-4 py-3 text-left text-sm text-muted transition-colors hover:border-accent hover:text-fg"
       >
-        What just happened{player ? ` with ${player.name}` : ""}?
+        What just happened{player ? ` with ${player.name}` : team ? ` with the ${team.nickname}` : ""}?
       </button>
     );
   }
@@ -90,7 +93,8 @@ export function NewMomentForm({ player, isSignedIn, defaultOpen = false }: Props
         <p className="text-xs text-danger">That link won&apos;t embed — paste a direct GIF/image link from an allowed host, or leave it out.</p>
       )}
       {preview && <MomentMedia url={preview} />}
-      <PlayerTagPicker fixed={player} />
+      <PlayerTagPicker fixed={player} emptyLabel={team ? "no particular player" : undefined} />
+      <TeamTagPicker fixed={team} />
       {state.error && (
         <p role="alert" className="text-sm text-danger">
           {state.error}

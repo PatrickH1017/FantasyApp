@@ -15,6 +15,7 @@ import { UserLink } from "@/components/UserLink";
 import { RelativeTime } from "@/components/RelativeTime";
 import { RosterEditor } from "@/components/RosterEditor";
 import { RosterList } from "@/components/RosterList";
+import { TeamLogo } from "@/components/TeamLogo";
 import { ThreadList } from "@/components/ThreadList";
 import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
@@ -24,6 +25,7 @@ import { listNotificationRules } from "@/lib/queries/notifications";
 import { listMoments } from "@/lib/queries/threads";
 import { listPlayers } from "@/lib/queries/players";
 import { getRoster } from "@/lib/queries/roster";
+import { listFavoriteTeams } from "@/lib/queries/teams";
 import {
   getUserProfile,
   listFollowers,
@@ -63,7 +65,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
   const basePath = `/u/${userId}`;
   // Whatever this person keeps at the top of their profile — a show's standing question
   // thread, a group's rules — above the tabs, where it can't be missed.
-  const pinned = await listPinnedThreads(userId, viewer?.id ?? null);
+  const [pinned, favoriteTeams] = await Promise.all([listPinnedThreads(userId, viewer?.id ?? null), listFavoriteTeams(userId)]);
   const actor: Actor = viewer ? { id: viewer.id, role: viewer.role } : null;
   const tabs: { value: Tab; label: string; count: number }[] = [
     { value: "threads", label: "Threads", count: profile.threadCount },
@@ -125,6 +127,18 @@ export default async function ProfilePage({ params, searchParams }: Props) {
       </header>
 
       <BadgeShelf badges={profile.badges} displayBadge={profile.displayBadge} canChoose={profile.isViewer} />
+
+      {favoriteTeams.length > 0 && (
+        <section className="mb-5 flex flex-wrap items-center gap-2" aria-label="Favourite teams">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted">Teams</span>
+          {favoriteTeams.map((t) => (
+            <Link key={t.id} href={`/teams/${t.id}`} title={t.name} className="inline-flex items-center gap-1.5 rounded-full border border-edge bg-card py-0.5 pl-0.5 pr-2.5 text-xs font-medium hover:border-accent">
+              <TeamLogo team={t} size={22} />
+              {t.nickname}
+            </Link>
+          ))}
+        </section>
+      )}
 
       {profile.isViewer && viewer && (
         <>
@@ -298,7 +312,7 @@ async function CommentsTab({ userId, name }: { userId: string; name: string }) {
             <span aria-hidden="true">·</span>
             <RelativeTime date={c.createdAt} />
           </div>
-          <div className="whitespace-pre-wrap text-[15px] leading-relaxed">{c.body}</div>
+          <div className="line-clamp-3 whitespace-pre-wrap text-[15px] leading-relaxed">{c.body}</div>
         </li>
       ))}
     </ul>

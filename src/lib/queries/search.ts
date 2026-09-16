@@ -5,11 +5,13 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { playerSummarySelect, type PlayerSummary } from "@/lib/queries/players";
 import { threadSelect, toSummary, type ThreadSummary } from "@/lib/queries/threads";
-import { SEARCH_MIN } from "@/lib/queries/search-shared";
+import { matchTeams, SEARCH_MIN, type TeamMatch } from "@/lib/queries/search-shared";
 
 export { SEARCH_MIN };
 
 export type SearchResults = {
+  /** Matched from the static team list — no query. */
+  teams: TeamMatch[];
   players: PlayerSummary[];
   users: { id: string; username: string; role: string; createdAt: Date; _count: { threads: number } }[];
   threads: ThreadSummary[];
@@ -17,7 +19,7 @@ export type SearchResults = {
 
 export async function searchSite(q: string, viewerId: string | null, limit = 10): Promise<SearchResults> {
   const term = q.trim();
-  if (term.length < SEARCH_MIN) return { players: [], users: [], threads: [] };
+  if (term.length < SEARCH_MIN) return { teams: [], players: [], users: [], threads: [] };
   const contains = { contains: term, mode: "insensitive" as const };
   const [players, users, threads] = await Promise.all([
     prisma.player.findMany({
@@ -39,5 +41,5 @@ export async function searchSite(q: string, viewerId: string | null, limit = 10)
       select: threadSelect(viewerId),
     }),
   ]);
-  return { players, users, threads: threads.map(toSummary) };
+  return { teams: matchTeams(term), players, users, threads: threads.map(toSummary) };
 }

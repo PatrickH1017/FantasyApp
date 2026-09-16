@@ -33,11 +33,12 @@ export async function createThread(
   const user = await getCurrentUser();
   if (!user) return { error: "Sign in to post.", values };
 
-  // The page's player leads; the tag picker may add more (as JSON ids).
-  const result = await createThreadFor(user, [...(playerId ? [playerId] : []), ...readPlayerIds(formData)], {
+  // The page's player leads; the tag picker may add more (as JSON ids). Teams likewise.
+  const result = await createThreadFor(user, [...(playerId ? [playerId] : []), ...readIds(formData, "playerIds")], {
     ...values,
     poll,
     isHighlight: formData.get("isHighlight") === "on",
+    teamIds: readIds(formData, "teamIds"),
   });
   if (!result.ok) return { error: result.error, values };
   redirect(result.path);
@@ -73,16 +74,18 @@ export async function createMoment(
   const user = await getCurrentUser();
   if (!user) return { error: "Sign in to post.", values };
 
-  const result = await createMomentFor(user, [...(playerId ? [playerId] : []), ...readPlayerIds(formData)], {
+  const result = await createMomentFor(user, [...(playerId ? [playerId] : []), ...readIds(formData, "playerIds")], {
     ...values,
     isHighlight: formData.get("isHighlight") === "on",
+    teamIds: readIds(formData, "teamIds"),
   });
   if (!result.ok) return { error: result.error, values };
   redirect(result.path);
 }
 
-function readPlayerIds(formData: FormData): string[] {
-  const raw = formData.get("playerIds");
+/** A tag picker's hidden field: a JSON array of ids (players or teams). */
+function readIds(formData: FormData, field: "playerIds" | "teamIds"): string[] {
+  const raw = formData.get(field);
   if (typeof raw !== "string" || !raw.trim()) return [];
   try {
     const parsed: unknown = JSON.parse(raw);

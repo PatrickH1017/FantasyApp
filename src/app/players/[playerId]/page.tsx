@@ -87,7 +87,14 @@ export default async function PlayerPage({ params, searchParams }: Props) {
           <h1 className="text-2xl font-bold leading-tight">{player.name}</h1>
           <p className="mt-0.5 text-sm text-muted">
             {player.position}
-            {player.number != null ? ` #${player.number}` : ""} · {teamName(player.team)}
+            {player.number != null ? ` #${player.number}` : ""} ·{" "}
+            {player.team ? (
+              <Link href={`/teams/${player.team}`} className="hover:underline">
+                {teamName(player.team)}
+              </Link>
+            ) : (
+              teamName(player.team)
+            )}
             {player.depthChartOrder != null ? ` · ${player.position}${player.depthChartOrder} on depth chart` : ""}
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">

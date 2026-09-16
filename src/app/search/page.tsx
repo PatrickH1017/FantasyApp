@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { TeamLogo } from "@/components/TeamLogo";
 import { RoleBadge } from "@/components/ModerationControls";
 import { ThreadList } from "@/components/ThreadList";
 import { UserLink } from "@/components/UserLink";
@@ -23,7 +24,7 @@ export default async function SearchPage({ searchParams }: Props) {
   const q = ((await searchParams).q ?? "").trim();
   const user = await getCurrentUser();
   const results = await searchSite(q, user?.id ?? null);
-  const total = results.players.length + results.users.length + results.threads.length;
+  const total = results.teams.length + results.players.length + results.users.length + results.threads.length;
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
@@ -48,6 +49,22 @@ export default async function SearchPage({ searchParams }: Props) {
         <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">Nothing matches &ldquo;{q}&rdquo;.</p>
       ) : (
         <div className="space-y-8">
+          {results.teams.length > 0 && (
+            <section>
+              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Teams</h2>
+              <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
+                {results.teams.map((t) => (
+                  <li key={t.id}>
+                    <Link href={`/teams/${t.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-hover">
+                      <TeamLogo team={t} size={32} />
+                      <span className="min-w-0 flex-1 truncate font-medium">{t.name}</span>
+                      <span className="text-xs text-muted">{t.id}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {results.players.length > 0 && (
             <section>
               <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Players</h2>

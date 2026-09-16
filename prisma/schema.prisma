@@ -84,6 +84,9 @@ model User {
   fantasyTradeOffers  FantasyTradeOffer[]
   badges              UserBadge[]
   commentVotes        CommentVote[]
+  // The NFL teams this person follows (DESIGN_NOTES §14). Uncapped: a fan of one team
+  // and the two their fantasy players are on is the normal case.
+  favoriteTeams       FavoriteTeam[]
 }
 
 // ---------------------------------------------------------------------------------------
@@ -386,6 +389,9 @@ model Thread {
   playerId       String?
   player         Player?        @relation(fields: [playerId], references: [id], onDelete: Cascade)
   players        ThreadPlayer[]
+  // The NFL teams a post is about, mirroring `players` (DESIGN_NOTES §14): a trade rumour
+  // tags both clubs, a team-change seed tags the old one and the new one.
+  teams          ThreadTeam[]
   authorId       String?
   author         User?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
   // THREAD is the Reddit-shaped post (title + long body). MOMENT is the Twitter-shaped one
@@ -437,6 +443,58 @@ model ThreadPlayer {
 
   @@id([threadId, playerId])
   @@index([playerId])
+}
+
+// An NFL team as a first-class thing (DESIGN_NOTES §14): its own page, its own tags on
+// posts, its own favourites. The id is Sleeper's abbreviation ("KC"), the same code
+// Player.team and NflGame carry, so joins are plain string matches. Player.team is
+// deliberately *not* a foreign key: it's whatever Sleeper says on each sync, and a code
+// this table doesn't know yet must not break the daily job. The 32 rows come from the
+// static data in src/lib/teams.ts via syncTeams() — the table exists so that posts and
+// favourites can reference a team, and so a team can one day carry things that aren't
+// static (a claimed profile with a bio and a banner is a plausible future; nothing here
+// assumes the row is read-only).
+model Team {
+  id         String         @id // Sleeper abbreviation: "KC", "SF", "WAS"
+  name       String // "Kansas City Chiefs"
+  city       String // "Kansas City"
+  nickname   String // "Chiefs"
+  conference String // "AFC" | "NFC"
+  division   String // "East" | "North" | "South" | "West"
+  // Primary and secondary brand colours (hex), for the page header band.
+  color      String
+  altColor   String
+  logoUrl    String? // Sleeper's CDN, same source as the defense "players" use
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  threadTags ThreadTeam[]
+  favorites  FavoriteTeam[]
+}
+
+// Which teams a thread is about — the team-side twin of ThreadPlayer. Order 0 is the
+// primary (a team page's composer fixes its own team there).
+model ThreadTeam {
+  threadId String
+  thread   Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  teamId   String
+  team     Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  order    Int    @default(0)
+
+  @@id([threadId, teamId])
+  @@index([teamId])
+}
+
+// "My teams": the NFL teams a person follows. Shown on their profile; the team page's
+// favourite count comes from here.
+model FavoriteTeam {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, teamId])
+  @@index([teamId])
 }
 
 model Vote {

@@ -1,4 +1,4 @@
-// POST /api/v1/moments (bearer) { body, mediaUrl?, isHighlight?, playerIds? } → 201 { threadId, playerId, path }
+// POST /api/v1/moments (bearer) { body, mediaUrl?, isHighlight?, playerIds?, teamIds? } → 201 { threadId, playerId, path }
 // GET  /api/v1/moments?sort=recent|top&top=day|week|all&playerId=&limit= → { moments }
 import { z } from "zod";
 import { api, intParam, readJson, requireApiUser, unwrap } from "@/lib/api";
@@ -32,6 +32,7 @@ export const POST = api(async (request) => {
       mediaUrl: z.unknown().optional(),
       isHighlight: z.unknown().optional(),
       playerIds: z.array(z.string()).max(10).optional(),
+      teamIds: z.array(z.string()).max(10).optional(),
     }),
   );
   const result = unwrap(await createMomentFor(user, body.playerIds ?? [], body));

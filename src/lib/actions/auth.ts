@@ -7,7 +7,6 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createSession, destroySession, getCurrentUser } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
@@ -27,12 +26,21 @@ export type AuthFormState = {
   values?: { username?: string; email?: string };
 };
 
+/**
+ * Which unique constraint a P2002 hit. Checked by shape, not `instanceof`: the dev bundler
+ * gives each server layer its own copy of the generated Prisma classes while the client
+ * itself is a singleton on globalThis, so an error thrown in one layer fails `instanceof`
+ * in another. The pg driver adapter (Prisma 7) also leaves `meta.target` empty and names
+ * the constraint in the message instead ("… on the constraint: `User_email_key`").
+ */
 function uniqueViolationTarget(err: unknown): string | null {
-  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-    const target = err.meta?.target;
-    return Array.isArray(target) ? target.join(",") : String(target ?? "");
-  }
-  return null;
+  if (!err || typeof err !== "object") return null;
+  const e = err as { code?: unknown; meta?: { target?: unknown }; message?: unknown };
+  if (e.code !== "P2002") return null;
+  const target = e.meta?.target;
+  const named = Array.isArray(target) ? target.join(",") : typeof target === "string" ? target : "";
+  if (named) return named;
+  return /constraint: `([^`]+)`/.exec(String(e.message ?? ""))?.[1] ?? "";
 }
 
 export async function signUp(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {

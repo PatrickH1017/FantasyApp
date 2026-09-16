@@ -26,7 +26,7 @@ export async function deleteThread(
   const user = await getCurrentUser();
   const thread = await prisma.thread.findUnique({
     where: { id: threadId },
-    select: { id: true, playerId: true, authorId: true, players: { select: { playerId: true } } },
+    select: { id: true, playerId: true, authorId: true, players: { select: { playerId: true } }, teams: { orderBy: { order: "asc" }, select: { teamId: true } } },
   });
   if (!thread) return { ok: false, error: "That thread is already gone." };
   if (!canDelete(user, thread.authorId)) return { ok: false, error: "You can't delete that." };
@@ -35,8 +35,9 @@ export async function deleteThread(
   await clearFlagsForTargets([threadId]).catch((err) => console.error("[moderation] clearing flags failed", err));
 
   for (const t of thread.players) revalidatePath(`/players/${t.playerId}`);
+  for (const t of thread.teams) revalidatePath(`/teams/${t.teamId}`);
   revalidatePath("/");
-  if (opts.redirect) redirect(threadParentPath(thread));
+  if (opts.redirect) redirect(threadParentPath({ playerId: thread.playerId, teams: thread.teams.map((t) => ({ id: t.teamId })) }));
   return { ok: true };
 }
 

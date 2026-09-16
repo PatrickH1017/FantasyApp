@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { NavHistoryProbe } from "@/components/NavHistoryProbe";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
+import { SideRail } from "@/components/SideRail";
 import { MobileNav } from "@/components/MobileNav";
 import { env } from "@/lib/env";
 import { SITE } from "@/lib/site";
@@ -66,6 +67,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <NavHistoryProbe />
         </Suspense>
         <SiteHeader />
+        {/* Desktop-only left-edge tab rail; renders nothing until the viewer has a tab. */}
+        <SideRail />
         <div className="flex-1">{children}</div>
         <SiteFooter />
         <MobileNav />
