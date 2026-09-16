@@ -1478,6 +1478,38 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   just changing the displayed word — leaving code called `karma` under a UI that says
   "aura" would be a confusing mismatch for no reason, and it's a pure find-and-replace
   across four lines either way.
+- **Profile banners, and a hover-preview popup for profiles (owner request,
+  2026-09-16).** Two related asks, the second depends on the first existing:
+  - **Banner image on the profile itself.** A new field, same pattern as `avatarUrl`/
+    `bio` when those were added — a pasted external URL, no upload pipeline (no image
+    hosting infra exists in this codebase; that's a separate, bigger add if ever wanted).
+    `bannerUrl` on `User`, editable alongside avatar/bio in the existing profile-edit
+    form (`ProfileCard.tsx`), shown on `/u/[userId]`.
+  - **A hover card showing banner, avatar, username, aura, thread count, and moments
+    count.** Triggered from anywhere a profile is linked — bylines on threads/comments,
+    followers/following lists, wherever a username links to `/u/[userId]`. Aura already
+    exists (`UserProfile.aura`, `src/lib/queries/users.ts`); thread count is a simple
+    addition to that same query. **Moments count: build the card's layout with a slot
+    for it now (owner: "account for it being in the UI"), populate the real number once
+    Moments (§14) exists.** Not "skip the field" — reserve the space so the card doesn't
+    need a layout change later, show it as 0/blank/omitted-gracefully until there's real
+    data to put there.
+  - **Decided 2026-09-16: desktop-only hover is fine here, deliberately overriding the
+    project's general "no hover-only affordances" rule for this one feature.** Reasoning
+    discussed with the owner, worth keeping since it explains *why* this is an exception
+    and not a precedent for ignoring that rule elsewhere: (1) real, direct precedent —
+    X/Twitter's own profile hover card, the closest analog to this feature, is itself
+    desktop-only; tapping a username on their mobile app just navigates straight to the
+    profile, no popup. (2) Nobody loses information on mobile — tapping through to
+    `/u/[userId]` already shows everything the hover card would (and more), so mobile
+    isn't missing a capability, just a shortcut desktop happens to get. The general
+    phone-first rule still holds for anything load-bearing (primary actions, core
+    navigation); this is a supplementary preview, which is the category where "different
+    on mobile" is a reasonable design choice rather than a broken one.
+  - **Performance note:** fetching banner/avatar/aura/counts shouldn't happen for every
+    byline on a busy page just in case someone hovers — fetch on the actual hover/tap
+    (or share one cached result per user across a page with many mentions of the same
+    person), not eagerly for everything rendered.
 - **Fun/award badges** (e.g. an "original user" badge for the first N accounts). Same
   `UserBadge` model as the tier badges above — a one-time script granting a badge id like
   `"founding-member"` to the first N users by `createdAt`, no new schema.
@@ -2030,6 +2062,35 @@ unrequested feature; keep it to a label.
   second model. A fully separate model is defensible if Moments diverge further later
   (media attachments, a different UI card shape) — flagging the reuse path as the
   recommendation, not a mandate.
+- **A character limit on the text body (owner request, 2026-09-16) — number not yet
+  decided.** Follow the existing constant convention (`THREAD_BODY_MAX = 5000`,
+  `COMMENT_BODY_MAX = 2000`, `src/lib/validation.ts:12-13`) and add a `MOMENT_BODY_MAX`
+  well below both, matching the "short, quick, fun" framing. Given Moments is already
+  described as "Twitter-shaped" throughout this section, 280 is the obvious default to
+  float — not a decision made here, just the natural number given the comparison already
+  in use.
+- **GIFs, images, and "safe/legal" URLs are allowed — as embedded links, not uploads.**
+  Consistent with how every other media field in this app works (`avatarUrl`,
+  `bannerUrl`, `Player.photoUrl`): a pasted link that gets displayed, never a file the
+  server stores. No upload/hosting pipeline exists anywhere in this codebase, and
+  introducing one is a much bigger, separate piece of infrastructure than this request
+  implies — don't build that as a side effect of this.
+  - **"Safe/legal" is doing real work in that sentence — don't render arbitrary URLs as
+    inline media.** Recommend an allowlist of known, reputable media hosts for anything
+    actually *embedded* as an image/GIF (Giphy/Tenor for GIFs; a small set of trusted
+    image CDNs) — the same pattern `next.config.ts`'s `images.remotePatterns` already
+    uses to restrict Sleeper's headshot CDN as the only allowed external image source.
+    A URL to anywhere else can still be *shared as a plain link* (already how links work
+    in a post body today, unrestricted) — the allowlist only governs what gets rendered
+    inline as a picture, not what can be typed.
+  - **This does not close the moderation gap it sounds like it might.** The
+    profanity/threat flagging system designed above (§11) is text-only — a word-list
+    filter has nothing to say about the contents of an image or GIF. Restricting embeds
+    to reputable platforms (which run their own content moderation) is real risk
+    reduction, and not hosting the media yourself reduces direct liability versus
+    storing it — but neither is a substitute for human moderation of what actually gets
+    posted. Don't treat "we only allow Giphy" as "images are handled"; the same
+    report-and-review path everything else relies on still applies here.
 - **The tab UI, per the owner's own refinement of the idea (worth preserving verbatim
   reasoning, this took a couple of passes to land on) — clarified 2026-09-16 as a
   mobile-specific design, not necessarily desktop's too.** The owner realized after the
