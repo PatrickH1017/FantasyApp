@@ -31,7 +31,7 @@ export type ThreadSummary = {
   /** When the author pinned it to their profile. Null for everything else. */
   pinnedAt: Date | null;
   commentCount: number;
-  author: { id: string; displayName: string; role: AuthorRole; avatarUrl: string | null; badges: BadgeView[] } | null;
+  author: { id: string; username: string; role: AuthorRole; avatarUrl: string | null; badges: BadgeView[] } | null;
   viewerVote: ViewerVote;
   /** The start/sit poll, when the thread has one. */
   poll: PollView | null;
@@ -63,7 +63,7 @@ export type CommentView = {
   score: number;
   viewerVote: ViewerVote;
   /** Null once the account is deleted — the comment stays, the byline reads "deleted user". */
-  author: { id: string; displayName: string; role: AuthorRole; avatarUrl: string | null; badges: BadgeView[] } | null;
+  author: { id: string; username: string; role: AuthorRole; avatarUrl: string | null; badges: BadgeView[] } | null;
   /** Replies to this comment, oldest first. Only top-level comments have any. */
   replies: CommentView[];
 };
@@ -96,7 +96,7 @@ export function threadSelect(viewerId: string | null) {
     seedKey: true,
     sourceUrl: true,
     pinnedAt: true,
-    author: { select: { id: true, displayName: true, role: true, email: true, displayBadge: true, avatarUrl: true, badges: { select: { badge: true, label: true } } } },
+    author: { select: { id: true, username: true, role: true, email: true, displayBadge: true, avatarUrl: true, badges: { select: { badge: true, label: true } } } },
     _count: { select: { comments: true } },
     // Filtered relation: only the viewer's own vote row (0 or 1 rows).
     votes: viewerId
@@ -136,13 +136,13 @@ export function toSummary(row: ThreadRow): ThreadSummary {
 }
 
 /** Byline shape: the resolved role, and no email past this point. */
-function toAuthor<T extends { id: string; displayName: string; role: UserRole; email: string | null; displayBadge: string | null; avatarUrl: string | null; badges: BadgeView[] }>(
+function toAuthor<T extends { id: string; username: string; role: UserRole; email: string | null; displayBadge: string | null; avatarUrl: string | null; badges: BadgeView[] }>(
   author: T | null,
 ): ThreadSummary["author"] {
   if (!author) return null;
   return {
     id: author.id,
-    displayName: author.displayName,
+    username: author.username,
     role: resolveRole(author),
     avatarUrl: author.avatarUrl,
     badges: bylineBadges(author.badges, author.displayBadge),
@@ -261,7 +261,7 @@ const commentSelect = (viewerId: string | null) =>
     createdAt: true,
     score: true,
     author: {
-      select: { id: true, displayName: true, role: true, email: true, displayBadge: true, avatarUrl: true, badges: { select: { badge: true, label: true } } },
+      select: { id: true, username: true, role: true, email: true, displayBadge: true, avatarUrl: true, badges: { select: { badge: true, label: true } } },
     },
     // Filtered relation: the viewer's own vote row (0 or 1), same trick as threads.
     votes: viewerId

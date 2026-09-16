@@ -22,12 +22,22 @@ model User {
   // Sign-in identifier, stored lower-cased. Nullable only for accounts created before
   // email/password existed; those users are prompted to finish setup from their profile.
   email               String?              @unique
+  /// When the address above was confirmed by clicking the emailed link. Null means the
+  /// account still shows the "finish setting up" warning.
+  emailVerifiedAt     DateTime?
   // scrypt hash (src/lib/password.ts). Null for the same legacy accounts.
   passwordHash        String?
-  displayName         String
-  // displayName reduced to lower-case letters+digits — unique, so a name that has built a
-  // reputation can't be shadowed by "Fantasy Mike" vs "FantasyMike". See toNameKey().
-  nameKey             String               @unique
+  // The handle: unique, identity-critical, and what every byline shows. Changing it is
+  // meant to be deliberate — see the email-confirmation work in DESIGN_NOTES §11.
+  username            String
+  // username reduced to lower-case letters+digits — unique, so a name that has built a
+  // reputation can't be shadowed by "Fantasy Mike" vs "FantasyMike". See toUsernameKey().
+  usernameKey         String               @unique
+  // The friendly name, and deliberately NOT unique: two people may both call themselves
+  // "Big Dawg". Optional — an account with none is known by its username alone. It shows on
+  // the profile; bylines stay the username, so a non-unique name can never be used to
+  // pass yourself off as somebody else on a post.
+  displayName         String?
   // MODERATOR is granted by an admin. ADMIN is not stored: it's whoever's email is in the
   // ADMIN_EMAIL list (see src/lib/auth.ts), so it can never be granted from inside the app.
   role                UserRole             @default(USER)
@@ -48,6 +58,7 @@ model User {
   votes               Vote[]
   pollVotes           PollVote[]
   modTickets          ModTicket[]
+  contentFlags        ContentFlag[]
   modTicketComments   ModTicketComment[]
   // Social graph: `following` = rows where this user is the follower.
   following           Follow[]             @relation("Following")
@@ -58,6 +69,7 @@ model User {
   notificationRules   NotificationRule[]
   notifications       Notification[]
   passwordResets      PasswordReset[]
+  emailVerifications  EmailVerification[]
   leagueWinnerPicks   LeagueWinnerPick[]
   bracketVotes        BracketVote[]
   // Fantasy hosting (Decision §9): leagues this user runs, franchises this user owns.
@@ -177,6 +189,22 @@ model UserBadge {
 
 // A "forgot password" link. The emailed token is random; only its hash is stored. Single
 // use, short-lived. Consuming one also signs the user out everywhere else.
+/// Proof that someone can read the address on an account. Same shape as PasswordReset —
+/// a random token, only its hash stored, single-use, expiring — and it carries the address
+/// it was sent to, so confirming an old link can't verify an address changed since.
+model EmailVerification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email     String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
 model PasswordReset {
   id        String    @id @default(cuid())
   userId    String
@@ -870,6 +898,49 @@ model PlayerWeekStat {
 // The moderators' room: a private ticket board for mods and admins — how to handle a
 // situation, an idea for the site, a request for an admin's help. Invisible to everyone
 // else (page gate + every action checks canModerate).
+/// Something the language filter caught: either it was posted and a moderator should look
+/// (FLAGGED), or it was refused and the attempt is on record (BLOCKED). A moderator clearing
+/// an item *deletes* the row — this is a queue, not an archive — and deleting the post or
+/// suspending the author clears it too, since there's nothing left to review.
+model ContentFlag {
+  id        String            @id @default(cuid())
+  kind      ContentFlagKind
+  action    ContentFlagAction
+  /// The thread or comment it's about. Null for BLOCKED text, which was never stored, and
+  /// for profile fields, where the account itself is the subject.
+  targetId  String?
+  /// Where a moderator goes to look. Null when there's nothing to open.
+  path      String?
+  authorId  String?
+  author    User?             @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  /// What matched. Moderator-facing only; the author is never shown the word back.
+  terms     String[]
+  /// The text as written, so a blocked attempt can still be judged in context.
+  excerpt   String
+  /// What was refused, in a shape that can be posted after all: a moderator who decides the
+  /// filter was wrong reinstates it from here, since the post itself was never written.
+  /// Null for FLAGGED rows — that content is already live and needs no replay.
+  payload   Json?
+  createdAt DateTime          @default(now())
+
+  @@index([action, createdAt])
+  @@index([authorId])
+}
+
+enum ContentFlagKind {
+  THREAD
+  COMMENT
+  PROFILE
+  FANTASY
+}
+
+enum ContentFlagAction {
+  /// Posted, and queued for review.
+  FLAGGED
+  /// Refused, and queued as urgent.
+  BLOCKED
+}
+
 enum ModTicketStatus {
   OPEN
   RESOLVED

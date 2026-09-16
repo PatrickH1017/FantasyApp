@@ -965,21 +965,21 @@ export async function joinLeague(
 export async function invite(
   leagueId: string,
   invitedById: string,
-  target: { email: string } | { nameKey: string },
+  target: { email: string } | { usernameKey: string },
 ): Promise<ServiceResult<{ label: string }>> {
   let userId: string | null = null;
   let email: string | null = null;
   let label: string;
-  if ("nameKey" in target) {
-    const user = await prisma.user.findUnique({ where: { nameKey: target.nameKey }, select: { id: true, displayName: true } });
+  if ("usernameKey" in target) {
+    const user = await prisma.user.findUnique({ where: { usernameKey: target.usernameKey }, select: { id: true, username: true } });
     if (!user) return { ok: false, error: "No account with that name. Invite them by email instead." };
     userId = user.id;
-    label = user.displayName;
+    label = user.username;
   } else {
-    const user = await prisma.user.findUnique({ where: { email: target.email }, select: { id: true, displayName: true } });
+    const user = await prisma.user.findUnique({ where: { email: target.email }, select: { id: true, username: true } });
     userId = user?.id ?? null;
     email = user ? null : target.email;
-    label = user?.displayName ?? target.email;
+    label = user?.username ?? target.email;
   }
 
   if (userId) {
@@ -1073,11 +1073,11 @@ export async function setFranchiseOwner(teamId: string, ownerId: string | null):
   if (ownerId === team.ownerId) return { ok: true, team: team.name, owner: null };
   let ownerName: string | null = null;
   if (ownerId) {
-    const owner = await prisma.user.findUnique({ where: { id: ownerId }, select: { displayName: true, bannedAt: true } });
+    const owner = await prisma.user.findUnique({ where: { id: ownerId }, select: { username: true, bannedAt: true } });
     if (!owner || owner.bannedAt) return { ok: false, error: "That account can't own a team." };
     const elsewhere = await prisma.fantasyTeam.findFirst({ where: { leagueId: team.leagueId, ownerId }, select: { name: true } });
-    if (elsewhere) return { ok: false, error: `${owner.displayName} already owns ${elsewhere.name} in this league.` };
-    ownerName = owner.displayName;
+    if (elsewhere) return { ok: false, error: `${owner.username} already owns ${elsewhere.name} in this league.` };
+    ownerName = owner.username;
   }
   await prisma.fantasyTeam.update({ where: { id: teamId }, data: { ownerId } });
   if (ownerId) {

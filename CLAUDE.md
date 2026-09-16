@@ -29,7 +29,10 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   are documented in API.md; admin/moderation stay website-only.
 - `src/proxy.ts` must stay free of database/Prisma imports — it only touches the cookie.
   Cookie attributes live in `src/lib/session-cookie.ts` so proxy and auth.ts agree.
-- Display names are unique via `User.nameKey` = `toNameKey(displayName)`; passwords are
+- Two names per account: `User.username` is the unique handle (via `User.usernameKey` =
+  `toUsernameKey(username)`) and is what every byline shows; `User.displayName` is an
+  optional, deliberately non-unique friendly name that appears on the profile only. Never
+  put a display name in a byline — that's the impersonation route the split avoids. Passwords are
   scrypt hashes (`password.ts`); emails are stored lower-cased.
 - Reading never requires a session. Only Server Actions call `getCurrentUser()`.
 - Roles: `ADMIN` is derived from `ADMIN_EMAIL` (comma-separated list, never stored); `MODERATOR` is stored.

@@ -9,7 +9,10 @@ import { MAX_PINNED_THREADS } from "@/lib/validation";
 
 export type UserProfile = {
   id: string;
-  displayName: string;
+  /** The unique handle. Every byline shows this one. */
+  username: string;
+  /** The friendly name, shown above the handle on the profile. Null when they haven't set one. */
+  displayName: string | null;
   role: Role;
   badges: { badge: string; label: string; awardedAt: Date }[];
   /** The award badge this account wears next to its name, if any. */
@@ -42,6 +45,7 @@ export async function getUserProfile(
       where: { id: userId },
       select: {
         id: true,
+        username: true,
         displayName: true,
         email: true,
         role: true,
@@ -69,6 +73,7 @@ export async function getUserProfile(
 
   return {
     id: user.id,
+    username: user.username,
     displayName: user.displayName,
     role: resolveRole(user),
     badges: user.badges,
@@ -148,14 +153,14 @@ export async function listFollowingFeed(viewerId: string, limit = 8): Promise<Th
   return rows.map(toSummary);
 }
 
-export type UserSummary = { id: string; displayName: string; createdAt: Date };
+export type UserSummary = { id: string; username: string; createdAt: Date };
 
 export async function listFollowers(userId: string, limit = 100): Promise<UserSummary[]> {
   const rows = await prisma.follow.findMany({
     where: { followingId: userId },
     orderBy: { createdAt: "desc" },
     take: limit,
-    select: { follower: { select: { id: true, displayName: true, createdAt: true } } },
+    select: { follower: { select: { id: true, username: true, createdAt: true } } },
   });
   return rows.map((r) => r.follower);
 }
@@ -165,7 +170,7 @@ export async function listFollowing(userId: string, limit = 100): Promise<UserSu
     where: { followerId: userId },
     orderBy: { createdAt: "desc" },
     take: limit,
-    select: { following: { select: { id: true, displayName: true, createdAt: true } } },
+    select: { following: { select: { id: true, username: true, createdAt: true } } },
   });
   return rows.map((r) => r.following);
 }

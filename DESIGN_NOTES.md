@@ -1002,6 +1002,129 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
 
 **HIGH**
 
+- **A profanity/bad-language filter — built 2026-09-14.** Two tiers, mild bar, local word
+  list, and a queue in the mod room. What shipped, against what was asked:
+  - **Detection:** `src/lib/moderation/language.ts` (pure, 10 tests) wraps `obscenity`
+    (MIT, zero dependencies, ~240k weekly downloads, last published Jan 2026) with its
+    recommended transformers. Three outcomes, not two: **allow** (nothing recorded),
+    **flag** (posts, queued), **block** (refused, queued as urgent).
+  - **The mild bar, concretely.** Ordinary swearing and crude words are in the library's
+    list but are *ignored outright* — "what a shit call", "you bastard", "I'm going to kill
+    you this week" all post untouched and leave no trace. Only two short lists act: hate
+    slurs block, and `negro`/`retard`/`spastic`/`cunt`/`rape` flag. Both lists are named
+    constants at the top of the module — retuning is editing one array, not rewriting logic.
+  - **Threats:** five tight patterns (`kys`, "kill yourself", "I know where you live",
+    "hope you die", "kill your family"), deliberately narrow so fantasy trash talk never
+    trips them. This is the honest half-measure the note predicted: a word list can't read
+    intent, and these catch only the blatant phrasings. Nothing here calls a paid API.
+  - **Applies to** thread title + body, comment body, display name (at sign-up *and* at
+    profile edit), bio, and fantasy league/franchise names.
+  - **Auto-ban: no — and that answers the open question the note left.** Blocking refuses
+    the post and queues it; the ban stays a moderator pressing the button. That was the
+    note's own safer default, and nothing in the app auto-punishes anyone today.
+  - **The queue lives in the mod room** (`/mods?show=flagged`), a third tab beside Open and
+    Resolved, where **every moderator** sees it — owner's call 2026-09-16, moved there from
+    `/mods/staff`, which is admin-only and would have hidden it from the people who work it.
+    `/mods/staff` is back to exactly what it was.
+  - **Each item carries the answers a moderator actually has** (owner request, 2026-09-16),
+    each behind the in-app confirm rather than a browser dialog: **Delete post/comment**,
+    **Suspend author**, **Post it anyway**, and **No action needed**. Delete and Suspend
+    reuse the existing `deleteThread`/`deleteComment`/`setBanned` actions and their
+    permission checks, and each button only appears when that actor may actually do it —
+    no Suspend on yourself, no Delete on something that was never written.
+  - **"Post it anyway" needed a schema decision.** A refused post doesn't exist, so
+    reinstating it means replaying it: `ContentFlag.payload` keeps the exact input (title,
+    body, player tags — or thread, parent, body) and `reinstateFlagged()` writes it **as the
+    original author**, skipping the filter (that's the point) and the posting cooldown (the
+    author isn't the one posting). The queue row is deleted after. Rows created before this
+    column existed simply don't offer the button.
+  - **Clearing removes the row**, as decided, and deleting the content clears its flag with
+    it — `clearFlagsForTargets()` runs inside the delete actions.
+  - Verified end to end against throwaway accounts: trash talk posts with an empty queue; a
+    slur is refused with the post genuinely never written; a flagged post goes up and
+    appears in the queue with a working link; deleting it clears the flag; reinstating a
+    refused comment writes it under its author and clears the queue; and a plain USER
+    calling the reinstate action directly changes nothing.
+  - Original ask and reasoning, kept as the record: this means
+  content moderation, not multi-language/i18n support).** No filtering of any kind exists
+  today; `src/lib/validation.ts` only checks length and character-set (`displayNameSchema`,
+  the thread/comment/bio schemas), never word content.
+  - **Where it needs to apply:** display name (username, see the item below), bio, thread
+    title/body, comment body, and fantasy league/team names — anywhere free text is
+    user-authored and shown to other people.
+  - **Approach — revised 2026-09-15, it's two-tier, not one flat reject:** most hits
+    should **flag, not block** — the post/comment still goes through, but gets queued for
+    a moderator to look at, rather than auto-punishing the author. **Only a select short
+    list of the most severe words, or a detected threat, should actually stop the post
+    and escalate** — the owner was explicit this is about not getting people auto-banned
+    over ordinary flagged language. Concretely:
+    - **Tier 1 (most of the severe word-list hits): let it post, flag it.** Write a row
+      to a new flagged-content queue (thread/comment id, matched term(s), timestamp) —
+      **surfaced as a new tab on `/mods/staff`** (per the owner — that page already lists
+      staff and already lives behind the same admin/mod gate, so this reuses an existing,
+      already-restricted surface rather than building a new one). A moderator reviews and
+      decides — delete, warn, or ban through the *existing* human-driven `setBanned`/
+      `BanToggle` action. Nothing here should auto-ban on its own for a Tier 1 hit.
+    - **Tier 2 (the select severe list, or a detected threat pattern): reject the post
+      outright** (same validation-error UX as everywhere else in the app — `"That name is
+      taken."`-style, not silent) **and land it in the same flagged-content tab as
+      urgent**, since blocking the post doesn't remove the need for a human to actually
+      look at someone making threats. **Open question, don't silently decide either way:
+      should Tier 2 ever auto-ban, or does every ban still go through a moderator
+      clicking "Suspend account" like today?** Every ban in this app right now is
+      human-triggered — no auto-ban precedent exists anywhere in the codebase. Auto-
+      banning on a word-list/pattern match risks wrongfully suspending someone on a false
+      positive with no human in the loop; the safer default is reject-and-urgently-flag,
+      leaving the actual ban decision human, but that's the owner's call to confirm, not
+      something to assume.
+    - This is, in effect, the "moderation queue" already named as future work in §6
+      ("Not yet: an audit log of moderator actions and a moderation queue") — scoped
+      specifically to language-filter flags rather than built as a fully general system.
+      Treat this as pulling that item forward, partially, rather than a wholly separate
+      feature.
+    - Hook the detection itself in the same place length limits already live: a shared
+      check in `validation.ts`, so it's consistent across every field it applies to
+      rather than reimplemented per form; the flag-vs-reject branching and the queue
+      write happen in the actions/services layer that calls it, not in validation itself.
+    - **A cleared flag is removed, not archived-in-place** — once a moderator has looked
+      at a queued item and decided no action is needed, it comes off the tab rather than
+      sitting there marked "cleared." Mirrors the existing mod-room ticket pattern
+      (`ModTicket`, "any mod can resolve or reopen," §6) more than it needs a new
+      convention — reuse that resolve action/shape rather than inventing a second one.
+      Content the moderator *does* act on (delete the post, ban the author) naturally
+      clears too, since the flagged item it pointed at is gone or the account is banned.
+  - **Keep the actual filtering local, no paid API.** A word-list-based npm package (e.g.
+    `obscenity` or similar — check current maintenance before picking one, package health
+    drifts) runs in-process with no external calls, no latency, no per-request cost —
+    consistent with every other "no money spent" call in this project. A cloud moderation
+    API (OpenAI's moderation endpoint, Perspective API, etc.) is more capable but is
+    exactly the kind of ongoing external cost this project has repeatedly avoided; not
+    worth it for this.
+  - **Be honest about the limits, and tune deliberately rather than trust the default
+    list blindly:** word-list filters have real, well-known failure modes — false
+    positives on innocent words that merely contain a filtered substring (the classic
+    "Scunthorpe problem"), and false negatives from leetspeak/spacing tricks
+    (`sh1t`, `s h i t`).
+  - **Decided 2026-09-15: mild, not strict — the bar is serious disrespect or threats,
+    not ordinary swearing or fantasy-football trash talk.** Concretely: most word-list
+    libraries (`obscenity` included) ship with severity tiers rather than one flat
+    "profanity" bucket — configure it to only act on the severe tier (slurs, severe
+    harassment language), leaving mild profanity and crude team/league names alone
+    entirely. This resolves the trash-talk-culture tension from the original draft of
+    this note in the owner's favor: casual crudeness is fine, only the serious stuff
+    gets blocked.
+  - **One honest limitation worth flagging before this gets built, not after: a
+    word list is genuinely bad at catching "threats" specifically.** A threat
+    ("I know where you live," "I'll find you") usually contains no individually
+    "bad" word at all — it's the phrasing/intent that's the problem, not vocabulary,
+    which a word-list filter fundamentally can't see. Word-list filtering covers the
+    "serious disrespect" half of this ask well (slurs, severe harassment terms); the
+    "threats" half really needs a smarter classifier to catch reliably — a moderation
+    API (e.g. OpenAI's moderation endpoint, which has a free tier at this app's scale)
+    rather than a local library. Worth deciding explicitly whether to accept that gap
+    (ship the local filter, rely on human reporting/moderator action for actual threats,
+    same as today) or bring in a classifier for that specific case — not something to
+    silently pick either way.
 - **Notifications on mobile.** As submitted this is ambiguous between two very different
   jobs — flag this with the owner before starting: (a) the existing in-app 🔔 inbox
   (`/notifications`, the header bell) doesn't render or behave well on a phone screen, a
@@ -1055,6 +1178,102 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
       iPhone. The techniques above get it very close for a content-and-forms app like
       this one; "indistinguishable from native on iPhone specifically" is not a
       realistic bar and isn't worth spending time chasing.
+- **Username / display name split — built 2026-09-14, per the correction below.**
+  - **The column rename happened, and no name was lost.** `displayName` → `username`,
+    `nameKey` → `usernameKey`, with a new nullable, non-unique `displayName` for the
+    friendly name. The migration is **hand-written** (`20260914223141_username_and_display_name`)
+    because `prisma migrate diff` can't see a rename — it would have dropped the column and
+    added an empty one, erasing all seven accounts' names. `ALTER TABLE … RENAME COLUMN`
+    keeps the data; verified before and after, and the unique index came across (a
+    look-alike insert is still refused at the database).
+  - **Bylines show the username — owner's call, asked before building.** So nothing about
+    posts, comments, search or fantasy invites changed visually: 203 references were renamed
+    mechanically and the byline shape is untouched. The impersonation risk that a non-unique
+    name in a byline would create is the reason it was worth asking rather than assuming.
+  - **The profile leads with the display name and puts `@username` underneath it** (owner's
+    layout). An account with no display name shows its username alone, with no stray `@`
+    line, and the tab title follows the same rule.
+  - **The editor now has both**, each saying what it's for: display name ("what you'd like
+    to be called… doesn't have to be unique, leaving it empty means you go by your
+    username") and username ("yours alone, and what every post you make is signed with").
+    Both are screened by the language filter; only the username has uniqueness and a
+    character rule.
+  - **`/api/v1/auth/sign-up` now takes `username`, not `displayName`** — a breaking change
+    to a contract nothing consumes yet (the Expo app is unbuilt), which is why it was worth
+    doing now rather than after something depends on it. API.md is updated.
+  - Still open, unchanged by this: **requiring a confirmation email before a username change
+    takes effect.** The email-confirmation groundwork it needs now exists (see the item
+    above), and the "accounts with no email" question it was blocked on turned out to be
+    empty — all seven accounts have an address — so the rule can simply be "confirm your
+    email first", which is what the finish-setup warning already asks for.
+
+- **Correction 2026-09-16 — username and display name are two different things, not one
+  field with a relabeled tag.** The 2026-09-14 pass below did a pure label swap (every
+  "display name" string now reads "username," same single column underneath) — that
+  undershoots what was actually meant. The real shape:
+  - **Username**: unique, stable, the identity-critical handle. This is what the
+    existing `displayName`/`nameKey` pair already is today, mechanically — keep its
+    uniqueness and layer the still-open email-verification-on-change work (below) onto
+    *this* field specifically.
+  - **Display name**: a separate, **not unique** (confirmed by the owner explicitly —
+    two people can share one), freely-changeable friendly name. This doesn't exist as
+    its own concept yet — the 2026-09-14 label pass replaced every "display name"
+    surface with "username" rather than keeping both around, so this needs to come back
+    as a genuinely new field, not be recovered from what's there today.
+  - **Naming collision this creates, worth resolving deliberately rather than
+    stumbling into:** the existing schema column is literally called `displayName`, and
+    it's about to conceptually *be* "username," while a **new**, separate column is
+    needed for the actual "display name" concept. Keeping the old column named
+    `displayName` once both exist would mean a field called `displayName` holds the
+    username, and the real display name lives somewhere else with some other name —
+    confusing for anyone reading the code later. Given the situation changed from "just
+    a label" to "two real, differently-behaved fields," this is the moment to actually
+    rename the column (`displayName` → `username`, `nameKey` → `usernameKey`) rather than
+    compound the mismatch, and add a new `displayName` (or `nickname`) column for the
+    genuinely new concept.
+  - **Open question, not decided here: which one shows primarily in bylines, threads,
+    and comments — username or display name?** Common precedent (Discord, X) shows the
+    friendly display name prominently with the unique handle secondary/on the profile
+    only; this app could go either way. Worth an explicit call before building the byline
+    rendering, not an assumption.
+  - **Still to build regardless: requiring a confirmation email before a *username*
+    change takes effect**, modelled on `PasswordReset`. It needs an owner decision first,
+    which is why it wasn't guessed at: an account with no email (the pre-password
+    accounts from §1) can't be sent a confirmation, so either a username change is
+    refused until they finish setup, or those accounts keep changing instantly. Display
+    name changes, being lower-stakes and non-unique, presumably stay instant like
+    avatar/bio do today — no verification needed there.
+
+  The original note's own text, kept for the rest of the detail on the verification flow
+  (now read "username" everywhere it says "name," per the correction above):
+  - **Uniqueness is already there — nothing to build.** `User.nameKey` is a unique column
+    (`prisma/schema.prisma:30`), enforced on both sign-up and the existing profile-edit
+    action with a clear error ("That name is taken."). This requirement is already met.
+  - **The label rename is cosmetic, one line:** `src/components/ProfileCard.tsx:34`,
+    `<span>Display name</span>` → "Username." Check for the same string elsewhere (the
+    sign-up form, profile page labels) rather than assuming this is the only spot.
+  - **Email verification on change is genuinely new — there's no such flow today.**
+    `updateProfile()` (`src/lib/actions/auth.ts:84-113`) currently changes the name
+    **immediately**, no confirmation of any kind, alongside avatar/bio in the same
+    action. The owner's ask is specifically about the *name* — avatar/bio should stay
+    instant; only a username change should require confirming via an emailed link before
+    it takes effect. That means splitting `updateProfile()`: avatar/bio apply right away
+    as they do now, a name change instead creates a pending change and emails a
+    confirmation link, applying only once clicked. Model this on the existing
+    `PasswordReset` pattern (`prisma/schema.prisma`, `src/lib/actions/password-reset.ts`)
+    rather than inventing a new one — same shape: a random token, only its hash stored,
+    single-use, expiring, sent through `src/lib/mailer.ts`. A `PendingNameChange` table
+    (or similar) holding the requested new name + token hash + expiry is the natural
+    fit; re-check the name's still available at confirm-time too, not just at request
+    time, since someone else could take it during the wait.
+  - **Two edge cases worth deciding, not just building around silently:** accounts that
+    predate email/password (nudged to "finish setup," per Decision §1) have no verified
+    email to send a confirmation to — probably means requiring email setup first before
+    a username change is allowed, but that's a product call, not just an implementation
+    detail. Also worth considering a cooldown on repeat name changes (same spirit as the
+    existing post/comment cooldowns) so verified changes can't be used to launder
+    identity quickly — not requested, just flagging it as the kind of thing worth a
+    decision rather than an oversight.
 
 **Moderate**
 
@@ -1144,6 +1363,14 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   `threadSelect()`'s author mapping (line 122) and `getThread()`'s comment mapping (line
   272) already call — add `avatarUrl` to its generic constraint and select clause once,
   every thread row and every comment byline gets it.
+  **Update 2026-09-16: bylines are done — and the header now has it too, built
+  2026-09-14.** `SessionUser` carries `avatarUrl`, so the header shows the picture without
+  a second query: on desktop it sits inside the username link, and on a phone it replaces
+  the bare hamburger on the menu trigger and appears again beside the name inside the menu.
+  Checked at 375px — no overflow, which is the failure mode that header row has had before.
+  The original note: `UserMenu.tsx` shows `user.displayName` + `RoleBadge` (lines 73, 132) with no
+  avatar at all. Owner request: the profile picture should sit top-right next to the
+  username there too, for consistency with everywhere else it now appears.
 - **The tagged player's own photo next to their name on a post (owner request,
   2026-09-14).** Different from the item above — this is the *player's* headshot (already
   exists, `Player.photoUrl`), not the *author's*. The spot is `ThreadMeta`'s "in ⟨player⟩"
@@ -1612,12 +1839,13 @@ an account decision, not a rename.
 **Decided 2026-09-15: yes, it moves — `NEXT_PUBLIC_CONTACT_EMAIL` becomes
 `waivertag@gmail.com`.** This one isn't in local `.env` at all (checked — it's set only
 in Vercel's Environment Variables, never mirrored locally), so update it there directly.
-One thing worth flagging since it's easy to get bitten by: `NEXT_PUBLIC_*` variables are
-baked in at **build time**, not read live like the server-only ones — saving the new
-value in Vercel's dashboard does nothing on its own until the *next* deployment actually
-runs. Update it before the rebrand's own deploy goes out (or trigger one more afterward)
-rather than treating it as a separate, later step — otherwise the contact page will keep
-showing the old address even though the rest of the site has already rebranded.
+**Timing: bundle this with tomorrow's domain/email work, not today's rebrand deploy —
+the owner said explicitly this doesn't need doing right now.** One thing worth flagging
+for whenever it does happen, since it's easy to get bitten by: `NEXT_PUBLIC_*` variables
+are baked in at **build time**, not read live like the server-only ones, so saving the
+new value in Vercel's dashboard does nothing until the *next* deployment actually runs —
+set it before triggering tomorrow's deploy, not after, or the contact page will keep
+showing the old address until yet another deploy goes out.
 
 A final case-insensitive re-grep was run: every remaining "league winner"/"league-winner"
 hit belongs to the game, and no "LeagueWinner" remains outside the quotes in this section.
@@ -1697,6 +1925,141 @@ case-insensitively for "leaguewinner"/"league winner" (excluding `node_modules`,
 strong starting map, not a final one.** A rename this size deserves a final
 case-insensitive re-grep after the pass to confirm nothing brand-related got missed and
 nothing game-related got wrongly touched, rather than trusting this list alone.
+
+### 14. Moments, Team pages, and a real Team entity (owner request, 2026-09-16) — planning only, nothing built
+
+**Vision, in the owner's own words: "almost as if Reddit, Twitter, and Sleeper had a
+baby."** Reddit is already the shape of Threads (long-form, upvoted, discussed). Twitter
+is the shape of the new "Moments" concept below (short, quick, live-reaction posts).
+Sleeper is the shape of the Team-centric asks (favorite teams, team pages, team-tagged
+posts) — treating an NFL team as a followable, page-having thing the way a fantasy app
+treats your roster, not just a label on a player. Keep that framing in mind for tone —
+this is about adding two new *dimensions* (quick reactions, teams) to a site that's so
+far been entirely thread-and-player shaped, not just more thread features.
+
+**The one foundational decision underneath most of this: a real `Team` entity needs to
+exist.** Today, `Player.team` is just a plain string (a Sleeper abbreviation like `"SF"`),
+and `TEAM_NAMES` (`src/lib/teams.ts`) is a static abbreviation → full-name lookup object —
+there is no `Team` row anywhere to attach a favorite, a tag, or a season's worth of
+discussion to. Favorite teams, team pages, team-tagged posts, and team-season discussion
+threads all need *something* to foreign-key against. Recommend a real `Team` model
+(id = the Sleeper abbreviation, so `Player.team` can eventually reference it directly;
+name/conference/division seeded once from the existing `TEAM_NAMES` map, which becomes
+the seed data rather than the live source of truth). This is the single biggest
+underlying change in this whole request — worth calling out on its own rather than
+letting it get lost inside four separate-sounding feature asks.
+
+**Team pages — "similar to a player['s]" (the owner's own words).** A permanent page per
+team, the same structural idea as `/players/[playerId]`: header (logo/colors, name,
+record if available), an injury-report-style roster list (tracked players where
+`Player.team` matches, reusing the existing player-list rendering), and a discussion feed
+scoped to that team — mirroring how a player page is "the player's info + the player's
+threads" today, just one level up.
+
+**Update 2026-09-16 — a team page also needs its own News & Injury section, same idea
+as the homepage's.** Not a new content pipeline: reuse `listRecentOfficialThreads()`
+(§8, `src/lib/queries/threads.ts`) with an added team filter — official
+injury/clearance/team-change/headline threads where any tagged player's `Player.team`
+matches, same seed-kind filtering already built, just scoped down from "every tracked
+player" to "this team's roster." One real wrinkle worth designing for up front rather
+than discovering later: a **team-change** seed (a player signing/traded/released,
+`buildTeamChangeSeed` in `src/lib/sync/seeds.ts`) is news for *both* the team a player is
+leaving and the team they're joining — that thread should get tagged with both teams
+(using the multi-team tagging from the item below), not just whichever team happens to
+be current when the seed is created, or the losing team's fans never see it in their
+team's feed.
+
+**Future consideration, explicitly not for now — the owner wants teams to eventually be
+able to "make their own profiles."** Not scoped or designed here, just flagged so the
+foundation doesn't get built in a way that forecloses it: today, a Team page (like a
+Player page) is entirely derived/read-only — nobody "owns" it. The owner's future idea
+implies a verified team (or team-authorized person) could eventually claim and actively
+manage a team's profile — custom bio/branding, official posts distinct from community
+discussion — which is closer to a claimable business page than a wiki-style info page.
+When that's actually designed, the natural mechanism already has a precedent in this
+codebase: the admin-granted distinction pattern from §11 (Analyst/Celebrity/Influencer —
+an admin grants a status to a specific account) extends naturally to "admin verifies this
+account as the official manager of Team X." Nothing to build now — just don't design the
+`Team` model as unchangeably read-only when this is on the eventual roadmap.
+
+**Official team thread discussion, with a timeline per season.** Not a single eternal
+thread — organized by season, browsable back through past ones, the same shape the
+fantasy-hosting side already uses for `FantasyLeagueSeason`. Cheapest path: reuse the
+existing seeded-thread machinery rather than inventing a new model — one auto-created,
+`isSystemSeeded` official discussion thread per team per year, idempotent via a `seedKey`
+exactly like the existing per-player "intro" thread (`buildIntroSeed`,
+`src/lib/sync/seeds.ts`), e.g. `team-season:<teamId>:<year>`. The "timeline" is just that
+team's list of these threads across years, newest first — doesn't need a bespoke
+timeline UI component, a season picker like the one already built for `/fantasy/{league}`
+would do.
+
+**Team tag for posts/Moments.** Lets a post be *about* a team broadly, not tied to a
+specific player — distinct from and additional to the existing player-tagging
+(`thread.players`, plural, already supports tagging several players per post).
+Recommend mirroring that exact pattern for teams (`thread.teams`, one or more) for
+consistency rather than inventing a different tagging shape for teams vs. players. This
+is also what makes a team page's discussion feed possible to query — "everything tagged
+with this team," same idea as a player page's feed today.
+
+**Favorite teams.** A lighter version of the existing player watchlist (`RosterEntry`) —
+`FavoriteTeam` (or similar), `userId` + `teamId`, no cap needed the way rosters are capped
+at 30, since realistically nobody has more than a handful of teams they actually care
+about. Feeds team pages/personalization the same way rostered players already feed
+"Your team" on the homepage — a natural pairing, not explicitly requested for the
+homepage yet, but worth having in mind as the obvious next step once it exists.
+
+**Highlight tag, for posts and Moments.** A simple label a poster chooses at
+creation — not a media-upload feature. "Post a highlight/video of a play" almost
+certainly means pasting a link (a clip, a tweet, a YouTube link) into the body the way
+any link works in a post today, with the tag just marking "this one's a highlight" for
+display (a badge/pill, similar visual treatment to the existing seed-kind flair pills)
+and eventual filtering. Don't read this as "build video hosting" — that's a much bigger,
+unrequested feature; keep it to a label.
+
+**Moments — the new content type, and the UI restructure it implies.**
+- **What it is:** short, quick, fun reactions to live plays — Twitter-shaped, not
+  Reddit-shaped. The clearest structural difference from a Thread: a Moment likely has
+  **no title**, just body text (a Thread requires one today). Voting, comments, and both
+  new tags (Highlight, Team) still apply to a Moment the same way they apply to a Thread.
+- **Recommend extending `Thread` rather than building a fully parallel model** — a Moment
+  overlaps almost entirely with what a Thread already is (author, votes, comments,
+  tagging, moderation) except for the title requirement and probably a tighter length
+  cap. A `postType` column (or a boolean) with `title` made nullable keeps one set of
+  infrastructure (`threadSelect()`/`toSummary()`, already the shared choke point every
+  list goes through) rather than duplicating voting/commenting/tagging machinery in a
+  second model. A fully separate model is defensible if Moments diverge further later
+  (media attachments, a different UI card shape) — flagging the reuse path as the
+  recommendation, not a mandate.
+- **The tab UI, per the owner's own refinement of the idea (worth preserving verbatim
+  reasoning, this took a couple of passes to land on) — clarified 2026-09-16 as a
+  mobile-specific design, not necessarily desktop's too.** The owner realized after the
+  fact that the compact three-button version below was really aimed at phone width,
+  where a flat five-plus-option tab row (about to grow further with Moments' own sort
+  options on top of Threads') stops fitting. **What desktop should look like instead is
+  genuinely undecided — "we'll see," the owner's own words, not a decision to fill in.**
+  Desktop has the horizontal room a flat row doesn't need to compromise on; don't assume
+  it should copy the compact mobile pattern just because that's what's written down, and
+  don't invent a desktop-specific alternative here either — ask, or treat it as a
+  separate small design pass once Moments exists to actually look at. The mobile design
+  itself, worth keeping as specified: three controls — **Button A "Threads"**,
+  **Button B "Moments"** — the primary content-type switch — and a small **Button C**, a
+  dropdown holding the *sort* options, contextual to whichever of A/B is active:
+  - Threads selected → Button C offers what the tab row already has today: Top posts,
+    Recent, News & Injury, Top matches (`homePostsTabSchema`,
+    `src/lib/validation.ts:147`, currently `top | recent | news | matches | following`).
+  - Moments selected → Button C offers Recent, Top moments, **and Following** — News &
+    Injury (official seeded content is a Thread concept) and Top matches (fantasy-game
+    highlights, also Thread-side) are the only two that drop out, since neither has a
+    Moments equivalent.
+  - **Decided 2026-09-16: Following lives in both dropdowns, independently.** Threads
+    keeps its own Following filter exactly as today; Moments gets a *separate* Following
+    option in its own dropdown — following the same person surfaces their Threads under
+    one tab and their Moments under the other, rather than one shared "Following" mixing
+    both content types together in one list.
+- This restructures, rather than simply adds to, the current homepage posts-tab area
+  (§11's "fold following into tabs" item and the existing `homePostsTabSchema` both
+  predate Moments — revisit them together rather than building Moments as a bolt-on
+  after the fact, since the tab-row shape itself is changing.
 
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
@@ -1884,3 +2247,7 @@ Practical checklist for that Sunday:
    (the owner is moving domains separately, on his own timeline). The doc includes a
    starting map of every file that needs a look, sorted into brand-vs-game, but flags
    itself as not exhaustively verified — re-grep after the pass to confirm completeness.
+10. **Moments, Team pages, and a real Team entity.** Planning only — see §14. The big
+    underlying piece is introducing an actual `Team` model where today there's only a
+    string; Moments is a new Twitter-shaped content type alongside Threads, with its own
+    independent "Following" filter in each tab's sort dropdown (decided 2026-09-16).

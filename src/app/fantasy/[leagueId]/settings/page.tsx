@@ -68,7 +68,7 @@ export default async function LeagueSettingsPage({ params }: Props) {
                     <span className="min-w-0 flex-1">
                       {i.user ? (
                         <Link href={`/u/${i.user.id}`} className="font-medium hover:underline">
-                          {i.user.displayName}
+                          {i.user.username}
                         </Link>
                       ) : (
                         <span className="font-medium">{i.email}</span>

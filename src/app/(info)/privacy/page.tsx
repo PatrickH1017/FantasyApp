@@ -15,13 +15,13 @@ export default function PrivacyPage() {
       <h2>What we store</h2>
       <ul>
         <li>
-          <strong>Account:</strong> your display name, email address, and a hashed password.
+          <strong>Account:</strong> your username, email address, and a hashed password.
           The email is used only to sign you in (and, later, for password resets and any
           alerts you opt into).
         </li>
         <li>
           <strong>What you post:</strong> threads, comments, and votes, shown publicly under
-          your display name.
+          your username.
         </li>
         <li>
           <strong>Your team and alerts:</strong> the players you add and the alert rules you

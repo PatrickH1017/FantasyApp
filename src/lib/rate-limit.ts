@@ -35,5 +35,7 @@ export const LIMITS = {
   signInPerIp: { limit: 30, windowMs: 15 * 60_000 },
   signUpPerIp: { limit: 5, windowMs: 60 * 60_000 },
   resetPerEmail: { limit: 3, windowMs: 60 * 60_000 },
+  verifyPerEmail: { limit: 5, windowMs: 60 * 60_000 },
+  verifyPerIp: { limit: 10, windowMs: 60 * 60_000 },
   resetPerIp: { limit: 10, windowMs: 60 * 60_000 },
 } as const;

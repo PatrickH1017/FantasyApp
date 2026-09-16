@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { displayNameSchema, safeNextPath, threadSortSchema, topWindowSchema } from "./validation";
+import { accountSetupGap, usernameSchema, safeNextPath, threadSortSchema, topWindowSchema } from "./validation";
 
-describe("displayNameSchema", () => {
+describe("usernameSchema", () => {
   it("accepts ordinary names and trims whitespace", () => {
-    expect(displayNameSchema.parse("  Mike_R  ")).toBe("Mike_R");
-    expect(displayNameSchema.parse("O'Brien")).toBe("O'Brien");
+    expect(usernameSchema.parse("  Mike_R  ")).toBe("Mike_R");
+    expect(usernameSchema.parse("O'Brien")).toBe("O'Brien");
   });
 
   it("rejects too short, too long, and markup", () => {
-    expect(displayNameSchema.safeParse("a").success).toBe(false);
-    expect(displayNameSchema.safeParse("x".repeat(25)).success).toBe(false);
-    expect(displayNameSchema.safeParse("<script>").success).toBe(false);
+    expect(usernameSchema.safeParse("a").success).toBe(false);
+    expect(usernameSchema.safeParse("x".repeat(25)).success).toBe(false);
+    expect(usernameSchema.safeParse("<script>").success).toBe(false);
   });
 });
 
@@ -32,13 +32,33 @@ describe("sort params", () => {
   });
 });
 
-describe("toNameKey", () => {
+describe("toUsernameKey", () => {
   it("collapses case, spacing and punctuation look-alikes to one key", async () => {
-    const { toNameKey } = await import("./validation");
-    expect(toNameKey("Mike")).toBe("mike");
-    expect(toNameKey("  Fantasy   Mike ")).toBe("fantasymike");
-    expect(toNameKey("FantasyMike")).toBe("fantasymike");
-    expect(toNameKey("fantasy_mike")).toBe("fantasymike");
-    expect(toNameKey("Fantasy.Mike")).toBe(toNameKey("fantasy-mike"));
+    const { toUsernameKey } = await import("./validation");
+    expect(toUsernameKey("Mike")).toBe("mike");
+    expect(toUsernameKey("  Fantasy   Mike ")).toBe("fantasymike");
+    expect(toUsernameKey("FantasyMike")).toBe("fantasymike");
+    expect(toUsernameKey("fantasy_mike")).toBe("fantasymike");
+    expect(toUsernameKey("Fantasy.Mike")).toBe(toUsernameKey("fantasy-mike"));
+  });
+});
+
+describe("accountSetupGap", () => {
+  const done = { email: "a@b.com", hasPassword: true, emailVerifiedAt: new Date() };
+
+  it("says nothing is missing for a finished account", () => {
+    expect(accountSetupGap(done)).toBeNull();
+  });
+
+  it("asks for the email first — nothing else matters without one", () => {
+    expect(accountSetupGap({ ...done, email: null, hasPassword: false, emailVerifiedAt: null })).toBe("email");
+  });
+
+  it("then the password", () => {
+    expect(accountSetupGap({ ...done, hasPassword: false, emailVerifiedAt: null })).toBe("password");
+  });
+
+  it("then the confirmation", () => {
+    expect(accountSetupGap({ ...done, emailVerifiedAt: null })).toBe("confirm");
   });
 });

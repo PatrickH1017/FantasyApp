@@ -74,7 +74,7 @@ export default async function RecapPage({ params }: Props) {
               </Link>
               <div className="text-sm text-muted">
                 {recordLabel(champion)} · {pointsLabel(champion.pointsFor)} points
-                {champion.owner && ` · ${champion.owner.displayName}`}
+                {champion.owner && ` · ${champion.owner.username}`}
               </div>
             </div>
           </div>

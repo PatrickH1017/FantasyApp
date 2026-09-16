@@ -51,13 +51,13 @@ export type LeagueView = {
   isPublic: boolean;
   openJoin: boolean;
   maxTeams: number;
-  commissioner: { id: string; displayName: string };
+  commissioner: { id: string; username: string };
   slots: { qbSlots: number; rbSlots: number; wrSlots: number; teSlots: number; flexSlots: number; kSlots: number; defSlots: number; benchSlots: number; irSlots: number };
   regularSeasonWeeks: number;
   playoffTeams: number;
   playoffWeeks: number;
   rules: ScoringRules;
-  teams: { id: string; name: string; logo: string | null; logoColor: string | null; owner: { id: string; displayName: string } | null }[];
+  teams: { id: string; name: string; logo: string | null; logoColor: string | null; owner: { id: string; username: string } | null }[];
   seasons: { id: string; year: number; status: string; imported: boolean; importedFrom: string | null }[];
 };
 
@@ -65,9 +65,9 @@ export async function getLeague(leagueId: string): Promise<LeagueView | null> {
   const l = await prisma.fantasyLeague.findUnique({
     where: { id: leagueId },
     include: {
-      commissioner: { select: { id: true, displayName: true } },
+      commissioner: { select: { id: true, username: true } },
       scoringRules: true,
-      teams: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, logo: true, logoColor: true, owner: { select: { id: true, displayName: true } } } },
+      teams: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, logo: true, logoColor: true, owner: { select: { id: true, username: true } } } },
       seasons: { orderBy: { year: "desc" }, select: { id: true, year: true, status: true, imported: true, importedFrom: true } },
     },
   });
@@ -94,7 +94,7 @@ export type TeamSeasonView = {
   id: string;
   teamId: string;
   name: string;
-  owner: { id: string; displayName: string } | null;
+  owner: { id: string; username: string } | null;
   /** Null only in imported seasons: N/A. */
   wins: number | null;
   losses: number | null;
@@ -153,7 +153,7 @@ const teamSeasonSelect = {
   madePlayoffs: true,
   isChampion: true,
   autoPilot: true,
-  team: { select: { logo: true, logoColor: true, owner: { select: { id: true, displayName: true } } } },
+  team: { select: { logo: true, logoColor: true, owner: { select: { id: true, username: true } } } },
 } as const;
 
 export async function getSeason(leagueId: string, year: number): Promise<SeasonView | null> {
@@ -252,7 +252,7 @@ export async function getTeamRoster(teamSeasonId: string): Promise<TeamRoster | 
 export type FranchiseHistory = {
   teamId: string;
   name: string;
-  owner: { id: string; displayName: string } | null;
+  owner: { id: string; username: string } | null;
   seasons: number;
   /** Sums over the seasons where the figure is known. */
   wins: number;
@@ -283,7 +283,7 @@ export type LeagueHistory = {
 /** Everything the "history" page derives across every season of a league. */
 export async function getLeagueHistory(leagueId: string): Promise<LeagueHistory> {
   const [teams, seasons] = await Promise.all([
-    prisma.fantasyTeam.findMany({ where: { leagueId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, owner: { select: { id: true, displayName: true } } } }),
+    prisma.fantasyTeam.findMany({ where: { leagueId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, owner: { select: { id: true, username: true } } } }),
     prisma.fantasyLeagueSeason.findMany({
       where: { leagueId, status: { in: ["IN_SEASON", "PLAYOFFS", "COMPLETE"] } },
       orderBy: { year: "asc" },
@@ -377,20 +377,20 @@ export async function getLeagueHistory(leagueId: string): Promise<LeagueHistory>
 export type JoinableLeague = {
   id: string;
   name: string;
-  commissioner: { id: string; displayName: string };
+  commissioner: { id: string; username: string };
   scoring: string;
   teamCount: number;
   maxTeams: number;
   openSpots: number;
   /** Set on the Invited tab: who asked you. */
-  invitedBy?: { id: string; displayName: string };
+  invitedBy?: { id: string; username: string };
 };
 
 const joinableSelect = {
   id: true,
   name: true,
   maxTeams: true,
-  commissioner: { select: { id: true, displayName: true } },
+  commissioner: { select: { id: true, username: true } },
   scoringRules: { select: { statKey: true, points: true } },
   teams: { select: { ownerId: true } },
 } as const;
@@ -399,7 +399,7 @@ function toJoinable(l: {
   id: string;
   name: string;
   maxTeams: number;
-  commissioner: { id: string; displayName: string };
+  commissioner: { id: string; username: string };
   scoringRules: { statKey: string; points: number }[];
   teams: { ownerId: string | null }[];
 }): JoinableLeague {
@@ -430,7 +430,7 @@ export async function listInvitedLeagues(viewer: { id: string; email: string | n
   const invites = await prisma.fantasyInvite.findMany({
     where: { acceptedAt: null, OR: [{ userId: viewer.id }, ...(viewer.email ? [{ email: viewer.email }] : [])] },
     orderBy: { createdAt: "desc" },
-    select: { invitedBy: { select: { id: true, displayName: true } }, league: { select: joinableSelect } },
+    select: { invitedBy: { select: { id: true, username: true } }, league: { select: joinableSelect } },
   });
   return invites.map((i) => ({ ...toJoinable(i.league), invitedBy: i.invitedBy }));
 }
@@ -440,7 +440,7 @@ export async function listPendingInvites(leagueId: string) {
   return prisma.fantasyInvite.findMany({
     where: { leagueId, acceptedAt: null },
     orderBy: { createdAt: "asc" },
-    select: { id: true, email: true, createdAt: true, user: { select: { id: true, displayName: true } } },
+    select: { id: true, email: true, createdAt: true, user: { select: { id: true, username: true } } },
   });
 }
 
@@ -540,7 +540,7 @@ export async function hasPublicMatchups(): Promise<boolean> {
 export const draftPoolSelect = { id: true, name: true, position: true, team: true, searchRank: true, photoUrl: true, injuryStatus: true } as const;
 export type DraftPoolPlayer = Prisma.PlayerGetPayload<{ select: typeof draftPoolSelect }>;
 
-export type DraftRoomTeam = { id: string; name: string; draftPosition: number; owner: { id: string; displayName: string } | null; autoPilot: boolean; logo: string | null; logoColor: string | null };
+export type DraftRoomTeam = { id: string; name: string; draftPosition: number; owner: { id: string; username: string } | null; autoPilot: boolean; logo: string | null; logoColor: string | null };
 export type DraftRoomPick = { pickNumber: number; round: number; teamSeasonId: string; player: DraftPoolPlayer };
 export type DraftRoomState = {
   seasonId: string;
@@ -572,7 +572,7 @@ export async function getDraftRoom(seasonId: string): Promise<DraftRoomState | n
       year: true,
       league: { select: { id: true, name: true, qbSlots: true, rbSlots: true, wrSlots: true, teSlots: true, flexSlots: true, kSlots: true, defSlots: true, benchSlots: true } },
       teamSeasons: {
-        select: { id: true, name: true, draftPosition: true, autoPilot: true, team: { select: { logo: true, logoColor: true, owner: { select: { id: true, displayName: true } } } } },
+        select: { id: true, name: true, draftPosition: true, autoPilot: true, team: { select: { logo: true, logoColor: true, owner: { select: { id: true, username: true } } } } },
         orderBy: [{ draftPosition: "asc" }, { name: "asc" }],
       },
       draft: {
@@ -854,7 +854,7 @@ export type TradeOfferView = {
   /** What each side gives up. */
   fromPlayers: PlayerSummary[];
   toPlayers: PlayerSummary[];
-  proposedBy: { id: string; displayName: string } | null;
+  proposedBy: { id: string; username: string } | null;
 };
 
 const tradeTeamSelect = { id: true, name: true, team: { select: { logo: true, logoColor: true, ownerId: true } } } as const;
@@ -884,7 +884,7 @@ export async function listTradeOffers(seasonId: string, opts: { teamSeasonId?: s
       resolvedAt: true,
       fromTeamSeason: { select: tradeTeamSelect },
       toTeamSeason: { select: tradeTeamSelect },
-      proposedBy: { select: { id: true, displayName: true } },
+      proposedBy: { select: { id: true, username: true } },
       players: { select: { fromTeamSeasonId: true, player: { select: playerSummarySelect } } },
     },
   });

@@ -11,7 +11,7 @@ export { SEARCH_MIN };
 
 export type SearchResults = {
   players: PlayerSummary[];
-  users: { id: string; displayName: string; role: string; createdAt: Date; _count: { threads: number } }[];
+  users: { id: string; username: string; role: string; createdAt: Date; _count: { threads: number } }[];
   threads: ThreadSummary[];
 };
 
@@ -27,10 +27,10 @@ export async function searchSite(q: string, viewerId: string | null, limit = 10)
       select: playerSummarySelect,
     }),
     prisma.user.findMany({
-      where: { displayName: contains, bannedAt: null },
+      where: { username: contains, bannedAt: null },
       orderBy: { createdAt: "asc" },
       take: limit,
-      select: { id: true, displayName: true, role: true, createdAt: true, _count: { select: { threads: true } } },
+      select: { id: true, username: true, role: true, createdAt: true, _count: { select: { threads: true } } },
     }),
     prisma.thread.findMany({
       where: { title: contains },

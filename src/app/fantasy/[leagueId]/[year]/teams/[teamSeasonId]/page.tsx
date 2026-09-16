@@ -81,7 +81,7 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
           {t.name}
         </h1>
         <p className="mt-1 text-sm text-muted">
-          {t.owner ? `Owned by ${t.owner.displayName}` : "Unclaimed franchise"} · {recordLabel(t)} · {pointsLabel(t.pointsFor)} PF / {pointsLabel(t.pointsAgainst)} PA
+          {t.owner ? `Owned by ${t.owner.username}` : "Unclaimed franchise"} · {recordLabel(t)} · {pointsLabel(t.pointsFor)} PF / {pointsLabel(t.pointsAgainst)} PA
           {t.draftPosition && ` · drafted #${t.draftPosition}`}
           {t.finalRank && ` · finished ${ordinal(t.finalRank)}`}
         </p>

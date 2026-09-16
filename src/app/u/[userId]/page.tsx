@@ -45,7 +45,8 @@ type Props = {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { userId } = await params;
   const profile = await getUserProfile(userId);
-  return { title: profile ? profile.displayName : "User not found" };
+  // The tab reads what the page leads with: the display name when there is one.
+  return { title: profile ? (profile.displayName ?? profile.username) : "User not found" };
 }
 
 export default async function ProfilePage({ params, searchParams }: Props) {
@@ -72,10 +73,12 @@ export default async function ProfilePage({ params, searchParams }: Props) {
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
       <header className="mb-5 flex items-start gap-4">
-        <PlayerAvatar name={profile.displayName} photoUrl={profile.avatarUrl} size={72} />
+        <PlayerAvatar name={profile.displayName ?? profile.username} photoUrl={profile.avatarUrl} size={72} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 className="text-2xl font-bold leading-tight">{profile.displayName}</h1>
+            {/* The display name leads when there is one; the handle is the line underneath.
+                An account without a display name simply goes by its username here. */}
+            <h1 className="text-2xl font-bold leading-tight">{profile.displayName ?? profile.username}</h1>
             <RoleBadge role={profile.role} showLabel />
             {profile.badges
               .filter((b) => isStaffBadge(b.badge))
@@ -106,6 +109,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
               <BanToggle userId={profile.id} isBanned={profile.bannedAt !== null} />
             )}
           </div>
+          {profile.displayName && <p className="text-sm text-muted">@{profile.username}</p>}
           {profile.bio && <p className="mt-1 whitespace-pre-line text-sm">{profile.bio}</p>}
           <p className="mt-1 text-sm text-muted">
             Joined <RelativeTime date={profile.createdAt} /> · {plural(profile.threadCount, "thread")} ·{" "}
@@ -119,7 +123,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
 
       {profile.isViewer && viewer && (
         <>
-          <ProfileCard user={viewer} avatarUrl={profile.avatarUrl} bio={profile.bio} />
+          <ProfileCard user={viewer} displayName={profile.displayName} avatarUrl={profile.avatarUrl} bio={profile.bio} />
           <AccountCard user={viewer} />
         </>
       )}
@@ -150,23 +154,23 @@ export default async function ProfilePage({ params, searchParams }: Props) {
         <ThreadsTab
           userId={userId}
           viewer={viewer ? { id: viewer.id, role: viewer.role } : null}
-          name={profile.displayName}
+          name={profile.username}
         />
       )}
       {tab === "team" && (
         <TeamTab
           userId={userId}
-          name={profile.displayName}
+          name={profile.username}
           isOwner={profile.isViewer}
           isPublic={profile.isRosterPublic}
         />
       )}
-      {tab === "comments" && <CommentsTab userId={userId} name={profile.displayName} />}
+      {tab === "comments" && <CommentsTab userId={userId} name={profile.username} />}
       {tab === "followers" && (
-        <UserListTab users={await listFollowers(userId)} empty={`Nobody follows ${profile.displayName} yet.`} />
+        <UserListTab users={await listFollowers(userId)} empty={`Nobody follows ${profile.username} yet.`} />
       )}
       {tab === "following" && (
-        <UserListTab users={await listFollowing(userId)} empty={`${profile.displayName} isn't following anyone yet.`} />
+        <UserListTab users={await listFollowing(userId)} empty={`${profile.username} isn't following anyone yet.`} />
       )}
     </main>
   );
@@ -294,8 +298,8 @@ function UserListTab({ users, empty }: { users: UserSummary[]; empty: string }) 
       {users.map((u) => (
         <li key={u.id}>
           <Link href={`/u/${u.id}`} className="flex items-center gap-3 px-3 py-2.5 hover:bg-hover">
-            <PlayerAvatar name={u.displayName} photoUrl={null} size={36} />
-            <span className="font-medium">{u.displayName}</span>
+            <PlayerAvatar name={u.username} photoUrl={null} size={36} />
+            <span className="font-medium">{u.username}</span>
             <span className="ml-auto text-xs text-muted">
               joined <RelativeTime date={u.createdAt} />
             </span>

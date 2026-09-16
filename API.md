@@ -23,12 +23,12 @@ the site can never disagree about what a thread, a pick, or a roster looks like.
 
 | Method & path | Body | Returns |
 | --- | --- | --- |
-| `POST /auth/sign-up` | `{ displayName, email, password }` | `201 { token, expiresAt, user }` |
+| `POST /auth/sign-up` | `{ username, email, password }` | `201 { token, expiresAt, user }` |
 | `POST /auth/sign-in` | `{ email, password }` | `{ token, expiresAt, user }` |
 | `POST /auth/sign-out` 🔒 | — | `204` (revokes this token only) |
 | `POST /auth/forgot` | `{ email }` | `{ sent: true }` — emails a link to the website's reset page |
 
-`user` is `{ id, displayName, email, hasPassword, role, actualRole }` where `role` is `USER`,
+`user` is `{ id, username, email, hasPassword, role, actualRole }` where `role` is `USER`,
 `MODERATOR` or `ADMIN`. `actualRole` is the account's real role; on the website an admin or
 moderator can browse "as" a lower role, which lowers `role` but never `actualRole`. Bearer
 requests carry no such cookie, so for the app the two are always equal. Sign-in/sign-up are rate-limited per email and per IP like the

@@ -49,7 +49,7 @@ export default async function FranchisePage({ params }: Props) {
         <div className="min-w-0">
           <h1 className="text-2xl font-bold">{career.name}</h1>
           <p className="mt-1 text-sm text-muted">
-            {career.owner ? career.owner.displayName : "Unclaimed franchise"} · {plural(career.seasons.length, "season")}
+            {career.owner ? career.owner.username : "Unclaimed franchise"} · {plural(career.seasons.length, "season")}
             {titles.length > 0 && (
               <>
                 {" · "}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { signIn, signUp, type AuthFormState } from "@/lib/actions/auth";
-import { DISPLAY_NAME_MAX, PASSWORD_MIN } from "@/lib/validation";
+import { USERNAME_MAX, PASSWORD_MIN } from "@/lib/validation";
 
 const inputClass =
   "w-full rounded-lg border border-edge bg-card px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent";
@@ -21,15 +21,15 @@ export function SignUpForm({ next, autoFocus = false }: Props) {
     <form action={action} className="space-y-3">
       <input type="hidden" name="next" value={next} />
       <label className="block">
-        <span className="mb-1 block text-sm font-medium">Display name</span>
+        <span className="mb-1 block text-sm font-medium">Username</span>
         <input
-          name="displayName"
+          name="username"
           type="text"
           required
-          maxLength={DISPLAY_NAME_MAX}
+          maxLength={USERNAME_MAX}
           autoComplete="nickname"
           autoFocus={autoFocus}
-          defaultValue={state.values?.displayName}
+          defaultValue={state.values?.username}
           placeholder="What people will see on your posts"
           className={inputClass}
         />

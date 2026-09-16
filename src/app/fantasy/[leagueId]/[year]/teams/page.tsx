@@ -42,7 +42,7 @@ export default async function TeamsPage({ params }: Props) {
                     {mine && <span className="ml-2 rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-accent">you</span>}
                   </div>
                   <div className="text-xs text-muted">
-                    {t.owner ? t.owner.displayName : "unclaimed"}
+                    {t.owner ? t.owner.username : "unclaimed"}
                     {t.draftPosition ? ` · drafted #${t.draftPosition}` : ""}
                     {showRoster ? ` · ${t.rosterCount} players` : ""}
                   </div>

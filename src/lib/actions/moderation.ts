@@ -8,8 +8,10 @@ import { threadParentPath, threadPath } from "@/lib/thread-path";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, resolveRole } from "@/lib/auth";
-import { canBan, canDelete, canSetRole, isRole, type Role } from "@/lib/permissions";
+import { canBan, canDelete, canModerate, canSetRole, isRole, type Role } from "@/lib/permissions";
 import { canGrantBadge, isStaffBadge, STAFF_BADGES } from "@/lib/badges";
+import { clearFlagsForTargets, type FlagPayload } from "@/lib/moderation/flags";
+import { reinstateFlagged } from "@/lib/services/posts";
 
 export type ModerationResult = { ok: true } | { ok: false; error: string };
 
@@ -30,6 +32,7 @@ export async function deleteThread(
   if (!canDelete(user, thread.authorId)) return { ok: false, error: "You can't delete that." };
 
   await prisma.thread.delete({ where: { id: threadId } });
+  await clearFlagsForTargets([threadId]).catch((err) => console.error("[moderation] clearing flags failed", err));
 
   for (const t of thread.players) revalidatePath(`/players/${t.playerId}`);
   revalidatePath("/");
@@ -47,6 +50,7 @@ export async function deleteComment(commentId: string): Promise<ModerationResult
   if (!canDelete(user, comment.authorId)) return { ok: false, error: "You can't delete that." };
 
   await prisma.comment.delete({ where: { id: commentId } });
+  await clearFlagsForTargets([commentId]).catch((err) => console.error("[moderation] clearing flags failed", err));
 
   revalidatePath(threadPath(comment.thread));
   revalidatePath(`/players/${comment.thread.playerId}`);
@@ -124,5 +128,48 @@ export async function setBanned(userId: string, banned: boolean): Promise<Modera
     ...(banned ? [prisma.session.deleteMany({ where: { userId } })] : []),
   ]);
   revalidatePath(`/u/${userId}`);
+  return { ok: true };
+}
+
+/**
+ * Clears one item from the language filter's queue: the moderator looked and decided it
+ * needs nothing. The row is deleted rather than marked — the queue holds what's outstanding,
+ * the same way the mod room's tickets are resolved rather than archived in place.
+ *
+ * Deleting the post or suspending the author instead? Those already clear it: the delete
+ * actions above remove the flag with the content.
+ */
+export async function clearContentFlag(flagId: string): Promise<ModerationResult> {
+  const user = await getCurrentUser();
+  if (!canModerate(user)) return { ok: false, error: "Moderators only." };
+  await prisma.contentFlag.deleteMany({ where: { id: flagId } });
+  revalidatePath("/mods/staff");
+  return { ok: true };
+}
+
+/**
+ * "The filter got this one wrong": writes the refused post or comment after all, as its
+ * original author, and takes the item off the queue. Only refused items have anything to
+ * reinstate — a flagged post is already live, and "No action needed" is its version of this.
+ */
+export async function reinstateContentFlag(flagId: string): Promise<ModerationResult> {
+  const user = await getCurrentUser();
+  if (!canModerate(user)) return { ok: false, error: "Moderators only." };
+
+  const flag = await prisma.contentFlag.findUnique({
+    where: { id: flagId },
+    select: { id: true, action: true, authorId: true, payload: true },
+  });
+  if (!flag) return { ok: false, error: "That item is already gone." };
+  if (flag.action !== "BLOCKED" || flag.payload === null) {
+    return { ok: false, error: "There's nothing to put back — this one was posted." };
+  }
+  if (!flag.authorId) return { ok: false, error: "That account is gone, so this can't be posted as them." };
+
+  const result = await reinstateFlagged(flag.authorId, flag.payload as unknown as FlagPayload);
+  if (!result.ok) return result;
+
+  await prisma.contentFlag.delete({ where: { id: flag.id } });
+  revalidatePath("/mods");
   return { ok: true };
 }

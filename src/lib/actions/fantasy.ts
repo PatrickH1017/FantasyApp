@@ -7,8 +7,11 @@
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { ContentFlagKind } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { recordFlag } from "@/lib/moderation/flags";
+import { BLOCKED_MESSAGE, screenText } from "@/lib/moderation/language";
 import { joinRoute, resolveInvitee, visibilityLabel } from "@/lib/fantasy/membership";
 import { isTeamColor, isTeamLogo } from "@/lib/fantasy/logo";
 import { isScoringPreset, rulesToRows, SCORING_PRESETS } from "@/lib/fantasy/scoring";
@@ -124,6 +127,15 @@ export async function createLeague(_prev: FantasyFormState, formData: FormData):
   if (!parsed.success) return { error: firstIssueMessage(parsed.error) };
   const { preset, ...league } = parsed.data;
 
+  // League and franchise names are read by everyone in the league, so they go through the
+  // same screen as a post. Only staff can reach these today; that changes next season.
+  const nameScreen = screenText(league.name);
+  if (nameScreen.action === "block") {
+    await recordFlag({ kind: ContentFlagKind.FANTASY, screening: nameScreen, text: league.name, authorId: user.id })
+      .catch((err) => console.error("[fantasy] flag failed", err));
+    return { error: BLOCKED_MESSAGE };
+  }
+
   await prisma.fantasyLeague.create({
     data: {
       ...league,
@@ -149,6 +161,12 @@ export async function addFranchise(leagueId: string, _prev: FantasyFormState, fo
   if (!(await requireCommissioner())) return notCommissionerForm();
   const parsed = franchiseSchema.safeParse({ name: formData.get("name") });
   if (!parsed.success) return { error: firstIssueMessage(parsed.error) };
+  const nameScreen = screenText(parsed.data.name);
+  if (nameScreen.action === "block") {
+    await recordFlag({ kind: ContentFlagKind.FANTASY, screening: nameScreen, text: parsed.data.name, authorId: null, path: `/fantasy/${leagueId}` })
+      .catch((err) => console.error("[fantasy] flag failed", err));
+    return { error: BLOCKED_MESSAGE };
+  }
   await prisma.fantasyTeam.create({ data: { leagueId, name: parsed.data.name } });
   refresh(leagueId);
   return { success: `${parsed.data.name} added.` };
@@ -386,7 +404,7 @@ export async function inviteMember(leagueId: string, _prev: FantasyFormState, fo
   const user = await requireCommissioner();
   if (!user) return notCommissionerForm();
   const target = resolveInvitee(String(formData.get("who") ?? ""));
-  if (!target) return { error: "Enter a display name or an email address." };
+  if (!target) return { error: "Enter a username or an email address." };
   const result = await invite(leagueId, user.id, target);
   if (!result.ok) return { error: result.error };
   refresh(leagueId);
@@ -539,8 +557,8 @@ export async function claimFranchise(leagueId: string, teamId: string): Promise<
 export async function assignFranchise(leagueId: string, teamId: string, _prev: FantasyFormState, formData: FormData): Promise<FantasyFormState> {
   if (!(await requireCommissioner())) return notCommissionerForm();
   const target = resolveInvitee(String(formData.get("who") ?? ""));
-  if (!target) return { error: "Enter a display name or email." };
-  const owner = await prisma.user.findUnique({ where: "nameKey" in target ? { nameKey: target.nameKey } : { email: target.email }, select: { id: true } });
+  if (!target) return { error: "Enter a username or email." };
+  const owner = await prisma.user.findUnique({ where: "usernameKey" in target ? { usernameKey: target.usernameKey } : { email: target.email }, select: { id: true } });
   if (!owner) return { error: "No account with that name or email — they need to sign up first (or invite them from Settings)." };
   const result = await setFranchiseOwner(teamId, owner.id);
   refresh(leagueId);

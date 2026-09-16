@@ -4,43 +4,75 @@ import { useActionState, useState } from "react";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { updateProfile, type AccountFormState } from "@/lib/actions/auth";
 import type { SessionUser } from "@/lib/auth";
-import { BIO_MAX, DISPLAY_NAME_MAX } from "@/lib/validation";
+import { BIO_MAX, DISPLAY_NAME_MAX, USERNAME_MAX } from "@/lib/validation";
 
 const inputClass =
   "w-full rounded-lg border border-edge bg-card px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent";
 
 /**
- * "Edit profile" on your own page: the name people see on every post, a picture, and a
- * line about yourself. The picture is a link you paste — there's no upload pipeline yet —
- * and it previews live so a dead link is obvious before saving.
+ * "Edit profile" on your own page: your two names, a picture, and a line about yourself.
+ * The picture is a link you paste — there's no upload pipeline yet — and it previews live
+ * so a dead link is obvious before saving.
+ *
+ * Two names, because they do different jobs: the username is unique and is what every post
+ * is signed with, while the display name is just what you'd like to be called and can be
+ * the same as somebody else's.
  */
-export function ProfileCard({ user, avatarUrl, bio }: { user: SessionUser; avatarUrl: string | null; bio: string | null }) {
+export function ProfileCard({
+  user,
+  displayName,
+  avatarUrl,
+  bio,
+}: {
+  user: SessionUser;
+  displayName: string | null;
+  avatarUrl: string | null;
+  bio: string | null;
+}) {
   const [state, action, pending] = useActionState<AccountFormState, FormData>(updateProfile, {});
   const [preview, setPreview] = useState(avatarUrl ?? "");
-  const [name, setName] = useState(user.displayName);
+  const [name, setName] = useState(displayName || user.username);
 
   return (
     <details id="profile" className="mb-4 rounded-xl border border-edge bg-card p-4 [&_summary]:cursor-pointer">
       <summary className="text-sm font-semibold">
         Edit profile
-        <span className="ml-2 font-normal text-muted">name, picture, bio</span>
+        <span className="ml-2 font-normal text-muted">names, picture, bio</span>
       </summary>
 
       <form key={state.success} action={action} className="mt-3 space-y-3">
         <div className="flex items-start gap-3">
-          <PlayerAvatar name={name || user.displayName} photoUrl={preview.trim() || null} size={56} />
+          <PlayerAvatar name={name || user.username} photoUrl={preview.trim() || null} size={56} />
           <div className="min-w-0 flex-1 space-y-3">
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-muted">Display name</span>
               <input
                 name="displayName"
                 type="text"
-                required
                 maxLength={DISPLAY_NAME_MAX}
-                defaultValue={user.displayName}
-                onChange={(e) => setName(e.target.value)}
+                defaultValue={displayName ?? ""}
+                placeholder={user.username}
+                onChange={(e) => setName(e.target.value || user.username)}
                 className={inputClass}
               />
+              <span className="mt-1 block text-xs text-muted">
+                What you&apos;d like to be called, on your profile. Doesn&apos;t have to be unique, and
+                leaving it empty just means you go by your username.
+              </span>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-muted">Username</span>
+              <input
+                name="username"
+                type="text"
+                required
+                maxLength={USERNAME_MAX}
+                defaultValue={user.username}
+                className={inputClass}
+              />
+              <span className="mt-1 block text-xs text-muted">
+                Yours alone, and what every post you make is signed with.
+              </span>
             </label>
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-muted">Picture (link)</span>

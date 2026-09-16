@@ -31,7 +31,7 @@ export default async function WelcomePage({ searchParams }: Props) {
     <section>
       <h2 className="text-lg font-semibold">Create an account</h2>
       <p className="mt-1 mb-4 text-sm text-muted">
-        Your display name is yours alone — nobody else can post under it.
+        Your username is yours alone — nobody else can post under it.
       </p>
       <SignUpForm next={nextPath} autoFocus={signUpFirst} />
     </section>

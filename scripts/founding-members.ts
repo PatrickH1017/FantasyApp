@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { FOUNDING_BADGE, FOUNDING_MEMBERS } from "@/lib/badges";
 
 async function main() {
-  const founders = await prisma.user.findMany({ orderBy: { createdAt: "asc" }, take: FOUNDING_MEMBERS, select: { id: true, displayName: true } });
+  const founders = await prisma.user.findMany({ orderBy: { createdAt: "asc" }, take: FOUNDING_MEMBERS, select: { id: true, username: true } });
   let granted = 0;
   for (const user of founders) {
     const badge = await prisma.userBadge.upsert({

@@ -22,7 +22,7 @@ export const GET = api(async (_request, { params }) => {
   ]);
   // The card reads top to bottom: freshest official news, the log, then everything else.
   const newsIds = new Set(news.map((t) => t.id));
-  const toItem = (t: (typeof recent)[number]) => ({ id: t.id, title: t.title, path: threadPath(t), createdAt: t.createdAt, seedKind: t.seedKind, isSystemSeeded: t.isSystemSeeded, sourceUrl: t.sourceUrl, commentCount: t.commentCount, score: t.score, author: t.author?.displayName ?? null, hasPoll: t.poll !== null });
+  const toItem = (t: (typeof recent)[number]) => ({ id: t.id, title: t.title, path: threadPath(t), createdAt: t.createdAt, seedKind: t.seedKind, isSystemSeeded: t.isSystemSeeded, sourceUrl: t.sourceUrl, commentCount: t.commentCount, score: t.score, author: t.author?.username ?? null, hasPoll: t.poll !== null });
   return Response.json({
     player: {
       id: player.id,

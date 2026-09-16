@@ -11,16 +11,20 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createSession, destroySession, getCurrentUser } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
+import { sendEmailVerification } from "@/lib/services/email-verification";
 import { env } from "@/lib/env";
+import { ContentFlagKind } from "@/generated/prisma/client";
+import { recordFlag } from "@/lib/moderation/flags";
+import { BLOCKED_MESSAGE, screenFields } from "@/lib/moderation/language";
 import { canViewAs, type Role } from "@/lib/permissions";
 import { authenticate, registerAccount } from "@/lib/services/accounts";
 import { FANTASY_VIEW_COOKIE, VIEW_AS_COOKIE } from "@/lib/session-cookie";
-import { firstIssueMessage, safeNextPath, toNameKey, updateAccountSchema, updateProfileSchema } from "@/lib/validation";
+import { firstIssueMessage, safeNextPath, toUsernameKey, updateAccountSchema, updateProfileSchema } from "@/lib/validation";
 
 export type AuthFormState = {
   error?: string;
   /** Echoed back so a failed submit doesn't wipe the form (passwords are never echoed). */
-  values?: { displayName?: string; email?: string };
+  values?: { username?: string; email?: string };
 };
 
 function uniqueViolationTarget(err: unknown): string | null {
@@ -33,7 +37,7 @@ function uniqueViolationTarget(err: unknown): string | null {
 
 export async function signUp(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
   const values = {
-    displayName: String(formData.get("displayName") ?? ""),
+    username: String(formData.get("username") ?? ""),
     email: String(formData.get("email") ?? ""),
   };
   const result = await registerAccount({ ...values, password: formData.get("password") });
@@ -77,7 +81,7 @@ export async function setDisplayBadge(badge: string): Promise<{ ok: true } | { o
 }
 
 /**
- * Your name, picture and bio. Renaming re-runs toNameKey(), so the same rule sign-up
+ * Your name, picture and bio. Renaming re-runs toUsernameKey(), so the same rule sign-up
  * enforces applies: two accounts can't hold names that collapse to the same key, and a
  * name with a reputation can't be shadowed by a look-alike.
  */
@@ -86,27 +90,50 @@ export async function updateProfile(_prev: AccountFormState, formData: FormData)
   if (!user) return { error: "You need to be signed in." };
 
   const parsed = updateProfileSchema.safeParse({
+    username: String(formData.get("username") ?? ""),
     displayName: String(formData.get("displayName") ?? ""),
     avatarUrl: String(formData.get("avatarUrl") ?? ""),
     bio: String(formData.get("bio") ?? ""),
   });
   if (!parsed.success) return { error: firstIssueMessage(parsed.error) };
-  const { displayName, avatarUrl, bio } = parsed.data;
+  const { username, displayName, avatarUrl, bio } = parsed.data;
+
+  const screening = screenFields(username, displayName, bio);
+  if (screening.action === "block") {
+    await recordFlag({ kind: ContentFlagKind.PROFILE, screening, text: `${username}
+
+${bio}`, authorId: user.id, path: `/u/${user.id}` })
+      .catch((err) => console.error("[profile] flag failed", err));
+    return { error: BLOCKED_MESSAGE };
+  }
 
   try {
     await prisma.user.update({
       where: { id: user.id },
       data: {
-        displayName,
-        nameKey: toNameKey(displayName),
+        username,
+        usernameKey: toUsernameKey(username),
+        // Empty clears it: an account with no display name goes by its username.
+        displayName: displayName || null,
         avatarUrl: avatarUrl || null,
         bio: bio || null,
       },
     });
   } catch (err) {
-    if (uniqueViolationTarget(err)?.includes("nameKey")) return { error: "That name is taken." };
+    if (uniqueViolationTarget(err)?.includes("usernameKey")) return { error: "That name is taken." };
     throw err;
   }
+
+  await recordFlag({
+    kind: ContentFlagKind.PROFILE,
+    screening,
+    text: `${username}
+
+${bio}`,
+    authorId: user.id,
+    targetId: user.id,
+    path: `/u/${user.id}`,
+  }).catch((err) => console.error("[profile] flag failed", err));
 
   // The name rides along on every byline, so the lists that show it have to be rebuilt.
   revalidatePath(`/u/${user.id}`);
@@ -148,7 +175,7 @@ export async function updateAccount(
     await prisma.user.update({
       where: { id: user.id },
       data: {
-        ...(emailChanged ? { email } : {}),
+        ...(emailChanged ? { email, emailVerifiedAt: null } : {}),
         ...(newPassword ? { passwordHash: await hashPassword(newPassword) } : {}),
       },
     });
@@ -157,6 +184,14 @@ export async function updateAccount(
       return { error: "That email is already on another account." };
     }
     throw err;
+  }
+
+  if (emailChanged) {
+    const sent = await sendEmailVerification(user.id, email);
+    revalidatePath(`/u/${user.id}`);
+    return sent.ok
+      ? { success: "Saved. Check the new address for a confirmation link." }
+      : { success: "Saved.", error: sent.error };
   }
 
   return { success: "Saved." };

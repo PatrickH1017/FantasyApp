@@ -6,6 +6,9 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import type { SessionUser } from "@/lib/auth";
+import { ContentFlagKind } from "@/generated/prisma/client";
+import { recordFlag, type FlagPayload } from "@/lib/moderation/flags";
+import { BLOCKED_MESSAGE, screenFields } from "@/lib/moderation/language";
 import { notifyNewThreads, notifyThreadThreshold, threadEventSelect } from "@/lib/notifications/dispatch";
 import { threadPath } from "@/lib/thread-path";
 import { commentInputSchema, firstIssueMessage, MAX_PINNED_THREADS, threadInputSchema } from "@/lib/validation";
@@ -46,6 +49,22 @@ export async function createThreadFor(
   });
   if (recent) return { ok: false, error: "Slow down — you just posted a thread." };
 
+  // A slur or a threat stops here; ordinary language and trash talk never reach this branch
+  // at all. Anything milder that still matters is recorded after the post exists, below.
+  const screening = screenFields(parsed.data.title, parsed.data.body);
+  if (screening.action === "block") {
+    await recordFlag({
+      kind: ContentFlagKind.THREAD,
+      screening,
+      text: `${parsed.data.title}
+
+${parsed.data.body}`,
+      authorId: user.id,
+      payload: { kind: "THREAD", title: parsed.data.title, body: parsed.data.body, playerIds: tags },
+    }).catch((err) => console.error("[threads] flag failed", err));
+    return { ok: false, error: BLOCKED_MESSAGE };
+  }
+
   const poll = parsed.data.poll;
   const thread = await prisma.thread.create({
     data: {
@@ -61,6 +80,17 @@ export async function createThreadFor(
     select: threadEventSelect,
   });
   await notifyNewThreads([thread]).catch((err) => console.error("[threads] notify failed", err));
+  // Posted either way — the moderator decides what, if anything, happens next.
+  await recordFlag({
+    kind: ContentFlagKind.THREAD,
+    screening,
+    text: `${parsed.data.title}
+
+${parsed.data.body}`,
+    authorId: user.id,
+    targetId: thread.id,
+    path: threadPath(thread),
+  }).catch((err) => console.error("[threads] flag failed", err));
 
   for (const id of tags) revalidatePath(`/players/${id}`);
   revalidatePath("/");
@@ -119,10 +149,31 @@ export async function createCommentFor(
   });
   if (recent) return { ok: false, error: "Slow down — you just commented." };
 
+  const screening = screenFields(parsed.data.body);
+  if (screening.action === "block") {
+    await recordFlag({
+      kind: ContentFlagKind.COMMENT,
+      screening,
+      text: parsed.data.body,
+      authorId: user.id,
+      path: threadPath(thread),
+      payload: { kind: "COMMENT", threadId, parentId, body: parsed.data.body },
+    }).catch((err) => console.error("[comments] flag failed", err));
+    return { ok: false, error: BLOCKED_MESSAGE };
+  }
+
   const comment = await prisma.comment.create({
     data: { threadId, authorId: user.id, body: parsed.data.body, parentId },
     select: { id: true },
   });
+  await recordFlag({
+    kind: ContentFlagKind.COMMENT,
+    screening,
+    text: parsed.data.body,
+    authorId: user.id,
+    targetId: comment.id,
+    path: `${threadPath(thread)}#comments`,
+  }).catch((err) => console.error("[comments] flag failed", err));
   const commentCount = await prisma.comment.count({ where: { threadId } });
   await notifyThreadThreshold(thread, "COMMENTS_OVER", commentCount).catch((err) =>
     console.error("[comments] notify failed", err),
@@ -131,4 +182,53 @@ export async function createCommentFor(
   revalidatePath(threadPath(thread));
   for (const t of thread.players) revalidatePath(`/players/${t.player.id}`);
   return { ok: true, commentId: comment.id, commentCount };
+}
+
+export type ReinstateResult = { ok: true; path: string } | { ok: false; error: string };
+
+/**
+ * Writes content the language filter refused, because a moderator decided it was wrong.
+ * Deliberately skips both the filter (that's the whole point) and the posting cooldown
+ * (the delay is the author's brake, and this isn't the author posting) — but it still
+ * writes as the original author, so the byline is theirs and nothing is put in anyone's
+ * mouth. Callers check the moderator; this takes the payload the flag kept.
+ */
+export async function reinstateFlagged(
+  authorId: string,
+  payload: FlagPayload,
+): Promise<ReinstateResult> {
+  if (payload.kind === "THREAD") {
+    const found = new Set(
+      (await prisma.player.findMany({ where: { id: { in: payload.playerIds } }, select: { id: true } })).map((p) => p.id),
+    );
+    const tags = payload.playerIds.filter((id) => found.has(id));
+    const thread = await prisma.thread.create({
+      data: {
+        playerId: tags[0] ?? null,
+        authorId,
+        title: payload.title,
+        body: payload.body,
+        players: { create: tags.map((id, order) => ({ playerId: id, order })) },
+      },
+      select: threadEventSelect,
+    });
+    await notifyNewThreads([thread]).catch((err) => console.error("[threads] notify failed", err));
+    for (const id of tags) revalidatePath(`/players/${id}`);
+    revalidatePath("/");
+    return { ok: true, path: threadPath(thread) };
+  }
+
+  const thread = await prisma.thread.findUnique({ where: { id: payload.threadId }, select: threadEventSelect });
+  if (!thread) return { ok: false, error: "That thread is gone, so there's nowhere to put this." };
+  // The parent may have been deleted while this sat in the queue; fall back to a top-level
+  // comment rather than refusing, since the text itself is what's being reinstated.
+  const parent = payload.parentId
+    ? await prisma.comment.findUnique({ where: { id: payload.parentId }, select: { id: true, threadId: true, parentId: true } })
+    : null;
+  const parentId = parent && parent.threadId === payload.threadId && parent.parentId === null ? parent.id : null;
+  await prisma.comment.create({ data: { threadId: payload.threadId, authorId, body: payload.body, parentId } });
+  const commentCount = await prisma.comment.count({ where: { threadId: payload.threadId } });
+  await notifyThreadThreshold(thread, "COMMENTS_OVER", commentCount).catch((err) => console.error("[comments] notify failed", err));
+  revalidatePath(threadPath(thread));
+  return { ok: true, path: `${threadPath(thread)}#comments` };
 }

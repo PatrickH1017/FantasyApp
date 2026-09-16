@@ -12,7 +12,7 @@ import { getModTicket } from "@/lib/queries/mods";
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ ticketId: string }> };
-type Author = { id: string; displayName: string; role: string } | null;
+type Author = { id: string; username: string; role: string } | null;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await requireModerator();
@@ -25,7 +25,7 @@ function AuthorLine({ author }: { author: Author }) {
   return (
     <span className="inline-flex items-center gap-1">
       <Link href={`/u/${author.id}`} className="font-medium text-fg hover:underline">
-        {author.displayName}
+        {author.username}
       </Link>
       <RoleBadge role={author.role === "MODERATOR" ? "MODERATOR" : "USER"} />
     </span>

@@ -8,8 +8,12 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { LIMITS, rateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/request";
-import { firstIssueMessage, signInSchema, signUpSchema, toNameKey } from "@/lib/validation";
+import { ContentFlagKind } from "@/generated/prisma/client";
+import { recordFlag } from "@/lib/moderation/flags";
+import { BLOCKED_MESSAGE, screenText } from "@/lib/moderation/language";
+import { firstIssueMessage, signInSchema, signUpSchema, toUsernameKey } from "@/lib/validation";
 import { FOUNDING_BADGE, FOUNDING_MEMBERS } from "@/lib/badges";
+import { sendEmailVerification } from "@/lib/services/email-verification";
 
 export type AccountResult = { ok: true; userId: string } | { ok: false; error: string };
 
@@ -23,36 +27,47 @@ function uniqueViolationTarget(err: unknown): string | null {
 
 /** Creates an account. `input` is raw (form or JSON) — validation happens here. */
 export async function registerAccount(input: {
-  displayName: unknown;
+  username: unknown;
   email: unknown;
   password: unknown;
 }): Promise<AccountResult> {
   const parsed = signUpSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
-  const { displayName, email, password } = parsed.data;
+  const { username, email, password } = parsed.data;
 
   const ip = await getClientIp();
   if (!(await rateLimit(`signup:ip:${ip}`, LIMITS.signUpPerIp.limit, LIMITS.signUpPerIp.windowMs))) {
     return { ok: false, error: "Too many accounts created from this connection. Try again later." };
   }
 
+  // A name nobody can report their way out of seeing: screened before the account exists.
+  const screening = screenText(username);
+  if (screening.action === "block") {
+    await recordFlag({ kind: ContentFlagKind.PROFILE, screening, text: username, authorId: null })
+      .catch((err) => console.error("[accounts] flag failed", err));
+    return { ok: false, error: BLOCKED_MESSAGE };
+  }
+
   try {
     const user = await prisma.user.create({
-      data: { displayName, nameKey: toNameKey(displayName), email, passwordHash: await hashPassword(password) },
+      data: { username, usernameKey: toUsernameKey(username), email, passwordHash: await hashPassword(password) },
       select: { id: true },
     });
     // The first hundred accounts keep a founding badge. Counted after the insert, so the
     // hundredth person gets it and the hundred-and-first doesn't; a failure here is not
     // worth failing a sign-up over.
     await grantFoundingBadge(user.id).catch((err) => console.error("[accounts] founding badge failed", err));
+    await sendEmailVerification(user.id, email).catch((err) => console.error("[accounts] verification email failed", err));
+    await recordFlag({ kind: ContentFlagKind.PROFILE, screening, text: username, authorId: user.id, targetId: user.id, path: `/u/${user.id}` })
+      .catch((err) => console.error("[accounts] flag failed", err));
     return { ok: true, userId: user.id };
   } catch (err) {
     const target = uniqueViolationTarget(err);
     if (target?.includes("email")) {
       return { ok: false, error: "There's already an account with that email — sign in instead." };
     }
-    if (target?.includes("nameKey")) {
-      return { ok: false, error: `"${displayName}" is taken. Try another name.` };
+    if (target?.includes("usernameKey")) {
+      return { ok: false, error: `"${username}" is taken. Try another name.` };
     }
     throw err;
   }

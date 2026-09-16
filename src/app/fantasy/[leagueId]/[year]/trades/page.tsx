@@ -146,7 +146,7 @@ function OfferCard({
       <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
         <span className="rounded-full border border-edge px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide">{STATUS[offer.status]}</span>
         <span>
-          {offer.proposedBy ? offer.proposedBy.displayName : "A manager"} · <RelativeTime date={offer.createdAt} />
+          {offer.proposedBy ? offer.proposedBy.username : "A manager"} · <RelativeTime date={offer.createdAt} />
         </span>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

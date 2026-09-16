@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { FlagQueue } from "@/components/FlagQueue";
 import { NewTicketForm } from "@/components/ModRoomForms";
 import { TabLink } from "@/components/TabLink";
 import { RoleBadge } from "@/components/ModerationControls";
@@ -7,7 +8,7 @@ import { RelativeTime } from "@/components/RelativeTime";
 import { plural } from "@/lib/format";
 import { requireModerator } from "@/lib/mods/gate";
 import { isAdmin } from "@/lib/permissions";
-import { countModTickets, listModTickets } from "@/lib/queries/mods";
+import { countContentFlags, countModTickets, listContentFlags, listModTickets } from "@/lib/queries/mods";
 
 export const dynamic = "force-dynamic";
 
@@ -22,8 +23,17 @@ type Props = { searchParams: Promise<{ show?: string }> };
 /** The moderators' room: a private board for tickets between mods and admins. */
 export default async function ModRoomPage({ searchParams }: Props) {
   const user = await requireModerator();
-  const show = (await searchParams).show === "resolved" ? "RESOLVED" : "OPEN";
-  const [tickets, counts] = await Promise.all([listModTickets(show), countModTickets()]);
+  const asked = (await searchParams).show;
+  const show = asked === "resolved" ? "RESOLVED" : asked === "flagged" ? "FLAGGED" : "OPEN";
+  // The flagged queue sits with the tickets because it's the same job: a list of things
+  // waiting on a moderator. Every moderator sees it, not just admins.
+  const [tickets, counts, flagCount, flags] = await Promise.all([
+    show === "FLAGGED" ? Promise.resolve([]) : listModTickets(show),
+    countModTickets(),
+    countContentFlags(),
+    show === "FLAGGED" ? listContentFlags() : Promise.resolve([]),
+  ]);
+  const actor = { id: user.id, role: user.role };
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
@@ -46,6 +56,7 @@ export default async function ModRoomPage({ searchParams }: Props) {
           [
             ["OPEN", `Open (${counts.open})`, "/mods"],
             ["RESOLVED", `Resolved (${counts.resolved})`, "/mods?show=resolved"],
+            ["FLAGGED", `Flagged (${flagCount})`, "/mods?show=flagged"],
           ] as const
         ).map(([value, label, href]) => (
           <TabLink key={value} href={href} current={show === value} className={`-mb-px border-b-2 px-1 pb-2 text-sm font-medium ${show === value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"}`}>
@@ -54,7 +65,16 @@ export default async function ModRoomPage({ searchParams }: Props) {
         ))}
       </nav>
 
-      {tickets.length === 0 ? (
+      {show === "FLAGGED" ? (
+        <>
+          <p className="mb-3 text-sm text-muted">
+            What the language filter caught. Refused attempts come first — the post never went up,
+            but a threat still deserves a human. Everything else was posted and is waiting on your
+            call.
+          </p>
+          <FlagQueue flags={flags} actor={actor} />
+        </>
+      ) : tickets.length === 0 ? (
         <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">{show === "OPEN" ? "Nothing open. Nice." : "Nothing resolved yet."}</p>
       ) : (
         <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
@@ -65,7 +85,7 @@ export default async function ModRoomPage({ searchParams }: Props) {
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
                   {t.author ? (
                     <span className="inline-flex items-center gap-1">
-                      <span className="text-fg">{t.author.displayName}</span>
+                      <span className="text-fg">{t.author.username}</span>
                       <RoleBadge role={t.author.role === "MODERATOR" ? "MODERATOR" : "USER"} />
                     </span>
                   ) : (

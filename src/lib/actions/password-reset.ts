@@ -45,7 +45,7 @@ export async function requestPasswordReset(
     return { error: "Too many reset requests. Try again in an hour." };
   }
 
-  const user = await prisma.user.findUnique({ where: { email }, select: { id: true, displayName: true } });
+  const user = await prisma.user.findUnique({ where: { email }, select: { id: true, username: true } });
 
   // Always report success from here on, so the form can't be used to probe for accounts.
   if (user) {
@@ -64,7 +64,7 @@ export async function requestPasswordReset(
         to: email,
         subject: `Reset your ${SITE.name} password`,
         text: [
-          `Hi ${user.displayName},`,
+          `Hi ${user.username},`,
           ``,
           `Someone (hopefully you) asked to reset the password for your ${SITE.name} account.`,
           `Open this link within ${env.passwordResetMinutes} minutes to choose a new one:`,

@@ -305,7 +305,7 @@ export function DraftRoom({ initial, pool, viewer, commissionerId }: Props) {
                       <span className="flex min-w-0 items-center gap-2 truncate font-medium">
                         <TeamBadge team={t} size={20} />
                         <span className="text-muted">#{t.draftPosition}</span> {t.name}
-                        {t.owner && <span className="ml-1 text-xs font-normal text-muted">· {t.owner.displayName}</span>}
+                        {t.owner && <span className="ml-1 text-xs font-normal text-muted">· {t.owner.username}</span>}
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
                         {describeCounts(countsFor(t.id))}

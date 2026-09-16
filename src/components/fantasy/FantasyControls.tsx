@@ -193,7 +193,7 @@ export function FranchiseOwnerControls({ leagueId, teamId, owned, viewerHasTeam 
   if (assigning) {
     return (
       <form action={action} className="flex flex-wrap items-center justify-end gap-2">
-        <input name="who" required autoFocus placeholder="Display name or email" className={`${inputClass} w-48 px-2 py-1`} />
+        <input name="who" required autoFocus placeholder="Username or email" className={`${inputClass} w-48 px-2 py-1`} />
         <button type="submit" disabled={pending} className={quietClass}>
           {pending ? "…" : "Assign"}
         </button>
@@ -444,12 +444,12 @@ export function VisibilityForm({
   );
 }
 
-/** Commissioner: invite by display name or email. */
+/** Commissioner: invite by username or email. */
 export function InviteForm({ leagueId }: { leagueId: string }) {
   const [state, action, pending] = useActionState<FantasyFormState, FormData>(inviteMember.bind(null, leagueId), {});
   return (
     <form action={action} className="flex flex-wrap items-center gap-2">
-      <input name="who" required placeholder="Display name or email" className={`${inputClass} w-64`} />
+      <input name="who" required placeholder="Username or email" className={`${inputClass} w-64`} />
       <button type="submit" disabled={pending} className={quietClass}>
         {pending ? "Inviting…" : "Invite"}
       </button>

@@ -13,7 +13,7 @@ export const GET = api(async (request) => {
   const results = await searchSite(url.searchParams.get("q") ?? "", user?.id ?? null, intParam(url, "limit", 4, 8));
   return Response.json({
     players: results.players.map((p) => ({ id: p.id, name: p.name, position: p.position, team: p.team, photoUrl: p.photoUrl, injuryStatus: p.injuryStatus })),
-    users: results.users.map((u) => ({ id: u.id, displayName: u.displayName })),
+    users: results.users.map((u) => ({ id: u.id, username: u.username })),
     threads: results.threads.map((t) => ({ id: t.id, title: t.title, path: threadPath(t) })),
   });
 });

@@ -156,9 +156,9 @@ function AuthorLabel({ thread }: { thread: ThreadSummary }) {
   if (!thread.author) return <span>deleted user</span>;
   return (
     <span className="inline-flex items-center gap-1">
-      <UserAvatar name={thread.author.displayName} avatarUrl={thread.author.avatarUrl} size={18} />
+      <UserAvatar name={thread.author.username} avatarUrl={thread.author.avatarUrl} size={18} />
       <Link href={`/u/${thread.author.id}`} className="font-medium text-fg hover:underline">
-        {thread.author.displayName}
+        {thread.author.username}
       </Link>
       <RoleBadge role={thread.author.role} />
       <UserBadges badges={thread.author.badges} />

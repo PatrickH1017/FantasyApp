@@ -267,13 +267,13 @@ export async function listEligiblePlayers(minRank: number): Promise<PlayerSummar
   return sortRoster(players.filter((p) => isLeagueWinnerEligible(p, minRank)));
 }
 
-export type Caller = { id: string; displayName: string };
+export type Caller = { id: string; username: string };
 
 /** Everyone whose pick matched the crowned winner. */
 export async function listCallers(year: number, winnerPlayerId: string): Promise<Caller[]> {
   const picks = await prisma.leagueWinnerPick.findMany({
     where: { seasonYear: year, playerId: winnerPlayerId },
-    select: { user: { select: { id: true, displayName: true } } },
+    select: { user: { select: { id: true, username: true } } },
     orderBy: { createdAt: "asc" },
   });
   return picks.map((p) => p.user);

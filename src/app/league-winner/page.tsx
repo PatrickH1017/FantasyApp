@@ -135,7 +135,7 @@ export default async function LeagueWinnerPage() {
                     <span key={c.id}>
                       {i > 0 && ", "}
                       <Link href={`/u/${c.id}`} className="hover:underline">
-                        {c.displayName}
+                        {c.username}
                       </Link>
                     </span>
                   ))

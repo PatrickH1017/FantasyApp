@@ -28,9 +28,9 @@ describe("joinRoute", () => {
 });
 
 describe("resolveInvitee", () => {
-  it("emails by email, names by nameKey", () => {
+  it("emails by email, names by usernameKey", () => {
     expect(resolveInvitee(" Mike@Example.com ")).toEqual({ email: "mike@example.com" });
-    expect(resolveInvitee("Fantasy Mike")).toEqual({ nameKey: "fantasymike" });
+    expect(resolveInvitee("Fantasy Mike")).toEqual({ usernameKey: "fantasymike" });
     expect(resolveInvitee("   ")).toBeNull();
   });
 });

@@ -6,6 +6,8 @@ import { useState } from "react";
 import { signOut } from "@/lib/actions/auth";
 import type { SessionUser } from "@/lib/auth";
 import { RoleBadge } from "@/components/ModerationControls";
+import { accountSetupGap } from "@/lib/validation";
+import { UserAvatar } from "@/components/UserAvatar";
 import { ViewAsSwitch } from "@/components/ViewAsSwitch";
 
 type Props = {
@@ -38,7 +40,7 @@ export function UserMenu({ user, unreadCount }: Props) {
     );
   }
 
-  const needsSetup = !user.email || !user.hasPassword;
+  const needsSetup = accountSetupGap(user) !== null;
   const isStaff = user.role === "ADMIN" || user.role === "MODERATOR";
 
   return (
@@ -69,15 +71,20 @@ export function UserMenu({ user, unreadCount }: Props) {
         )}
         <NotificationBell unreadCount={unreadCount} />
         <span className="inline-flex items-center gap-1 text-muted">
-          <Link href={`/u/${user.id}`} className="font-medium text-fg hover:underline">
-            {user.displayName}
+          <Link href={`/u/${user.id}`} className="inline-flex items-center gap-1.5 font-medium text-fg hover:underline">
+            <UserAvatar name={user.username} avatarUrl={user.avatarUrl} size={22} />
+            {user.username}
           </Link>
           <RoleBadge role={user.role} />
         </span>
         {needsSetup && (
           <Link
             href={`/u/${user.id}#account`}
-            title="Add an email and password so you can sign in on any device"
+            title={
+              accountSetupGap(user) === "confirm"
+                ? "Confirm your email address — it's how you get back in if you forget your password"
+                : "Add an email and password so you can sign in on any device"
+            }
             className="rounded-md border border-edge px-2 py-1 text-xs text-muted hover:border-accent hover:text-fg"
           >
             Finish setup
@@ -118,9 +125,10 @@ function PhoneMenu({ user, pathname, needsSetup, isStaff }: { user: SessionUser;
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        aria-label={`Account menu for ${user.displayName}`}
+        aria-label={`Account menu for ${user.username}`}
         className="flex items-center gap-1 rounded-md px-1.5 py-1 text-sm text-muted hover:bg-hover hover:text-fg"
       >
+        <UserAvatar name={user.username} avatarUrl={user.avatarUrl} size={22} />
         <span aria-hidden="true">☰</span>
         <RoleBadge role={user.role} />
       </button>
@@ -128,8 +136,9 @@ function PhoneMenu({ user, pathname, needsSetup, isStaff }: { user: SessionUser;
         <>
           <button type="button" aria-label="Close menu" onClick={() => setOpen(false)} className="fixed inset-0 z-30 cursor-default" />
           <div className="absolute right-0 top-full z-40 mt-1 w-56 rounded-xl border border-edge bg-card p-2 text-left shadow-lg" onClick={() => setOpen(false)}>
-            <Link href={`/u/${user.id}`} className={`${item} font-medium`}>
-              {user.displayName}
+            <Link href={`/u/${user.id}`} className={`${item} flex items-center gap-2 font-medium`}>
+              <UserAvatar name={user.username} avatarUrl={user.avatarUrl} size={22} />
+              {user.username}
             </Link>
             {isStaff && (
               <>
@@ -175,7 +184,7 @@ function SignOutForm({
         if (
           needsSetup &&
           !window.confirm(
-            `Sign out? This account has no email/password yet, so you won't be able to sign back in as "${user.displayName}". Finish setup from your profile first if you want to keep it.`,
+            `Sign out? This account has no email/password yet, so you won't be able to sign back in as "${user.username}". Finish setup from your profile first if you want to keep it.`,
           )
         ) {
           e.preventDefault();

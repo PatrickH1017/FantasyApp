@@ -74,7 +74,7 @@ function Section({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Link href={`/u/${p.id}`} className="font-medium hover:underline">
-                    {p.displayName}
+                    {p.username}
                   </Link>
                   <RoleBadge role={p.role} />
                   {p.bannedAt && <span className="rounded-md bg-hover px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-danger">suspended</span>}

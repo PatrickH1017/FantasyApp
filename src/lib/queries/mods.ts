@@ -1,11 +1,13 @@
 // Read side for the moderators' room.
 import "server-only";
 
+import type { ContentFlagAction, ContentFlagKind } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
 import { resolveRole } from "@/lib/auth";
+import type { Role } from "@/lib/permissions";
 
-const authorSelect = { select: { id: true, displayName: true, role: true } } as const;
+const authorSelect = { select: { id: true, username: true, role: true } } as const;
 
 export type ModTicketSummary = {
   id: string;
@@ -13,7 +15,7 @@ export type ModTicketSummary = {
   status: "OPEN" | "RESOLVED";
   createdAt: Date;
   updatedAt: Date;
-  author: { id: string; displayName: string; role: string } | null;
+  author: { id: string; username: string; role: string } | null;
   commentCount: number;
 };
 
@@ -34,7 +36,7 @@ export async function countModTickets(): Promise<{ open: number; resolved: numbe
 
 export type ModTicketDetail = ModTicketSummary & {
   body: string;
-  comments: { id: string; body: string; createdAt: Date; author: { id: string; displayName: string; role: string } | null }[];
+  comments: { id: string; body: string; createdAt: Date; author: { id: string; username: string; role: string } | null }[];
 };
 
 export async function getModTicket(id: string): Promise<ModTicketDetail | null> {
@@ -57,7 +59,7 @@ export async function getModTicket(id: string): Promise<ModTicketDetail | null> 
 
 export type StaffMember = {
   id: string;
-  displayName: string;
+  username: string;
   email: string | null;
   role: "ADMIN" | "TRUSTED" | "MODERATOR";
   createdAt: Date;
@@ -76,10 +78,10 @@ const STAFF_ORDER: Record<StaffMember["role"], number> = { ADMIN: 0, TRUSTED: 1,
 export async function listStaff(): Promise<StaffMember[]> {
   const rows = await prisma.user.findMany({
     where: { OR: [{ role: { in: ["MODERATOR", "TRUSTED"] } }, ...(env.adminEmails.length ? [{ email: { in: env.adminEmails } }] : [])] },
-    orderBy: { displayName: "asc" },
+    orderBy: { username: "asc" },
     select: {
       id: true,
-      displayName: true,
+      username: true,
       email: true,
       role: true,
       createdAt: true,
@@ -90,7 +92,7 @@ export async function listStaff(): Promise<StaffMember[]> {
   return rows
     .map((u) => ({
       id: u.id,
-      displayName: u.displayName,
+      username: u.username,
       email: u.email,
       role: resolveRole(u),
       createdAt: u.createdAt,
@@ -100,7 +102,7 @@ export async function listStaff(): Promise<StaffMember[]> {
       ticketCount: u._count.modTickets,
     }))
     .filter((u): u is StaffMember => u.role !== "USER")
-    .sort((a, b) => STAFF_ORDER[a.role] - STAFF_ORDER[b.role] || a.displayName.localeCompare(b.displayName));
+    .sort((a, b) => STAFF_ORDER[a.role] - STAFF_ORDER[b.role] || a.username.localeCompare(b.username));
 }
 
 /** Admin emails that have no account yet — they'd become admins the moment they sign up. */
@@ -109,4 +111,63 @@ export async function pendingAdminEmails(): Promise<string[]> {
   const existing = await prisma.user.findMany({ where: { email: { in: env.adminEmails } }, select: { email: true } });
   const have = new Set(existing.map((u) => u.email));
   return env.adminEmails.filter((e) => !have.has(e));
+}
+
+export type ContentFlagView = {
+  id: string;
+  kind: ContentFlagKind;
+  action: ContentFlagAction;
+  /** The thread/comment this is about. Null for refused content, which was never written. */
+  targetId: string | null;
+  /** True when a refused post can be written after all (see ContentFlag.payload). */
+  reinstatable: boolean;
+  terms: string[];
+  excerpt: string;
+  path: string | null;
+  createdAt: Date;
+  /** Null once the account is deleted — the flag outlives it, like a thread's byline does. */
+  author: { id: string; username: string; role: Role; bannedAt: Date | null } | null;
+};
+
+/**
+ * The language filter's queue: what it refused first (a human still needs to see a threat),
+ * then what it let through, newest first. Cleared items are deleted, so everything here is
+ * outstanding by definition.
+ */
+export async function listContentFlags(limit = 100): Promise<ContentFlagView[]> {
+  const rows = await prisma.contentFlag.findMany({
+    orderBy: [{ action: "asc" }, { createdAt: "desc" }],
+    take: limit,
+    select: {
+      id: true,
+      kind: true,
+      action: true,
+      targetId: true,
+      payload: true,
+      terms: true,
+      excerpt: true,
+      path: true,
+      createdAt: true,
+      author: { select: { id: true, username: true, email: true, role: true, bannedAt: true } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    action: row.action,
+    targetId: row.targetId,
+    reinstatable: row.payload !== null && row.action === "BLOCKED",
+    terms: row.terms,
+    excerpt: row.excerpt,
+    path: row.path,
+    createdAt: row.createdAt,
+    author: row.author
+      ? { id: row.author.id, username: row.author.username, role: resolveRole(row.author), bannedAt: row.author.bannedAt }
+      : null,
+  }));
+}
+
+/** How many items are waiting, for the tab's count. */
+export function countContentFlags(): Promise<number> {
+  return prisma.contentFlag.count();
 }

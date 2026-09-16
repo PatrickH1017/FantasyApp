@@ -56,7 +56,7 @@ export default async function LeaguePage({ params }: Props) {
         <p className="mt-1 text-sm text-muted">
           Commissioner{" "}
           <Link href={`/u/${league.commissioner.id}`} className="text-fg hover:underline">
-            {league.commissioner.displayName}
+            {league.commissioner.username}
           </Link>{" "}
           · Head-to-head points · {scoringLabel(league.rules)}
           {seasonNumber > 0 && ` · Season ${seasonNumber}`}
@@ -248,7 +248,7 @@ export default async function LeaguePage({ params }: Props) {
                     {t.name}
                     {user !== null && t.owner?.id === user.id && <span className="ml-2 rounded-full bg-accent-soft px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-accent">you</span>}
                   </div>
-                  <div className="text-xs text-muted">{t.owner ? `owned by ${t.owner.displayName}` : "unclaimed — claim it, assign a member, or let them join by invite"}</div>
+                  <div className="text-xs text-muted">{t.owner ? `owned by ${t.owner.username}` : "unclaimed — claim it, assign a member, or let them join by invite"}</div>
                 </div>
                 {canRun && <FranchiseOwnerControls leagueId={league.id} teamId={t.id} owned={t.owner !== null} viewerHasTeam={viewerHasTeam} />}
                 {canRun && !openSeason && <RemoveFranchiseButton teamId={t.id} />}

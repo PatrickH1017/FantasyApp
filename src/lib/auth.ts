@@ -18,7 +18,7 @@ import { canViewAs, isRole, type Role } from "@/lib/permissions";
 export { SESSION_COOKIE };
 
 /** What UI components get to know about the signed-in user. */
-export type SessionUser = Pick<User, "id" | "displayName" | "email"> & {
+export type SessionUser = Pick<User, "id" | "username" | "email" | "avatarUrl" | "emailVerifiedAt"> & {
   /** False only for accounts created before email/password sign-in existed. */
   hasPassword: boolean;
   /** The role everything checks. Lowered by "view as" (see viewAsRole) — never raised. */
@@ -73,7 +73,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     select: {
       expiresAt: true,
       user: {
-        select: { id: true, displayName: true, email: true, passwordHash: true, role: true, bannedAt: true },
+        select: { id: true, username: true, email: true, emailVerifiedAt: true, avatarUrl: true, passwordHash: true, role: true, bannedAt: true },
       },
     },
   });
@@ -94,8 +94,10 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const actualRole = resolveRole(session.user);
   return {
     id: session.user.id,
-    displayName: session.user.displayName,
+    username: session.user.username,
     email: session.user.email,
+    emailVerifiedAt: session.user.emailVerifiedAt,
+    avatarUrl: session.user.avatarUrl,
     hasPassword: session.user.passwordHash !== null,
     role: await viewAsRole(actualRole),
     actualRole,
@@ -117,13 +119,15 @@ async function viewAsRole(actual: Role): Promise<Role> {
 export async function loadSessionUser(userId: string): Promise<SessionUser | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, displayName: true, email: true, passwordHash: true, role: true, bannedAt: true },
+    select: { id: true, username: true, email: true, emailVerifiedAt: true, avatarUrl: true, passwordHash: true, role: true, bannedAt: true },
   });
   if (!user || user.bannedAt) return null;
   return {
     id: user.id,
-    displayName: user.displayName,
+    username: user.username,
     email: user.email,
+    emailVerifiedAt: user.emailVerifiedAt,
+    avatarUrl: user.avatarUrl,
     hasPassword: user.passwordHash !== null,
     role: resolveRole(user),
     actualRole: resolveRole(user),

@@ -1,7 +1,7 @@
 // Who can join a league, and how an invitee typed by the commissioner is understood.
 // Pure; tested. The database checks live in src/lib/fantasy/service.ts.
 
-import { toNameKey } from "@/lib/validation";
+import { toUsernameKey } from "@/lib/validation";
 import type { ScoringRules } from "@/lib/fantasy/scoring";
 
 export type Capacity = { teamCount: number; unclaimed: number; maxTeams: number };
@@ -37,13 +37,13 @@ export function joinRoute(input: {
   return null;
 }
 
-/** "mike@example.com" → by email; "Fantasy Mike" → by display name (via nameKey). */
-export function resolveInvitee(who: string): { email: string } | { nameKey: string } | null {
+/** "mike@example.com" → by email; "Fantasy Mike" → by display name (via usernameKey). */
+export function resolveInvitee(who: string): { email: string } | { usernameKey: string } | null {
   const trimmed = who.trim();
   if (!trimmed) return null;
   if (trimmed.includes("@")) return { email: trimmed.toLowerCase() };
-  const nameKey = toNameKey(trimmed);
-  return nameKey ? { nameKey } : null;
+  const usernameKey = toUsernameKey(trimmed);
+  return usernameKey ? { usernameKey } : null;
 }
 
 /** "Public to view · invite only to join" — the two switches in one line. */

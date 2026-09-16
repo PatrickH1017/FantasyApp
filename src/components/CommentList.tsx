@@ -146,9 +146,9 @@ function Comment({
         <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           {comment.author ? (
             <>
-              <UserAvatar name={comment.author.displayName} avatarUrl={comment.author.avatarUrl} size={18} />
+              <UserAvatar name={comment.author.username} avatarUrl={comment.author.avatarUrl} size={18} />
               <Link href={`/u/${comment.author.id}`} className="font-medium text-fg hover:underline">
-                {comment.author.displayName}
+                {comment.author.username}
               </Link>
               <RoleBadge role={comment.author.role} />
               <UserBadges badges={comment.author.badges} />
@@ -182,7 +182,7 @@ function Comment({
               threadPath={threadPath}
               isSignedIn={isSignedIn}
               parentId={comment.id}
-              placeholder={comment.author ? `Reply to ${comment.author.displayName}` : "Reply"}
+              placeholder={comment.author ? `Reply to ${comment.author.username}` : "Reply"}
               onPosted={() => setReplying(false)}
             />
           </div>

@@ -42,7 +42,7 @@ export default async function SearchPage({ searchParams }: Props) {
       </form>
 
       {q.length < SEARCH_MIN ? (
-        <p className="text-sm text-muted">Type at least {SEARCH_MIN} characters — a player, a display name, or words from a post title.</p>
+        <p className="text-sm text-muted">Type at least {SEARCH_MIN} characters — a player, a username, or words from a post title.</p>
       ) : total === 0 ? (
         <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">Nothing matches &ldquo;{q}&rdquo;.</p>
       ) : (
@@ -76,7 +76,7 @@ export default async function SearchPage({ searchParams }: Props) {
                   <li key={u.id}>
                     <Link href={`/u/${u.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-hover">
                       <span className="min-w-0 flex-1">
-                        <span className="font-medium">{u.displayName}</span> <RoleBadge role={u.role === "MODERATOR" ? "MODERATOR" : "USER"} />
+                        <span className="font-medium">{u.username}</span> <RoleBadge role={u.role === "MODERATOR" ? "MODERATOR" : "USER"} />
                         <span className="block text-xs text-muted">{plural(u._count.threads, "post")}</span>
                       </span>
                     </Link>

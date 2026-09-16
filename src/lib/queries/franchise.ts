@@ -29,7 +29,7 @@ export type FranchiseCareer = {
   name: string;
   logo: string | null;
   logoColor: string | null;
-  owner: { id: string; displayName: string } | null;
+  owner: { id: string; username: string } | null;
   seasons: FranchiseSeason[];
 };
 
@@ -42,7 +42,7 @@ export async function getFranchiseCareer(leagueId: string, teamId: string): Prom
       name: true,
       logo: true,
       logoColor: true,
-      owner: { select: { id: true, displayName: true } },
+      owner: { select: { id: true, username: true } },
       league: { select: { id: true, name: true } },
       seasons: {
         orderBy: { leagueSeason: { year: "desc" } },

@@ -2,8 +2,10 @@
 // Keep this file free of server-only imports so it can be reused on the client.
 import { z } from "zod";
 
-export const DISPLAY_NAME_MIN = 2;
-export const DISPLAY_NAME_MAX = 24;
+export const USERNAME_MIN = 2;
+export const USERNAME_MAX = 24;
+/** The friendly name. Longer than a username because it never has to be typed or matched. */
+export const DISPLAY_NAME_MAX = 32;
 /** Posts one person can keep pinned to their profile. A short standing list, not an archive. */
 export const MAX_PINNED_THREADS = 3;
 
@@ -11,23 +13,23 @@ export const THREAD_TITLE_MAX = 140;
 export const THREAD_BODY_MAX = 5000;
 export const COMMENT_BODY_MAX = 2000;
 
-export const displayNameSchema = z
+export const usernameSchema = z
   .string()
   .trim()
-  .min(DISPLAY_NAME_MIN, `Name must be at least ${DISPLAY_NAME_MIN} characters.`)
-  .max(DISPLAY_NAME_MAX, `Name must be ${DISPLAY_NAME_MAX} characters or fewer.`)
+  .min(USERNAME_MIN, `Username must be at least ${USERNAME_MIN} characters.`)
+  .max(USERNAME_MAX, `Username must be ${USERNAME_MAX} characters or fewer.`)
   .regex(
     /^[A-Za-z0-9][A-Za-z0-9 _.\-']*$/,
     "Use letters, numbers, spaces, and _ . - ' only.",
   );
 
 /**
- * Canonical form of a display name for uniqueness: lower-cased letters and digits only.
+ * Canonical form of a username for uniqueness: lower-cased letters and digits only.
  * "Fantasy Mike", "FantasyMike" and "fantasy_mike" all collapse to "fantasymike", so a
  * name that has built a reputation can't be shadowed by a look-alike.
  */
-export function toNameKey(displayName: string): string {
-  return displayName.toLowerCase().replace(/[^a-z0-9]/g, "");
+export function toUsernameKey(username: string): string {
+  return username.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
 export const PASSWORD_MIN = 8;
@@ -44,8 +46,25 @@ export const passwordSchema = z
   .min(PASSWORD_MIN, `Password must be at least ${PASSWORD_MIN} characters.`)
   .max(200, "Password must be 200 characters or fewer.");
 
+/**
+ * An account is finished when it has an email, a password, and the email has been confirmed
+ * by clicking the link. Anything less shows the "finish setting up" warning, because each
+ * missing piece is a way to lose the account: no email, no way back in; no password, no way
+ * to sign in elsewhere; an unconfirmed address, no proof the way back in reaches the owner.
+ */
+export function accountSetupGap(user: {
+  email: string | null;
+  hasPassword: boolean;
+  emailVerifiedAt: Date | null;
+}): "email" | "password" | "confirm" | null {
+  if (!user.email) return "email";
+  if (!user.hasPassword) return "password";
+  if (!user.emailVerifiedAt) return "confirm";
+  return null;
+}
+
 export const signUpSchema = z.object({
-  displayName: displayNameSchema,
+  username: usernameSchema,
   email: emailSchema,
   password: passwordSchema,
 });
@@ -70,7 +89,18 @@ export const updateAccountSchema = z.object({
  */
 export const BIO_MAX = 300;
 
+/**
+ * The friendly name shown on a profile. Deliberately loose next to a username: no
+ * uniqueness, no character rules beyond a length cap, and empty is fine — an account with
+ * no display name is simply known by its username.
+ */
+export const displayNameSchema = z.union([
+  z.literal(""),
+  z.string().trim().max(DISPLAY_NAME_MAX, `Keep your display name to ${DISPLAY_NAME_MAX} characters or fewer.`),
+]);
+
 export const updateProfileSchema = z.object({
+  username: usernameSchema,
   displayName: displayNameSchema,
   avatarUrl: z.union([
     z.literal(""),

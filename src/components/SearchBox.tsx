@@ -14,7 +14,7 @@ import { SEARCH_MIN } from "@/lib/queries/search-shared";
 
 type Suggestions = {
   players: { id: string; name: string; position: string; team: string | null; photoUrl: string | null; injuryStatus: string | null }[];
-  users: { id: string; displayName: string }[];
+  users: { id: string; username: string }[];
   threads: { id: string; title: string; path: string }[];
 };
 
@@ -101,7 +101,7 @@ export function SearchBox() {
             <Group label="People">
               {results.users.map((u) => (
                 <Row key={u.id} onSelect={() => go(`/u/${u.id}`)}>
-                  <span className="min-w-0 flex-1 truncate">{u.displayName}</span>
+                  <span className="min-w-0 flex-1 truncate">{u.username}</span>
                 </Row>
               ))}
             </Group>

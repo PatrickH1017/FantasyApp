@@ -67,8 +67,8 @@ function LeagueRow({ league: l }: { league: JoinableLeague }) {
         <div className="min-w-0 flex-1">
           <div className="font-medium">{l.name}</div>
           <div className="text-xs text-muted">
-            {l.scoring} · {l.teamCount} of {l.maxTeams} teams · {l.openSpots} open spot{l.openSpots === 1 ? "" : "s"} · run by {l.commissioner.displayName}
-            {l.invitedBy && <span className="text-accent"> · invited by {l.invitedBy.displayName}</span>}
+            {l.scoring} · {l.teamCount} of {l.maxTeams} teams · {l.openSpots} open spot{l.openSpots === 1 ? "" : "s"} · run by {l.commissioner.username}
+            {l.invitedBy && <span className="text-accent"> · invited by {l.invitedBy.username}</span>}
           </div>
         </div>
         <span className="text-sm font-medium text-accent">Join →</span>
