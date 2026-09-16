@@ -1725,7 +1725,34 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   `simulate.ts` fakes stat lines would show fans made-up numbers on a surface that looks
   authoritative, and the notes below correctly call that a product decision for the
   owner, not one to assume. The moment a feed lands, `LineupEntryView.projected` is the
-  only thing to fill; the rail already renders it. The original ask, kept: A new, scrollable, vertical strip of tabs pinned to the left edge of the
+  only thing to fill; the rail already renders it.
+
+  **Correction (owner, same day): the container shape isn't quite right — panel content is
+  good, chrome needs to change.** What got built is an icon dock: a 3.5rem strip of
+  round team badges (`SideRailClient.tsx:33-49`), and clicking one opens a 20rem *overlay*
+  drawer on top of the page (`SideRailClient.tsx:51-59`, `fixed`, `left-14`) — closed by
+  default, one click to reveal. What the owner actually pictured is closer to a Reddit-style
+  sidebar widget: a persistent, always-visible rectangular panel sitting directly in the
+  page's own empty margin beside the centered content column — no icon dock, no click to
+  open, just there — "in the part we don't have anything currently" (the content column is
+  `max-w-5xl`, so wide viewports already have unused space on both sides today). The roster
+  panel's actual content (rows, live/projected points, the total) isn't in question — only
+  the interaction model and where it lives on screen.
+  **Resolved (owner, same day): keep the panel at today's 20rem (320px), gate it by
+  viewport width instead of shrinking it.** The drawer's existing 320px sizing is exactly
+  the size to keep for the persistent version — don't redesign the panel's own dimensions.
+  What changes is *when* it's a permanent margin fixture versus the icon-dock-with-drawer
+  fallback: above a wide breakpoint (roughly 1600px+, where the margin beside a `max-w-5xl`
+  column is comfortably 250px+ per side) the panel sits open and persistent in the margin,
+  no click required; below that (common laptop widths, ~1280-1366px, where the margin is
+  only ~130-170px per side and 320px genuinely won't fit) it falls back to exactly what's
+  built today — the icon strip + click-to-open overlay drawer, unchanged. Standard
+  progressive-enhancement pattern (a persistent sidebar on wide monitors, a collapsed/icon
+  version on anything narrower); today's `SideRailClient` already has all the working parts
+  (the icon strip, the drawer, the panel content), so this is a layout/breakpoint change to
+  that component, not new panel work.
+
+  The original ask, kept for context: A new, scrollable, vertical strip of tabs pinned to the left edge of the
   screen (distinct from `LeagueNav`'s in-league top nav and from the phone's bottom
   `MobileTabBar`) — this reads as desktop-only by nature: a persistent side rail has no
   room at 375px, and the bottom tab bar already covers primary phone navigation, so treat
