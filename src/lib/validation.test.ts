@@ -62,3 +62,14 @@ describe("accountSetupGap", () => {
     expect(accountSetupGap({ ...done, emailVerifiedAt: null })).toBe("confirm");
   });
 });
+
+describe("momentTitle", () => {
+  it("uses the first line, clipped, and never comes back empty", async () => {
+    const { momentTitle, momentInputSchema, MOMENT_BODY_MAX } = await import("./validation");
+    expect(momentTitle("TD!!! Kaelon Black just housed it\nunreal")).toBe("TD!!! Kaelon Black just housed it");
+    expect(momentTitle("x".repeat(100))).toBe(`${"x".repeat(77)}…`);
+    expect(momentTitle("   \n")).toBe("Moment");
+    expect(momentInputSchema.safeParse({ body: "y".repeat(MOMENT_BODY_MAX + 1) }).success).toBe(false);
+    expect(momentInputSchema.safeParse({ body: "fine", mediaUrl: "", isHighlight: true }).success).toBe(true);
+  });
+});

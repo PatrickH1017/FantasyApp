@@ -12,6 +12,8 @@ export const MAX_PINNED_THREADS = 3;
 export const THREAD_TITLE_MAX = 140;
 export const THREAD_BODY_MAX = 5000;
 export const COMMENT_BODY_MAX = 2000;
+/** A Moment is a quick reaction, Twitter-shaped — DESIGN_NOTES §14. */
+export const MOMENT_BODY_MAX = 280;
 
 export const usernameSchema = z
   .string()
@@ -99,17 +101,21 @@ export const displayNameSchema = z.union([
   z.string().trim().max(DISPLAY_NAME_MAX, `Keep your display name to ${DISPLAY_NAME_MAX} characters or fewer.`),
 ]);
 
+/** A pasted picture link: https only, bounded length, or empty to clear. */
+const imageLinkSchema = z.union([
+  z.literal(""),
+  z
+    .string()
+    .trim()
+    .max(500, "That link is too long.")
+    .refine((u) => /^https:\/\/\S+$/i.test(u), "Use an https:// link to an image."),
+]);
+
 export const updateProfileSchema = z.object({
   username: usernameSchema,
   displayName: displayNameSchema,
-  avatarUrl: z.union([
-    z.literal(""),
-    z
-      .string()
-      .trim()
-      .max(500, "That link is too long.")
-      .refine((u) => /^https:\/\/\S+$/i.test(u), "Use an https:// link to an image."),
-  ]),
+  avatarUrl: imageLinkSchema,
+  bannerUrl: imageLinkSchema,
   bio: z.union([z.literal(""), z.string().trim().max(BIO_MAX, `Keep your bio to ${BIO_MAX} characters or fewer.`)]),
 });
 
@@ -153,6 +159,40 @@ export const threadInputSchema = z.object({
   poll: pollInputSchema.nullable().optional(),
 });
 export type ThreadInput = z.infer<typeof threadInputSchema>;
+
+/**
+ * A Moment: body only (no title), optionally one inline GIF/image link and a Highlight tag.
+ * The link is only checked for shape here; the allowlist (src/lib/media.ts) is applied by
+ * the service, which is where the stored URL is decided.
+ */
+export const momentInputSchema = z.object({
+  body: z
+    .string()
+    .trim()
+    .min(1, "Say something first.")
+    .max(MOMENT_BODY_MAX, `Moments are ${MOMENT_BODY_MAX} characters or fewer.`),
+  mediaUrl: z.union([z.literal(""), z.string().trim().max(500, "That link is too long.")]).optional(),
+  isHighlight: z.boolean().optional(),
+});
+export type MomentInput = z.infer<typeof momentInputSchema>;
+
+/**
+ * Moments have no title in the UI, but Thread.title is what search, notifications and the
+ * page <title> read — so a Moment carries the first line of its body there, clipped.
+ */
+export function momentTitle(body: string): string {
+  const firstLine = body.trim().split(/\r?\n/)[0]?.trim() ?? "";
+  if (firstLine.length <= 80) return firstLine || "Moment";
+  return `${firstLine.slice(0, 77).trimEnd()}…`;
+}
+
+/** Which of the two homepage feeds is showing: long-form Threads or quick Moments. */
+export const homeFeedSchema = z.enum(["threads", "moments"]).catch("threads");
+export type HomeFeed = z.infer<typeof homeFeedSchema>;
+
+/** Sort options for the Moments feed. "Following" is its own list, independent of the Threads one. */
+export const homeMomentsTabSchema = z.enum(["recent", "top", "following"]).catch("recent");
+export type HomeMomentsTab = z.infer<typeof homeMomentsTabSchema>;
 
 export const commentInputSchema = z.object({
   body: z

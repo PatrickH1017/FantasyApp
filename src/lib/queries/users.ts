@@ -19,11 +19,15 @@ export type UserProfile = {
   displayBadge: string | null;
   /** A link the user pasted, or null — PlayerAvatar falls back to their initials. */
   avatarUrl: string | null;
+  /** Wide picture across the top of the profile and hover card, or null for the plain strip. */
+  bannerUrl: string | null;
   bio: string | null;
   /** Set while the account is suspended (shown to moderators; the user reads as signed out). */
   bannedAt: Date | null;
   createdAt: Date;
   threadCount: number;
+  /** Moments (DESIGN_NOTES §14) — the count the hover card's reserved slot was waiting for. */
+  momentCount: number;
   commentCount: number;
   /** Aura: the sum of the scores of the user's threads. Comment votes don't count toward it. */
   aura: number;
@@ -40,7 +44,7 @@ export async function getUserProfile(
   userId: string,
   viewerId: string | null = null,
 ): Promise<UserProfile | null> {
-  const [user, aura, viewerFollow] = await Promise.all([
+  const [user, aura, viewerFollow, momentCount] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -51,13 +55,20 @@ export async function getUserProfile(
         role: true,
         badges: { select: { badge: true, label: true, awardedAt: true }, orderBy: { awardedAt: "desc" } },
         avatarUrl: true,
+        bannerUrl: true,
         bio: true,
         displayBadge: true,
         bannedAt: true,
         createdAt: true,
         isRosterPublic: true,
         _count: {
-          select: { threads: true, comments: true, followers: true, following: true, roster: true },
+          select: {
+            threads: { where: { kind: "THREAD" } },
+            comments: true,
+            followers: true,
+            following: true,
+            roster: true,
+          },
         },
       },
     }),
@@ -68,6 +79,7 @@ export async function getUserProfile(
           select: { followerId: true },
         })
       : null,
+    prisma.thread.count({ where: { authorId: userId, kind: "MOMENT" } }),
   ]);
   if (!user) return null;
 
@@ -78,11 +90,13 @@ export async function getUserProfile(
     role: resolveRole(user),
     badges: user.badges,
     avatarUrl: user.avatarUrl,
+    bannerUrl: user.bannerUrl,
     bio: user.bio,
     displayBadge: user.displayBadge,
     bannedAt: user.bannedAt,
     createdAt: user.createdAt,
     threadCount: user._count.threads,
+    momentCount,
     commentCount: user._count.comments,
     aura: aura._sum.score ?? 0,
     followerCount: user._count.followers,
@@ -111,7 +125,7 @@ export async function listUserThreads(
   limit = 50,
 ): Promise<ThreadSummary[]> {
   const rows = await prisma.thread.findMany({
-    where: { authorId: userId },
+    where: { authorId: userId, kind: "THREAD" },
     orderBy: { createdAt: "desc" },
     take: limit,
     select: threadSelect(viewerId),
@@ -145,7 +159,7 @@ export async function listUserComments(userId: string, limit = 50): Promise<User
 /** Latest threads by people the viewer follows — the reason following exists. */
 export async function listFollowingFeed(viewerId: string, limit = 8): Promise<ThreadSummary[]> {
   const rows = await prisma.thread.findMany({
-    where: { author: { followers: { some: { followerId: viewerId } } } },
+    where: { kind: "THREAD", author: { followers: { some: { followerId: viewerId } } } },
     orderBy: { createdAt: "desc" },
     take: limit,
     select: threadSelect(viewerId),

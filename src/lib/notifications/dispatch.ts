@@ -18,6 +18,7 @@ import { threadPath } from "@/lib/thread-path";
 /** The thread select notifications need: id, title, primary player, and every tagged player. */
 export const threadEventSelect = {
   id: true,
+  kind: true,
   playerId: true,
   title: true,
   seedKey: true,
@@ -27,6 +28,8 @@ export const threadEventSelect = {
 
 export type ThreadEvent = {
   id: string;
+  /** Absent on seeded threads (they're always long-form). */
+  kind?: "THREAD" | "MOMENT";
   playerId: string | null;
   title: string;
   seedKey: string | null;
@@ -98,7 +101,14 @@ export async function notifyNewThreads(threads: ThreadEvent[]): Promise<number> 
       // Don't tell people about their own posts.
       if (t.authorId) userIds = userIds.filter((id) => id !== t.authorId);
       const who = namesOf(t);
-      const title = type === "INJURY_UPDATE" ? `Injury update: ${who}` : type === "TRENDING" ? `${who} is trending on Sleeper` : `New thread about ${who}`;
+      const title =
+        type === "INJURY_UPDATE"
+          ? `Injury update: ${who}`
+          : type === "TRENDING"
+            ? `${who} is trending on Sleeper`
+            : t.kind === "MOMENT"
+              ? `New moment about ${who}`
+              : `New thread about ${who}`;
       sent += await deliver(type, t.id, userIds, { ...base, title, body: t.title });
     }
   }

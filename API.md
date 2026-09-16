@@ -60,7 +60,7 @@ default) so the app can render the settings panel without hard-coding it.
 | `GET /players?q=&position=&limit=&untracked=1` | `{ players, rosteredIds }` — `untracked=1` also searches the fantasy draft pool |
 | `GET /players/:id?sort=top\|recent&t=day\|week\|all` | `{ player, threads: { sort, window, items }, rosteredBy, onRoster, rules, leagueWinner: { picks, titles, seasonYear } }` |
 | `GET /threads/:id` | `{ thread }` — includes `body` and `comments` |
-| `GET /users/:id?tab=threads\|comments\|team\|followers\|following` | `{ profile, <tab> }` — `team` is `null` when private |
+| `GET /users/:id?tab=threads\|comments\|team\|followers\|following` | `{ profile, <tab> }` — `team` is `null` when private. `profile` carries `bannerUrl` (may be null) alongside `avatarUrl`, `aura`, `threadCount` — the website's hover card reads this with `limit=1` |
 | `GET /league-winner` | `{ season, standings, bracket, pastSeasons, callers, yourPick, eligible }` |
 
 Every thread in every list has the same shape (`ThreadSummary` in
@@ -76,6 +76,8 @@ colours are in `src/lib/seed-kinds.ts`.
 | Method & path | Body | Returns |
 | --- | --- | --- |
 | `POST /players/:id/threads` | `{ title, body, poll?, playerIds? }` — the route's player is the first tag; `playerIds` adds more; `poll` is `{ options: [{ playerId?, label }] }` (2–5) for a start/sit poll (its players get tagged too) | `201 { threadId, playerId, path }` |
+| `GET /moments?sort=recent\|top&top=day\|week\|all&playerId=&limit=` | `{ moments }` — Moments (DESIGN_NOTES §14): same shape as threads, with `kind: "MOMENT"` and `moment: { body, mediaUrl }` |
+| `POST /moments` (bearer) `{ body, mediaUrl?, isHighlight?, playerIds? }` | `201 { threadId, playerId, path }` — body ≤ 280 chars; `mediaUrl` must be a direct https link on an allowed host (Giphy/Tenor/Imgur/Reddit/X) or it's refused |
 | `POST /threads` | same body; `playerIds` may be empty for a general post | `201 { threadId, playerId, path }` — `path` is where the thread lives (`/players/:id/threads/:id` or `/threads/:id`) |
 | `POST /threads/:id/comments` | `{ body }` | `201 { commentId, commentCount }` |
 | `PUT /threads/:id/vote` | `{ value: 1 \| -1 }` | `{ score, viewerVote }` — same vote again removes it |

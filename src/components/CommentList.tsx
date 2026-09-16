@@ -11,6 +11,7 @@ import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationCont
 import { RelativeTime } from "@/components/RelativeTime";
 import { TabLink } from "@/components/TabLink";
 import { UserAvatar } from "@/components/UserAvatar";
+import { UserLink } from "@/components/UserLink";
 import { CommentVoteButtons } from "@/components/CommentVoteButtons";
 import { plural } from "@/lib/format";
 import { canDelete, type Actor } from "@/lib/permissions";
@@ -147,9 +148,9 @@ function Comment({
           {comment.author ? (
             <>
               <UserAvatar name={comment.author.username} avatarUrl={comment.author.avatarUrl} size={18} />
-              <Link href={`/u/${comment.author.id}`} className="font-medium text-fg hover:underline">
+              <UserLink userId={comment.author.id} className="font-medium text-fg hover:underline">
                 {comment.author.username}
-              </Link>
+              </UserLink>
               <RoleBadge role={comment.author.role} />
               <UserBadges badges={comment.author.badges} />
             </>

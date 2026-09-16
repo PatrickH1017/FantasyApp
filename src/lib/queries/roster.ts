@@ -36,6 +36,7 @@ export async function listRosterFeedPerPlayer(userId: string, perPlayer = 5): Pr
       FROM "Thread" t
       JOIN "ThreadPlayer" tp ON tp."threadId" = t.id
       JOIN "RosterEntry" r ON r."playerId" = tp."playerId" AND r."userId" = ${userId}
+      WHERE t."kind" = 'THREAD'
     ) ranked
     WHERE rn <= ${perPlayer}
   `);

@@ -75,11 +75,12 @@ src/app/                      routes (App Router)
   fantasy/                    fantasy league hosting — ADMIN-ONLY preview until next season (gate: src/lib/fantasy/gate.ts); per-league nav (hub, standings, my roster, teams, free agents, draft, history, settings)
   forgot/, reset/             password reset: request an emailed link, set a new password
   (info)/                     about, contact, privacy, terms — plain content, styled by the group layout
-  u/[userId]/                 profile: post history, team (roster editor), followers/following
+  u/[userId]/                 profile: banner, post history, team (roster editor), followers/following
   api/sync/players            daily job (cron-protected)
   api/sync/news               hourly job (cron-protected); also advances League Winner bracket rounds that have run out of time
   api/players[/id]            read-only JSON (legacy; the app uses /api/v1)
   api/v1/**                   the mobile app's JSON API — bearer-token auth, one route per screen/action; see API.md
+                              (api/v1/moments: list/create the short, Twitter-shaped posts — DESIGN_NOTES §14)
 src/proxy.ts                  renews the session cookie on every visit (sliding expiry)
 src/components/               UI. Client components are marked "use client"; the rest are server
   MobileTabBar.tsx            fixed bottom tabs on phones (Players / Winner / Alerts / You); hidden from `sm` up
@@ -95,7 +96,7 @@ src/lib/
   validation.ts               zod schemas shared by actions and the API
   queries/                    read side (players, threads, trending, users, roster, notifications, league-winner, fantasy)
   actions/                    write side (Server Actions): auth, password-reset, threads, comments, votes, follows, roster, notifications, moderation, league-winner, fantasy
-  services/                   accounts.ts (sign-up/sign-in checks) + posts.ts (new thread/comment) — shared by the actions and /api/v1; take an already-authenticated user
+  services/                   accounts.ts (sign-up/sign-in checks) + posts.ts (new thread/moment/comment) — shared by the actions and /api/v1; take an already-authenticated user
   api.ts, bearer.ts           /api/v1 plumbing: api() wrapper, readJson, requireApiUser, unwrap; Bearer header parsing (pure)
   permissions.ts              who may delete / moderate / change roles (pure)
   league-winner.ts            League Winner rules: eligibility, seed order, tiebreaks, round names, labels (pure, client-safe, tested)
@@ -107,6 +108,7 @@ src/lib/
   sync/                       the jobs: players.ts, trending.ts, news.ts + pure seeds.ts
   sleeper.ts, espn.ts         external API clients
   teams.ts, format.ts, injury.ts   pure helpers (injury.ts = status → ring/badge/pill styles)
+  media.ts                    which pasted GIF/image links a Moment may embed inline (allowlist)
   seed-kinds.ts               seedKey prefix → kind + flair ("Official · Injury" …); which kinds the News & Injury feed shows
 scripts/sync.ts               CLI entry for the jobs
 scripts/league-winner.ts      CLI: inspect the season and bracket, or advance a due round

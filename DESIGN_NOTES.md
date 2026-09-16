@@ -1479,10 +1479,17 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   "aura" would be a confusing mismatch for no reason, and it's a pure find-and-replace
   across four lines either way.
 - **Profile banners, and a hover-preview popup for profiles (owner request,
-  2026-09-16) — NOT STARTED as of 2026-09-16; stopped before it deliberately.** Work paused
-  at the weekly usage limit rather than begin a schema migration that might be left half
-  done. Nothing of this exists in the code yet — no `bannerUrl`, no hover component. The
-  plan, so whoever picks it up doesn't re-derive it:
+  2026-09-16) — BUILT 2026-09-16, exactly per the plan below.** `User.bannerUrl`
+  (migration `20260916120000_profile_banner`), edited in `ProfileCard` with a live
+  preview, rendered by `ProfileBanner.tsx` (gradient fallback when empty or the link
+  dies) above the profile header and inside the card. The card is `UserLink.tsx`: a
+  drop-in for any `<Link href="/u/…">` — used on thread bylines, comment bylines, the
+  followers/following lists, search results and the League Winner "called it" list.
+  Desktop-only via `matchMedia("(hover: hover) and (pointer: fine)")`, 300 ms open delay,
+  one fetch per user per page (module-level cache of `GET /api/v1/users/:id?limit=1`),
+  rendered through a portal with fixed positioning so `overflow-hidden` list corners
+  can't clip it. Moments slot shows "—" until §14 lands. The original plan, kept for the
+  reasoning:
   - **Banner:** `bannerUrl String?` on `User` (additive migration — safe to apply ahead of a
     deploy, unlike the rename was); validate like `avatarUrl` (https, length cap); add the
     input to `ProfileCard.tsx` and the field to `updateProfileSchema`/`updateProfile()`;
@@ -1619,6 +1626,58 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
     the bounded scroll container above already covers it, nothing extra to build. (If a
     horizontal card-by-card swipe style is ever actually wanted later, that's a bigger,
     separate redesign — not implied by this item.)
+
+- **Header profile link: hover underline bleeds onto the avatar (owner report, 2026-09-16)
+  — not fixed.** In the desktop user menu, `UserMenu.tsx:74` wraps both the avatar and the
+  username in one `inline-flex` `<Link>` carrying `hover:underline`:
+  ```
+  <Link href={`/u/${user.id}`} className="inline-flex items-center gap-1.5 font-medium text-fg hover:underline">
+    <UserAvatar name={user.username} avatarUrl={user.avatarUrl} size={22} />
+    {user.username}
+  </Link>
+  ```
+  Putting `text-decoration: underline` on a flex container doesn't draw a line under just
+  the text glyphs the way it would on a plain inline element — flex items aren't part of
+  the same "line" the decoration paints along, so browsers stretch the underline across
+  the whole flex box, avatar included. On hover it currently reads as a line under the
+  profile picture as well as the username, which isn't intended — only the name should
+  underline. Fix: drop `hover:underline` from the `Link` itself and put it only on a
+  `<span>` wrapping `{user.username}`, using Tailwind's `group`/`group-hover:underline`
+  pattern (`group` on the `Link`, `group-hover:underline` on the span) so hovering
+  anywhere on the link still triggers it, but the line only ever renders under the text.
+  The phone menu's equivalent link (`UserMenu.tsx:139-142`) has no `hover:underline` today
+  and doesn't show the bug — leave it alone unless the same underline-on-hover is wanted
+  there too.
+
+- **Header profile link should also show identity badges (owner request, 2026-09-16) —
+  not built.** Right now `UserMenu.tsx:73-79` only ever renders the staff crown next to the
+  header username:
+  ```
+  <span className="inline-flex items-center gap-1 text-muted">
+    <Link href={`/u/${user.id}`} ...>
+      <UserAvatar ... /> {user.username}
+    </Link>
+    <RoleBadge role={user.role} />
+  </span>
+  ```
+  `RoleBadge` (`ModerationControls.tsx:69`) is the crown (gold/admin, gold-on-silver/trusted,
+  silver/moderator) — that part already works. What's missing is the account's **identity
+  badge** (Analyst "A" / Verified check — §11 above, `User.displayBadge`), which today only
+  shows in thread/comment bylines via `bylineBadges()` (`src/lib/badges.ts:66`) and on the
+  profile page via `BadgeShelf` (`u/[userId]/page.tsx:125`) — never in the header. The ask is
+  to render that here too, next to the crown, the same way it already renders in a byline.
+  `getCurrentUser()`'s `SessionUser` would need to start carrying `displayBadge` (and
+  whatever badge-label lookup `bylineBadges` uses) for the header to have it without an
+  extra query — right now `SessionUser` (`src/lib/auth.ts`) stops at `hasPassword` and
+  `role`.
+  **Correction (2026-09-16): "Analyst," not a new "Agent" status.** Analyst and Verified
+  (§11) are the only two identity marks and both already exist — nothing new to design here,
+  this is purely the header-wiring gap above: surface whichever of the two `displayBadge`
+  holds (if any) next to the crown, same rendering `bylineBadges()` already does for a
+  byline. One thing still worth a beat of care: "Verified" here should mean the existing
+  Verified identity mark (admin/trusted-granted, cosmetic), not `User.emailVerifiedAt`
+  (email-confirmation) — the two are unrelated fields today and only the former is a visible
+  badge.
 
 ### 12. Security testing plan (owner request, 2026-09-14)
 
@@ -1977,7 +2036,40 @@ strong starting map, not a final one.** A rename this size deserves a final
 case-insensitive re-grep after the pass to confirm nothing brand-related got missed and
 nothing game-related got wrongly touched, rather than trusting this list alone.
 
-### 14. Moments, Team pages, and a real Team entity (owner request, 2026-09-16) — planning only, nothing built
+### 14. Moments, Team pages, and a real Team entity (owner request, 2026-09-16) — Moments BUILT 2026-09-16; Teams still planning only
+
+**Built 2026-09-16 — Moments, exactly along the "extend Thread" path recommended below,
+with the owner's three answers folded in (asked, not assumed):** 280 characters; desktop
+shows the Threads | Moments toggle *with the flat sort row* underneath (mobile gets the
+toggle + one dropdown, as specified); and Moments shipped *before* the Team entity, so
+they carry player tags and the Highlight tag now and team tags arrive with §14's Team work.
+- **Schema (migration `20260916130000_moments`):** `Thread.kind` (`PostKind`: THREAD |
+  MOMENT), `Thread.isHighlight`, `Thread.mediaUrl`. `title` stays NOT NULL: a Moment
+  stores the first line of its body there (`momentTitle()` in validation.ts), so every
+  consumer of a title — search, notifications, mod tickets, the page `<title>` — kept
+  working without a rewrite. Nothing user-facing shows that title for a Moment.
+- **Writing:** `createMomentFor()` in `src/lib/services/posts.ts` (the `createMoment`
+  action and `POST /api/v1/moments` both call it): body 1–280, player tags, Highlight
+  flag, and one media link. The link is normalized against `src/lib/media.ts`'s
+  allowlist (Giphy, Tenor, Imgur, Reddit's image hosts, X's image CDN, Unsplash) — a Giphy
+  *page* link is turned into its media file; anything else is refused with a clear
+  message rather than silently dropped. Same language screening and flagging as threads;
+  an 8 s cooldown instead of a thread's 20 s.
+- **Reading:** one `listMoments()` (recent/top, window, player, author, followed-by)
+  behind every Moments list; `ThreadSummary` gained `kind`, `isHighlight` and
+  `moment: { body, mediaUrl } | null`. Every existing thread list now filters
+  `kind: "THREAD"` explicitly (homepage tabs, player page, profile Threads, Following,
+  Your team, pins), so nothing that used to be a threads list quietly grew moments.
+- **Where they show:** the homepage's second feed (`/?feed=moments`, sorts Recent /
+  Top moments / Following — Following is its own list, independent of the Threads tab's,
+  per the decision below); a Moments tab on every player page (`?feed=moments`); a
+  Moments tab and `momentCount` on profiles — which is the number the hover card's
+  reserved slot was waiting for. Rows and the detail page render a Moment body-first
+  with the picture under it and a 🎬 Highlight pill in the meta line (`ThreadRow` /
+  `ThreadView` branch on `thread.moment`; nothing else in the list pipeline changed).
+- **Highlight** is a checkbox on both composers — threads can be highlights too.
+- **Not done, by design:** team tags (needs the Team entity); the mobile tab bar was
+  left alone (the feed toggle lives inside the home page, as specified).
 
 **Vision, in the owner's own words: "almost as if Reddit, Twitter, and Sleeper had a
 baby."** Reddit is already the shape of Threads (long-form, upvoted, discussed). Twitter

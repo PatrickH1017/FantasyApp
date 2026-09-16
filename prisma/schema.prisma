@@ -45,6 +45,9 @@ model User {
   // upload pipeline here (the same shape as Player.photoUrl), and the avatar falls back to
   // initials when it is empty or the link fails to load.
   avatarUrl           String?
+  // A wide picture across the top of the profile (and the hover card). Same rules as
+  // avatarUrl: a pasted https link, never an upload.
+  bannerUrl           String?
   bio                 String?
   // Which award badge this account wears next to its name. Everything they have shows on
   // their profile; one at a time rides along on posts, the way a staff crown does.
@@ -385,8 +388,15 @@ model Thread {
   players        ThreadPlayer[]
   authorId       String?
   author         User?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  // THREAD is the Reddit-shaped post (title + long body). MOMENT is the Twitter-shaped one
+  // (DESIGN_NOTES §14): no title in the UI — `title` holds an excerpt of the body so every
+  // consumer of a thread's title (search, notifications, <title>) keeps working — a short
+  // body, and optionally one inline GIF/image from an allowlisted host (src/lib/media.ts).
+  kind           PostKind       @default(THREAD)
   title          String
   body           String
+  isHighlight    Boolean        @default(false) // the poster marked it a highlight (a clip, a play)
+  mediaUrl       String? // moments only: the embedded picture/GIF, already allowlisted at write time
   isSystemSeeded Boolean        @default(false)
   // Idempotency key for auto-seeded threads ("injury:<playerId>:<newsUpdated>",
   // "espn:<articleId>:<playerId>", ...). Unique, so re-running a job never double-posts.
@@ -407,6 +417,13 @@ model Thread {
   @@index([playerId, score])
   @@index([playerId, createdAt])
   @@index([createdAt])
+  @@index([kind, createdAt])
+  @@index([kind, score])
+}
+
+enum PostKind {
+  THREAD
+  MOMENT
 }
 
 // Which players a thread is about. Backfilled from Thread.playerId, so every player's

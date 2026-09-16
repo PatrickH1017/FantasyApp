@@ -5,6 +5,8 @@ type Props = {
   basePath: string;
   sort: ThreadSort;
   window: TopWindow;
+  /** The player page's third tab: this player's Moments (DESIGN_NOTES §14). */
+  moments?: boolean;
 };
 
 const WINDOWS: { value: TopWindow; label: string }[] = [
@@ -13,14 +15,15 @@ const WINDOWS: { value: TopWindow; label: string }[] = [
   { value: "all", label: "All time" },
 ];
 
-/** Top / Recent tabs, plus a time-window picker that only applies to Top. Pure links, so it works without JS. */
-export function SortTabs({ basePath, sort, window }: Props) {
-  const tab = (value: ThreadSort, label: string) => (
+/** Top / Recent (/ Moments) tabs, plus a time-window picker that only applies to Top. Pure links, so it works without JS. */
+export function SortTabs({ basePath, sort, window, moments = false }: Props) {
+  const current = moments ? "moments" : sort;
+  const tab = (value: ThreadSort | "moments", label: string) => (
     <TabLink
-      href={value === "top" ? `${basePath}?sort=top&t=${window}` : `${basePath}?sort=recent`}
-      current={sort === value}
+      href={value === "top" ? `${basePath}?sort=top&t=${window}` : value === "recent" ? `${basePath}?sort=recent` : `${basePath}?feed=moments`}
+      current={current === value}
       className={`-mb-px border-b-2 px-1 pb-2 text-sm font-medium ${
-        sort === value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
+        current === value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
       }`}
     >
       {label}
@@ -32,8 +35,9 @@ export function SortTabs({ basePath, sort, window }: Props) {
       <nav className="flex gap-4" aria-label="Sort threads">
         {tab("top", "Top")}
         {tab("recent", "Recent")}
+        {tab("moments", "Moments")}
       </nav>
-      {sort === "top" && (
+      {!moments && sort === "top" && (
         <div className="mb-2 flex gap-1" role="group" aria-label="Time window">
           {WINDOWS.map((w) => (
             <TabLink

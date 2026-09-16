@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { RoleBadge } from "@/components/ModerationControls";
 import { ThreadList } from "@/components/ThreadList";
+import { UserLink } from "@/components/UserLink";
 import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
 import { positionLabel } from "@/lib/fantasy/positions";
@@ -74,12 +75,12 @@ export default async function SearchPage({ searchParams }: Props) {
               <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
                 {results.users.map((u) => (
                   <li key={u.id}>
-                    <Link href={`/u/${u.id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-hover">
+                    <UserLink userId={u.id} className="flex items-center gap-3 px-3 py-2 hover:bg-hover">
                       <span className="min-w-0 flex-1">
                         <span className="font-medium">{u.username}</span> <RoleBadge role={u.role === "MODERATOR" ? "MODERATOR" : "USER"} />
                         <span className="block text-xs text-muted">{plural(u._count.threads, "post")}</span>
                       </span>
-                    </Link>
+                    </UserLink>
                   </li>
                 ))}
               </ul>

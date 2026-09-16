@@ -70,6 +70,10 @@ export function NewThreadForm({ player, isSignedIn, variant = "wide" }: Props) {
       />
       <PlayerTagPicker fixed={player} />
       <PollEditor player={player} />
+      <label className="flex w-fit cursor-pointer items-center gap-1.5 text-sm">
+        <input name="isHighlight" type="checkbox" className="accent-[var(--accent)]" />
+        🎬 Highlight — this post is about a play or a clip
+      </label>
       {state.error && (
         <p role="alert" className="text-sm text-danger">
           {state.error}

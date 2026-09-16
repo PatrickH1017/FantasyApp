@@ -10,6 +10,8 @@ import { BadgeShelf } from "@/components/BadgeShelf";
 import { ProfileCard } from "@/components/ProfileCard";
 import { AlertSettings } from "@/components/AlertSettings";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { ProfileBanner } from "@/components/ProfileBanner";
+import { UserLink } from "@/components/UserLink";
 import { RelativeTime } from "@/components/RelativeTime";
 import { RosterEditor } from "@/components/RosterEditor";
 import { RosterList } from "@/components/RosterList";
@@ -19,6 +21,7 @@ import { plural } from "@/lib/format";
 import { assignableRoles, canBan, type Actor } from "@/lib/permissions";
 import { canGrantBadge, isStaffBadge, STAFF_BADGES } from "@/lib/badges";
 import { listNotificationRules } from "@/lib/queries/notifications";
+import { listMoments } from "@/lib/queries/threads";
 import { listPlayers } from "@/lib/queries/players";
 import { getRoster } from "@/lib/queries/roster";
 import {
@@ -34,7 +37,7 @@ import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 
-const tabSchema = z.enum(["threads", "team", "comments", "followers", "following"]).catch("threads");
+const tabSchema = z.enum(["threads", "moments", "team", "comments", "followers", "following"]).catch("threads");
 type Tab = z.infer<typeof tabSchema>;
 
 type Props = {
@@ -64,6 +67,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
   const actor: Actor = viewer ? { id: viewer.id, role: viewer.role } : null;
   const tabs: { value: Tab; label: string; count: number }[] = [
     { value: "threads", label: "Threads", count: profile.threadCount },
+    { value: "moments", label: "Moments", count: profile.momentCount },
     { value: "team", label: "Team", count: profile.rosterCount },
     { value: "comments", label: "Comments", count: profile.commentCount },
     { value: "followers", label: "Followers", count: profile.followerCount },
@@ -72,6 +76,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
+      <ProfileBanner url={profile.bannerUrl} className="mb-4 h-32 sm:h-40" />
       <header className="mb-5 flex items-start gap-4">
         <PlayerAvatar name={profile.displayName ?? profile.username} photoUrl={profile.avatarUrl} size={72} />
         <div className="min-w-0 flex-1">
@@ -123,7 +128,13 @@ export default async function ProfilePage({ params, searchParams }: Props) {
 
       {profile.isViewer && viewer && (
         <>
-          <ProfileCard user={viewer} displayName={profile.displayName} avatarUrl={profile.avatarUrl} bio={profile.bio} />
+          <ProfileCard
+            user={viewer}
+            displayName={profile.displayName}
+            avatarUrl={profile.avatarUrl}
+            bannerUrl={profile.bannerUrl}
+            bio={profile.bio}
+          />
           <AccountCard user={viewer} />
         </>
       )}
@@ -163,6 +174,15 @@ export default async function ProfilePage({ params, searchParams }: Props) {
           name={profile.username}
           isOwner={profile.isViewer}
           isPublic={profile.isRosterPublic}
+        />
+      )}
+      {tab === "moments" && (
+        <ThreadList
+          threads={await listMoments({ sort: "recent", viewerId: viewer?.id ?? null, limit: 50, authorId: userId })}
+          isSignedIn={Boolean(viewer)}
+          showPlayer
+          viewer={actor}
+          emptyMessage={`${profile.username} hasn't posted a moment yet.`}
         />
       )}
       {tab === "comments" && <CommentsTab userId={userId} name={profile.username} />}
@@ -297,13 +317,13 @@ function UserListTab({ users, empty }: { users: UserSummary[]; empty: string }) 
     <ul className="divide-y divide-edge rounded-xl border border-edge bg-card">
       {users.map((u) => (
         <li key={u.id}>
-          <Link href={`/u/${u.id}`} className="flex items-center gap-3 px-3 py-2.5 hover:bg-hover">
+          <UserLink userId={u.id} className="flex items-center gap-3 px-3 py-2.5 hover:bg-hover">
             <PlayerAvatar name={u.username} photoUrl={null} size={36} />
             <span className="font-medium">{u.username}</span>
             <span className="ml-auto text-xs text-muted">
               joined <RelativeTime date={u.createdAt} />
             </span>
-          </Link>
+          </UserLink>
         </li>
       ))}
     </ul>

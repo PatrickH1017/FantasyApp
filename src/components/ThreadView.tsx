@@ -3,6 +3,7 @@ import { BackLink } from "@/components/BackLink";
 import { CommentList } from "@/components/CommentList";
 import { DeleteButton } from "@/components/ModerationControls";
 import { PollCard } from "@/components/PollCard";
+import { MomentMedia } from "@/components/MomentMedia";
 
 import { ThreadMeta } from "@/components/ThreadRow";
 import { PinButton } from "@/components/PinButton";
@@ -49,7 +50,11 @@ export function ThreadView({
       <article className="mt-3 flex gap-3 rounded-xl border border-edge bg-card p-4">
         <VoteButtons threadId={thread.id} score={thread.score} viewerVote={thread.viewerVote} isSignedIn={Boolean(user)} />
         <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-bold leading-snug">{thread.title}</h1>
+          {thread.moment ? (
+            <h1 className="whitespace-pre-wrap text-lg font-medium leading-snug">{thread.moment.body}</h1>
+          ) : (
+            <h1 className="text-xl font-bold leading-snug">{thread.title}</h1>
+          )}
           <div className="flex flex-wrap items-center gap-x-3">
             <ThreadMeta thread={thread}>
               {user && thread.author?.id === user.id && (
@@ -71,7 +76,11 @@ export function ThreadView({
               ))}
             </div>
           )}
-          {thread.body && <div className="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed">{thread.body}</div>}
+          {thread.moment ? (
+            thread.moment.mediaUrl && <MomentMedia url={thread.moment.mediaUrl} variant="full" />
+          ) : (
+            thread.body && <div className="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed">{thread.body}</div>
+          )}
           {thread.poll && <PollCard poll={thread.poll} isSignedIn={Boolean(user)} />}
         </div>
       </article>

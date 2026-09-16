@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { createThreadFor, setThreadPinnedFor, type PinThreadResult } from "@/lib/services/posts";
+import { createMomentFor, createThreadFor, setThreadPinnedFor, type PinThreadResult } from "@/lib/services/posts";
 
 export type ThreadFormState = {
   error?: string;
@@ -34,7 +34,11 @@ export async function createThread(
   if (!user) return { error: "Sign in to post.", values };
 
   // The page's player leads; the tag picker may add more (as JSON ids).
-  const result = await createThreadFor(user, [...(playerId ? [playerId] : []), ...readPlayerIds(formData)], { ...values, poll });
+  const result = await createThreadFor(user, [...(playerId ? [playerId] : []), ...readPlayerIds(formData)], {
+    ...values,
+    poll,
+    isHighlight: formData.get("isHighlight") === "on",
+  });
   if (!result.ok) return { error: result.error, values };
   redirect(result.path);
 }
@@ -49,6 +53,32 @@ export async function toggleThreadPin(threadId: string, pinned: boolean): Promis
 /** A post from the homepage: about whichever players were tagged, or none at all. */
 export async function createPost(prev: ThreadFormState, formData: FormData): Promise<ThreadFormState> {
   return createThread(null, prev, formData);
+}
+
+export type MomentFormState = {
+  error?: string;
+  values?: { body: string; mediaUrl: string };
+};
+
+/** A Moment — short, no title, optional GIF/image link, optional Highlight tag. */
+export async function createMoment(
+  playerId: string | null,
+  _prev: MomentFormState,
+  formData: FormData,
+): Promise<MomentFormState> {
+  const values = {
+    body: String(formData.get("body") ?? ""),
+    mediaUrl: String(formData.get("mediaUrl") ?? ""),
+  };
+  const user = await getCurrentUser();
+  if (!user) return { error: "Sign in to post.", values };
+
+  const result = await createMomentFor(user, [...(playerId ? [playerId] : []), ...readPlayerIds(formData)], {
+    ...values,
+    isHighlight: formData.get("isHighlight") === "on",
+  });
+  if (!result.ok) return { error: result.error, values };
+  redirect(result.path);
 }
 
 function readPlayerIds(formData: FormData): string[] {

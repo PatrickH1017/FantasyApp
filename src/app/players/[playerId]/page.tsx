@@ -5,6 +5,7 @@ import { AlertSettings } from "@/components/AlertSettings";
 import { GameLog } from "@/components/GameLog";
 import { LeagueWinnerEligibility } from "@/components/LeagueWinnerEligibility";
 import { InjuryBadge } from "@/components/InjuryBadge";
+import { NewMomentForm } from "@/components/NewMomentForm";
 import { NewThreadForm } from "@/components/NewThreadForm";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { RelativeTime } from "@/components/RelativeTime";
@@ -20,7 +21,7 @@ import { countPicksForPlayer, getCurrentSeason, listTitles } from "@/lib/queries
 import { seasonYearFor, titleLabel } from "@/lib/league-winner";
 import { listNotificationRules } from "@/lib/queries/notifications";
 import { countRosteredBy, isOnRoster } from "@/lib/queries/roster";
-import { listThreadsForPlayer } from "@/lib/queries/threads";
+import { listMoments, listThreadsForPlayer } from "@/lib/queries/threads";
 import { teamName } from "@/lib/teams";
 import { threadSortSchema, topWindowSchema } from "@/lib/validation";
 
@@ -28,7 +29,7 @@ export const dynamic = "force-dynamic";
 
 type Props = {
   params: Promise<{ playerId: string }>;
-  searchParams: Promise<{ sort?: string; t?: string }>;
+  searchParams: Promise<{ sort?: string; t?: string; feed?: string }>;
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -46,12 +47,15 @@ export default async function PlayerPage({ params, searchParams }: Props) {
   const sp = await searchParams;
   const sort = threadSortSchema.parse(sp.sort);
   const window = topWindowSchema.parse(sp.t);
+  const showMoments = sp.feed === "moments";
 
   const [player, user] = await Promise.all([getPlayer(playerId), getCurrentUser()]);
   if (!player) notFound();
 
   const [threads, rosteredBy, onRoster, rules, season] = await Promise.all([
-    listThreadsForPlayer(playerId, { sort, window, viewerId: user?.id }),
+    showMoments
+      ? listMoments({ sort: "recent", viewerId: user?.id ?? null, limit: 30, playerId })
+      : listThreadsForPlayer(playerId, { sort, window, viewerId: user?.id }),
     countRosteredBy(playerId),
     user ? isOnRoster(user.id, playerId) : Promise.resolve(false),
     user ? listNotificationRules(user.id, playerId) : Promise.resolve([]),
@@ -163,18 +167,24 @@ export default async function PlayerPage({ params, searchParams }: Props) {
 
       {gameLog.rows.some((r) => r.opponent || r.played) && <GameLog season={gameLog.season} rows={gameLog.rows} position={player.position} />}
 
-      <NewThreadForm player={{ id: player.id, name: player.name, position: player.position, team: player.team }} isSignedIn={Boolean(user)} />
+      {showMoments ? (
+        <NewMomentForm player={{ id: player.id, name: player.name, position: player.position, team: player.team }} isSignedIn={Boolean(user)} />
+      ) : (
+        <NewThreadForm player={{ id: player.id, name: player.name, position: player.position, team: player.team }} isSignedIn={Boolean(user)} />
+      )}
 
-      <SortTabs basePath={basePath} sort={sort} window={window} />
+      <SortTabs basePath={basePath} sort={sort} window={window} moments={showMoments} />
 
       <ThreadList
         threads={threads}
         isSignedIn={Boolean(user)}
         viewer={user ? { id: user.id, role: user.role } : null}
         emptyMessage={
-          sort === "top" && window !== "all"
-            ? "Nothing in this window yet — try “All time” or start a thread."
-            : `No threads yet for ${player.name}. Be the first.`
+          showMoments
+            ? `No moments about ${player.name} yet — what just happened?`
+            : sort === "top" && window !== "all"
+              ? "Nothing in this window yet — try “All time” or start a thread."
+              : `No threads yet for ${player.name}. Be the first.`
         }
       />
     </main>

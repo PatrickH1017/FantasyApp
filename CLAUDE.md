@@ -57,10 +57,18 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   404 status (DESIGN_NOTES §12). Each public area opts into `PageSkeleton` with its own
   `loading.tsx`; `/mods` and `/fantasy` have none on purpose, and a new staff-gated area
   must not sit under one either.
+- A username that links to a profile goes through `UserLink` (`src/components/UserLink.tsx`),
+  not a bare `<Link href="/u/…">` — it's what gives desktop the hover-preview card. It
+  takes the same `className`/children, so it's a drop-in.
 - Client components are the exception, not the rule: only forms, vote/follow buttons,
   the player list filter, avatar fallback, and the user menu need `"use client"`.
 - Lists of threads always go through `threadSelect()` / `toSummary()` in
   `src/lib/queries/threads.ts` so every list (player page, profile, feed) has one shape.
+- Moments are Threads with `kind = MOMENT` (DESIGN_NOTES §14): same votes, comments,
+  tags, moderation. Any query that means "threads" must say `kind: "THREAD"`; Moments
+  lists go through `listMoments()`. A Moment's `title` is a derived excerpt — never show
+  it; render `thread.moment.body`. Inline media only from `src/lib/media.ts`'s allowlist,
+  normalized at write time in `createMomentFor()`.
 - Product rule from the owner: user-facing features stay free (traction first). Don't
   gate anything behind a paid tier without asking.
 - Validation schemas live in `src/lib/validation.ts` (zod v4) and are shared by actions.

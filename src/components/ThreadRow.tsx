@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { UserAvatar } from "@/components/UserAvatar";
+import { UserLink } from "@/components/UserLink";
 import { VoteButtons } from "@/components/VoteButtons";
 import { RelativeTime } from "@/components/RelativeTime";
 import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationControls";
 import { PinButton } from "@/components/PinButton";
+import { MomentMedia } from "@/components/MomentMedia";
 import { plural } from "@/lib/format";
 import { SITE } from "@/lib/site";
 import { canDelete, type Actor } from "@/lib/permissions";
@@ -31,9 +33,20 @@ export function ThreadRow({ thread, isSignedIn, showPlayer = false, viewer = nul
         isSignedIn={isSignedIn}
       />
       <div className="min-w-0 flex-1 pt-1">
-        <Link href={threadPath(thread)} className="block font-medium leading-snug hover:underline">
-          {thread.title}
-        </Link>
+        {thread.moment ? (
+          <>
+            {/* A Moment leads with its text — there is no title. The whole text links to the
+                page with its comments; the media below is a plain picture. */}
+            <Link href={threadPath(thread)} className="block whitespace-pre-wrap text-[15px] leading-snug hover:underline">
+              {thread.moment.body}
+            </Link>
+            {thread.moment.mediaUrl && <MomentMedia url={thread.moment.mediaUrl} />}
+          </>
+        ) : (
+          <Link href={threadPath(thread)} className="block font-medium leading-snug hover:underline">
+            {thread.title}
+          </Link>
+        )}
         <ThreadMeta thread={thread} showPlayer={showPlayer}>
           {viewer && thread.author?.id === viewer.id && (
             <>
@@ -66,6 +79,7 @@ export function ThreadMeta({
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
       <AuthorLabel thread={thread} />
+      {thread.isHighlight && <HighlightPill />}
       {showPlayer && thread.players.length > 0 && (
         <>
           <span>in</span>
@@ -144,6 +158,15 @@ export function SeedFlair({ kind }: { kind: SeedKind | null }) {
   );
 }
 
+/** The poster's own "this is a highlight" tag — same visual family as the seed-kind flair. */
+export function HighlightPill() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-amber-900 dark:bg-amber-900/50 dark:text-amber-100">
+      🎬 Highlight
+    </span>
+  );
+}
+
 function AuthorLabel({ thread }: { thread: ThreadSummary }) {
   if (thread.isSystemSeeded) {
     return (
@@ -157,9 +180,9 @@ function AuthorLabel({ thread }: { thread: ThreadSummary }) {
   return (
     <span className="inline-flex items-center gap-1">
       <UserAvatar name={thread.author.username} avatarUrl={thread.author.avatarUrl} size={18} />
-      <Link href={`/u/${thread.author.id}`} className="font-medium text-fg hover:underline">
+      <UserLink userId={thread.author.id} className="font-medium text-fg hover:underline">
         {thread.author.username}
-      </Link>
+      </UserLink>
       <RoleBadge role={thread.author.role} />
       <UserBadges badges={thread.author.badges} />
     </span>

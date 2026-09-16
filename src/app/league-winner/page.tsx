@@ -6,6 +6,7 @@ import { LeagueWinnerAdmin } from "@/components/LeagueWinnerAdmin";
 import { LeagueWinnerPicker, ReigningTag } from "@/components/LeagueWinnerPicker";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { RelativeTime } from "@/components/RelativeTime";
+import { UserLink } from "@/components/UserLink";
 import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
 import { seasonYearFor, suggestedBracketStart, suggestedCloseDate } from "@/lib/league-winner";
@@ -134,9 +135,9 @@ export default async function LeagueWinnerPage() {
                   callers.map((c, i) => (
                     <span key={c.id}>
                       {i > 0 && ", "}
-                      <Link href={`/u/${c.id}`} className="hover:underline">
+                      <UserLink userId={c.id} className="hover:underline">
                         {c.username}
-                      </Link>
+                      </UserLink>
                     </span>
                   ))
                 )}

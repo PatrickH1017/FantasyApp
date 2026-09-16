@@ -11,10 +11,13 @@ import { recordFlag, type FlagPayload } from "@/lib/moderation/flags";
 import { BLOCKED_MESSAGE, screenFields } from "@/lib/moderation/language";
 import { notifyNewThreads, notifyThreadThreshold, threadEventSelect } from "@/lib/notifications/dispatch";
 import { threadPath } from "@/lib/thread-path";
-import { commentInputSchema, firstIssueMessage, MAX_PINNED_THREADS, threadInputSchema } from "@/lib/validation";
+import { normalizeMediaUrl } from "@/lib/media";
+import { commentInputSchema, firstIssueMessage, MAX_PINNED_THREADS, momentInputSchema, momentTitle, threadInputSchema } from "@/lib/validation";
 
 /** Minimum gaps between two posts from the same user. Cheap spam brakes, not real rate limiting. */
 const THREAD_COOLDOWN_MS = 20_000;
+/** Moments are meant to be fired off during a game; the brake is lighter than a thread's. */
+const MOMENT_COOLDOWN_MS = 8_000;
 /** Enough for a start/sit poll with a few names; more than that is a list, not a post. */
 export const MAX_THREAD_PLAYERS = 6;
 const COMMENT_COOLDOWN_MS = 5_000;
@@ -31,7 +34,7 @@ export type CreateThreadResult =
 export async function createThreadFor(
   user: SessionUser,
   playerIds: string[],
-  input: { title: unknown; body: unknown; poll?: unknown },
+  input: { title: unknown; body: unknown; poll?: unknown; isHighlight?: unknown },
 ): Promise<CreateThreadResult> {
   const parsed = threadInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
@@ -72,6 +75,7 @@ ${parsed.data.body}`,
       authorId: user.id,
       title: parsed.data.title,
       body: parsed.data.body,
+      isHighlight: input.isHighlight === true,
       players: { create: tags.map((id, order) => ({ playerId: id, order })) },
       ...(poll
         ? { poll: { create: { options: { create: poll.options.map((o, order) => ({ playerId: o.playerId ?? null, label: o.label, order })) } } } }
@@ -91,6 +95,81 @@ ${parsed.data.body}`,
     targetId: thread.id,
     path: threadPath(thread),
   }).catch((err) => console.error("[threads] flag failed", err));
+
+  for (const id of tags) revalidatePath(`/players/${id}`);
+  revalidatePath("/");
+  return { ok: true, threadId: thread.id, playerId, path: threadPath(thread) };
+}
+
+/**
+ * A Moment — the Twitter-shaped post (DESIGN_NOTES §14). Stored as a Thread with
+ * kind = MOMENT: same votes, comments, tags and moderation. No title in the UI; the first
+ * line of the body is stored as the title so search/notifications/<title> still work. The
+ * media link is normalized against the allowlist here — a link that isn't embeddable is
+ * refused rather than silently dropped, so the poster knows why it didn't show.
+ */
+export async function createMomentFor(
+  user: SessionUser,
+  playerIds: string[],
+  input: { body: unknown; mediaUrl?: unknown; isHighlight?: unknown },
+): Promise<CreateThreadResult> {
+  const parsed = momentInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+
+  let mediaUrl: string | null = null;
+  if (parsed.data.mediaUrl) {
+    mediaUrl = normalizeMediaUrl(parsed.data.mediaUrl);
+    if (!mediaUrl) return { ok: false, error: "That link can't be embedded — use a direct GIF/image link from Giphy, Tenor, Imgur, Reddit or X." };
+  }
+
+  const wanted = [...new Set(playerIds)];
+  if (wanted.length > MAX_THREAD_PLAYERS) return { ok: false, error: `A moment can be about at most ${MAX_THREAD_PLAYERS} players.` };
+  const found = new Set((await prisma.player.findMany({ where: { id: { in: wanted } }, select: { id: true } })).map((p) => p.id));
+  const tags = wanted.filter((id) => found.has(id));
+  if (tags.length !== wanted.length) return { ok: false, error: "One of those players no longer exists." };
+  const playerId = tags[0] ?? null;
+
+  const recent = await prisma.thread.findFirst({
+    where: { authorId: user.id, kind: "MOMENT", createdAt: { gte: new Date(Date.now() - MOMENT_COOLDOWN_MS) } },
+    select: { id: true },
+  });
+  if (recent) return { ok: false, error: "Slow down — give it a few seconds between moments." };
+
+  const title = momentTitle(parsed.data.body);
+  const screening = screenFields(parsed.data.body);
+  if (screening.action === "block") {
+    await recordFlag({
+      kind: ContentFlagKind.THREAD,
+      screening,
+      text: parsed.data.body,
+      authorId: user.id,
+      payload: { kind: "THREAD", title, body: parsed.data.body, playerIds: tags },
+    }).catch((err) => console.error("[moments] flag failed", err));
+    return { ok: false, error: BLOCKED_MESSAGE };
+  }
+
+  const thread = await prisma.thread.create({
+    data: {
+      kind: "MOMENT",
+      playerId,
+      authorId: user.id,
+      title,
+      body: parsed.data.body,
+      mediaUrl,
+      isHighlight: parsed.data.isHighlight === true,
+      players: { create: tags.map((id, order) => ({ playerId: id, order })) },
+    },
+    select: threadEventSelect,
+  });
+  await notifyNewThreads([thread]).catch((err) => console.error("[moments] notify failed", err));
+  await recordFlag({
+    kind: ContentFlagKind.THREAD,
+    screening,
+    text: parsed.data.body,
+    authorId: user.id,
+    targetId: thread.id,
+    path: threadPath(thread),
+  }).catch((err) => console.error("[moments] flag failed", err));
 
   for (const id of tags) revalidatePath(`/players/${id}`);
   revalidatePath("/");

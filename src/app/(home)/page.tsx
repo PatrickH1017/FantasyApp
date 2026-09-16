@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { PlayerList } from "@/components/PlayerList";
 import { TeamFeed } from "@/components/TeamFeed";
+import { NewMomentForm } from "@/components/NewMomentForm";
 import { NewThreadForm } from "@/components/NewThreadForm";
+import { SortMenu, type SortOption } from "@/components/SortMenu";
 import { TabLink } from "@/components/TabLink";
 import { ThreadList } from "@/components/ThreadList";
 import { MatchupCard } from "@/components/fantasy/MatchupCard";
@@ -12,13 +14,13 @@ import { getTrendingPlayers } from "@/lib/queries/trending";
 import { getCurrentSeason } from "@/lib/queries/league-winner";
 import { hasPublicMatchups, listTopMatchups } from "@/lib/queries/fantasy";
 import { getRoster, listRosterFeedPerPlayer } from "@/lib/queries/roster";
-import { listRecentOfficialThreads, listRecentThreads, listTopThreads } from "@/lib/queries/threads";
+import { listMoments, listRecentOfficialThreads, listRecentThreads, listTopThreads } from "@/lib/queries/threads";
 import { listFollowingFeed } from "@/lib/queries/users";
-import { homePostsTabSchema, topWindowSchema, type TopWindow } from "@/lib/validation";
+import { homeFeedSchema, homeMomentsTabSchema, homePostsTabSchema, topWindowSchema, type TopWindow } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
-type Props = { searchParams: Promise<{ top?: string; posts?: string }> };
+type Props = { searchParams: Promise<{ top?: string; posts?: string; feed?: string; m?: string }> };
 
 /** "Sep 30" in US Eastern — the deadline dates in the League Winner banner. */
 function shortDate(d: Date): string {
@@ -31,14 +33,15 @@ const TOP_WINDOWS: { value: TopWindow; label: string }[] = [
   { value: "all", label: "All time" },
 ];
 
-/** 24h / Week / All time — the Top posts window. */
-function WindowPills({ topWindow }: { topWindow: TopWindow }) {
+/** 24h / Week / All time — the Top window, for whichever feed is showing. */
+function WindowPills({ topWindow, base = "/" }: { topWindow: TopWindow; base?: string }) {
+  const join = base.includes("?") ? "&" : "?";
   return (
     <div className="flex shrink-0 gap-0.5 sm:gap-1" role="group" aria-label="Time window">
       {TOP_WINDOWS.map((w) => (
         <TabLink
           key={w.value}
-          href={w.value === "week" ? "/" : `/?top=${w.value}`}
+          href={w.value === "week" ? base : `${base}${join}top=${w.value}`}
           pressed={topWindow === w.value}
           className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs sm:px-2.5 ${
             topWindow === w.value ? "bg-accent text-accent-fg" : "text-muted hover:bg-hover hover:text-fg"
@@ -63,9 +66,13 @@ export default async function HomePage({ searchParams }: Props) {
   const sp = await searchParams;
   const topWindow = topWindowSchema.parse(sp.top);
   const postsTab = homePostsTabSchema.parse(sp.posts);
+  // Two feeds share the section: long-form Threads (the tabs above) and quick Moments,
+  // each with its own sort — and its own Following list (DESIGN_NOTES §14).
+  const feed = homeFeedSchema.parse(sp.feed);
+  const momentsTab = homeMomentsTabSchema.parse(sp.m);
   const user = await getCurrentUser();
   const viewer = user ? { id: user.id, role: user.role } : null;
-  const [trending, players, feed, roster, rosterFeed, topThreads, season, showMatches, matchups] = await Promise.all([
+  const [trending, players, followingFeed, roster, rosterFeed, topThreads, season, showMatches, matchups] = await Promise.all([
     getTrendingPlayers(8),
     listPlayers(),
     user && postsTab === "following" ? listFollowingFeed(user.id, 15) : Promise.resolve([]),
@@ -83,11 +90,21 @@ export default async function HomePage({ searchParams }: Props) {
     hasPublicMatchups(),
     postsTab === "matches" ? listTopMatchups(user?.id ?? null, 10) : Promise.resolve([]),
   ]);
+  const moments =
+    feed === "moments"
+      ? await listMoments({
+          sort: momentsTab === "top" ? "top" : "recent",
+          window: topWindow,
+          viewerId: user?.id ?? null,
+          limit: 20,
+          followedBy: momentsTab === "following" && user ? user.id : undefined,
+        })
+      : [];
   const matchesTab = showMatches || postsTab === "matches";
   // Following is a signed-in idea: a visitor follows nobody, so the tab shouldn't exist
   // for them at all rather than sit there empty.
   const followingTab = user !== null;
-  const threads = postsTab === "following" ? feed : topThreads;
+  const threads = postsTab === "following" ? followingFeed : topThreads;
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
@@ -115,89 +132,120 @@ export default async function HomePage({ searchParams }: Props) {
       )}
 
       <section className="mb-8">
-        {/* Views of one list: vote-ranked Top posts, what people just posted, the official
-            News & Injury feed (newest first, so it needs no time window) and — once a public
-            fantasy league has played — the closest games people are upvoting. Plain links —
-            works without JS. The tab strip scrolls sideways on a phone. */}
-        <div className="mb-2 flex items-end justify-between gap-2 border-b border-edge">
-          <nav className="scroll-hidden flex gap-3 overflow-x-auto sm:gap-4" aria-label="Posts">
+        {/* Two feeds in one section. The Threads | Moments switch is the primary control;
+            underneath it, the sorts for whichever feed is active — a flat row on wider
+            screens, a single dropdown on a phone (DESIGN_NOTES §14). Everything is a plain
+            link, so it all works without JS except the phone dropdown. */}
+        <div className="mb-3 flex items-center gap-2">
+          <div className="inline-flex rounded-full border border-edge bg-card p-0.5" role="group" aria-label="Feed">
             {[
-              { value: "top", label: "Top posts", href: topWindow === "week" ? "/" : `/?top=${topWindow}` },
-              { value: "recent", label: "Recent", href: "/?posts=recent" },
-              { value: "news", label: "News & Injury", href: "/?posts=news" },
-              ...(followingTab ? [{ value: "following", label: "Following", href: "/?posts=following" }] : []),
-              ...(matchesTab ? [{ value: "matches", label: "Top matches", href: "/?posts=matches" }] : []),
+              { value: "threads", label: "Threads", href: "/" },
+              { value: "moments", label: "Moments", href: "/?feed=moments" },
             ].map((t) => (
               <TabLink
                 key={t.value}
                 href={t.href}
-                current={postsTab === t.value}
-                className={`-mb-px whitespace-nowrap border-b-2 px-0.5 pb-2 text-xs font-semibold uppercase tracking-wide sm:px-1 sm:text-sm ${
-                  postsTab === t.value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
+                pressed={feed === t.value}
+                className={`rounded-full px-3 py-1 text-sm font-semibold ${
+                  feed === t.value ? "bg-accent text-accent-fg" : "text-muted hover:text-fg"
                 }`}
               >
                 {t.label}
               </TabLink>
             ))}
-          </nav>
-          {/* Right side on wider screens: the time-window pills (Top) or a hint. On a phone
-              the tabs take the row; pills and the post button drop underneath. */}
-          <div className="mb-2 hidden shrink-0 items-center gap-2 sm:flex">
-            {postsTab === "top" ? (
-              <WindowPills topWindow={topWindow} />
-            ) : (
-              <span className="text-xs text-muted">
-                {postsTab === "matches"
-                  ? "close games from public leagues"
-                  : postsTab === "recent"
-                    ? "newest first, from everyone"
-                    : postsTab === "following"
-                      ? "the people you follow"
-                      : "injuries, clearances, moves, headlines"}
-              </span>
-            )}
           </div>
+          <span className="hidden text-xs text-muted sm:inline">
+            {feed === "moments" ? "quick reactions, 280 characters" : "the long-form discussion"}
+          </span>
         </div>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {/* "+ New post" — about any players you tag, or none at all. */}
-          <NewThreadForm player={null} isSignedIn={Boolean(user)} variant="pill" />
-          {postsTab === "top" && (
-            <div className="sm:hidden">
-              <WindowPills topWindow={topWindow} />
-            </div>
-          )}
-        </div>
-        {postsTab === "matches" ? (
-          matchups.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
-              No public-league games yet — once a public fantasy league plays a week, its closest games land here.
-            </p>
-          ) : (
-            <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
-              {matchups.map((m) => (
-                <MatchupCard key={m.id} matchup={m} isSignedIn={Boolean(user)} />
-              ))}
-            </ul>
-          )
-        ) : (
-          <ThreadList
-            threads={threads}
+
+        {feed === "moments" ? (
+          <MomentsFeed
+            moments={moments}
+            momentsTab={momentsTab}
+            topWindow={topWindow}
             isSignedIn={Boolean(user)}
-            showPlayer
             viewer={viewer}
-            emptyMessage={
-              postsTab === "news"
-                ? "No official updates yet — the news bot posts them as they happen."
-                : postsTab === "recent"
-                  ? "Nobody has posted yet — start something."
-                  : postsTab === "following"
-                    ? "Nothing here yet — follow people from their profile and their posts show up in this tab."
-                    : "Nothing has been voted up in this window yet — be the first."
-            }
           />
+        ) : (
+          <>
+            <div className="mb-2 flex items-end justify-between gap-2 border-b border-edge">
+              <nav className="scroll-hidden hidden gap-3 overflow-x-auto sm:flex sm:gap-4" aria-label="Posts">
+                {threadTabs(topWindow, followingTab, matchesTab).map((t) => (
+                  <TabLink
+                    key={t.value}
+                    href={t.href}
+                    current={postsTab === t.value}
+                    className={`-mb-px whitespace-nowrap border-b-2 px-0.5 pb-2 text-xs font-semibold uppercase tracking-wide sm:px-1 sm:text-sm ${
+                      postsTab === t.value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
+                    }`}
+                  >
+                    {t.label}
+                  </TabLink>
+                ))}
+              </nav>
+              {/* Phone: the same sorts as one dropdown. */}
+              <div className="mb-2 sm:hidden">
+                <SortMenu options={threadTabs(topWindow, followingTab, matchesTab)} current={postsTab} label="Sort threads" />
+              </div>
+              {/* Right side on wider screens: the time-window pills (Top) or a hint. */}
+              <div className="mb-2 hidden shrink-0 items-center gap-2 sm:flex">
+                {postsTab === "top" ? (
+                  <WindowPills topWindow={topWindow} />
+                ) : (
+                  <span className="text-xs text-muted">
+                    {postsTab === "matches"
+                      ? "close games from public leagues"
+                      : postsTab === "recent"
+                        ? "newest first, from everyone"
+                        : postsTab === "following"
+                          ? "the people you follow"
+                          : "injuries, clearances, moves, headlines"}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              {/* "+ New post" — about any players you tag, or none at all. */}
+              <NewThreadForm player={null} isSignedIn={Boolean(user)} variant="pill" />
+              {postsTab === "top" && (
+                <div className="sm:hidden">
+                  <WindowPills topWindow={topWindow} />
+                </div>
+              )}
+            </div>
+            {postsTab === "matches" ? (
+              matchups.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
+                  No public-league games yet — once a public fantasy league plays a week, its closest games land here.
+                </p>
+              ) : (
+                <ul className="divide-y divide-edge overflow-hidden rounded-xl border border-edge bg-card">
+                  {matchups.map((m) => (
+                    <MatchupCard key={m.id} matchup={m} isSignedIn={Boolean(user)} />
+                  ))}
+                </ul>
+              )
+            ) : (
+              <ThreadList
+                threads={threads}
+                isSignedIn={Boolean(user)}
+                showPlayer
+                viewer={viewer}
+                emptyMessage={
+                  postsTab === "news"
+                    ? "No official updates yet — the news bot posts them as they happen."
+                    : postsTab === "recent"
+                      ? "Nobody has posted yet — start something."
+                      : postsTab === "following"
+                        ? "Nothing here yet — follow people from their profile and their posts show up in this tab."
+                        : "Nothing has been voted up in this window yet — be the first."
+                }
+              />
+            )}
+          </>
         )}
       </section>
-
 
       {user && (
         <section className="mb-8">
@@ -249,5 +297,79 @@ export default async function HomePage({ searchParams }: Props) {
         )}
       </section>
     </main>
+  );
+}
+
+/** The Threads feed's sorts, as tabs (desktop) or dropdown options (phone). */
+function threadTabs(topWindow: TopWindow, followingTab: boolean, matchesTab: boolean): SortOption[] {
+  return [
+    { value: "top", label: "Top posts", href: topWindow === "week" ? "/" : `/?top=${topWindow}` },
+    { value: "recent", label: "Recent", href: "/?posts=recent" },
+    { value: "news", label: "News & Injury", href: "/?posts=news" },
+    ...(followingTab ? [{ value: "following", label: "Following", href: "/?posts=following" }] : []),
+    ...(matchesTab ? [{ value: "matches", label: "Top matches", href: "/?posts=matches" }] : []),
+  ];
+}
+
+/** The Moments feed: composer on top (Twitter-style), then Recent / Top / Following. */
+function MomentsFeed({
+  moments,
+  momentsTab,
+  topWindow,
+  isSignedIn,
+  viewer,
+}: {
+  moments: Parameters<typeof ThreadList>[0]["threads"];
+  momentsTab: "recent" | "top" | "following";
+  topWindow: TopWindow;
+  isSignedIn: boolean;
+  viewer: Parameters<typeof ThreadList>[0]["viewer"];
+}) {
+  const options: SortOption[] = [
+    { value: "recent", label: "Recent", href: "/?feed=moments" },
+    { value: "top", label: "Top moments", href: topWindow === "week" ? "/?feed=moments&m=top" : `/?feed=moments&m=top&top=${topWindow}` },
+    ...(isSignedIn ? [{ value: "following", label: "Following", href: "/?feed=moments&m=following" }] : []),
+  ];
+  return (
+    <>
+      <NewMomentForm player={null} isSignedIn={isSignedIn} defaultOpen={isSignedIn} />
+      <div className="mb-3 flex items-end justify-between gap-2 border-b border-edge">
+        <nav className="hidden gap-4 sm:flex" aria-label="Moments">
+          {options.map((t) => (
+            <TabLink
+              key={t.value}
+              href={t.href}
+              current={momentsTab === t.value}
+              className={`-mb-px whitespace-nowrap border-b-2 px-1 pb-2 text-sm font-semibold uppercase tracking-wide ${
+                momentsTab === t.value ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg"
+              }`}
+            >
+              {t.label}
+            </TabLink>
+          ))}
+        </nav>
+        <div className="mb-2 sm:hidden">
+          <SortMenu options={options} current={momentsTab} label="Sort moments" />
+        </div>
+        {momentsTab === "top" && (
+          <div className="mb-2">
+            <WindowPills topWindow={topWindow} base="/?feed=moments&m=top" />
+          </div>
+        )}
+      </div>
+      <ThreadList
+        threads={moments}
+        isSignedIn={isSignedIn}
+        showPlayer
+        viewer={viewer}
+        emptyMessage={
+          momentsTab === "following"
+            ? "Nothing here yet — follow people from their profile and their moments show up in this tab."
+            : momentsTab === "top"
+              ? "No moments in this window yet."
+              : "No moments yet — what just happened?"
+        }
+      />
+    </>
   );
 }

@@ -14,8 +14,22 @@ export type ViewerVote = 1 | -1 | 0;
 
 export type PlayerRef = { id: string; name: string; team: string | null; position: string; photoUrl: string | null };
 
+export type PostKind = "THREAD" | "MOMENT";
+
+/** What a Moment shows instead of a title: its text, and the one embedded picture if any. */
+export type MomentView = {
+  body: string;
+  mediaUrl: string | null;
+};
+
 export type ThreadSummary = {
   id: string;
+  /** THREAD (title + long body) or MOMENT (short body, optional inline media) — DESIGN_NOTES §14. */
+  kind: PostKind;
+  /** The poster marked it a highlight (a play, a clip). */
+  isHighlight: boolean;
+  /** Present for Moments only — the body is the content, so lists need it. */
+  moment: MomentView | null;
   /** The primary player (first tag); null for a general post. */
   playerId: string | null;
   player: PlayerRef | null;
@@ -89,6 +103,12 @@ export function threadSelect(viewerId: string | null) {
     playerId: true,
     player: { select: { id: true, name: true, team: true, position: true, photoUrl: true } },
     players: { orderBy: { order: "asc" as const }, select: { player: { select: { id: true, name: true, team: true, position: true, photoUrl: true } } } },
+    kind: true,
+    isHighlight: true,
+    mediaUrl: true,
+    // Fetched for every row because a Moment's body is its content; a Thread's body is
+    // dropped again in toSummary, so list payloads stay the size they were.
+    body: true,
     title: true,
     score: true,
     createdAt: true,
@@ -118,6 +138,9 @@ export function toSummary(row: ThreadRow): ThreadSummary {
   const v = row.votes[0]?.value;
   return {
     id: row.id,
+    kind: row.kind,
+    isHighlight: row.isHighlight,
+    moment: row.kind === "MOMENT" ? { body: row.body, mediaUrl: row.mediaUrl } : null,
     playerId: row.playerId,
     player: row.player,
     players: row.players.map((p) => p.player),
@@ -159,15 +182,18 @@ export type ListThreadsOptions = {
   window: TopWindow;
   viewerId?: string | null;
   limit?: number;
+  /** Which kind of post. Default THREAD — the player page's Moments tab asks for MOMENT. */
+  kind?: PostKind;
 };
 
 export async function listThreadsForPlayer(
   playerId: string,
-  { sort, window, viewerId = null, limit = 100 }: ListThreadsOptions,
+  { sort, window, viewerId = null, limit = 100, kind = "THREAD" }: ListThreadsOptions,
 ): Promise<ThreadSummary[]> {
   const windowMs = sort === "top" ? WINDOW_MS[window] : null;
   const rows = await prisma.thread.findMany({
     where: {
+      kind,
       // Tags are the source of truth; the primary column is a belt-and-braces fallback for
       // any post written before tags existed on the build that wrote it.
       OR: [{ players: { some: { playerId } } }, { playerId }],
@@ -186,7 +212,7 @@ export async function listThreadsForPlayer(
 /** What people posted, newest first, across every player — the homepage "Recent" tab. Bot posts have their own tab. */
 export async function listRecentThreads({ viewerId = null, limit = 20 }: { viewerId?: string | null; limit?: number } = {}): Promise<ThreadSummary[]> {
   const rows = await prisma.thread.findMany({
-    where: { isSystemSeeded: false },
+    where: { isSystemSeeded: false, kind: "THREAD" },
     orderBy: { createdAt: "desc" },
     take: limit,
     select: threadSelect(viewerId),
@@ -219,11 +245,57 @@ export async function listTopThreads({
   const windowMs = WINDOW_MS[window];
   const rows = await prisma.thread.findMany({
     where: {
+      kind: "THREAD",
       ...(windowMs ? { createdAt: { gte: new Date(Date.now() - windowMs) } } : {}),
       // A "top" list of zero-vote bot posts isn't interesting; require some engagement.
       OR: [{ score: { gt: 0 } }, { comments: { some: {} } }],
     },
     orderBy: [{ score: "desc" }, { createdAt: "desc" }],
+    take: limit,
+    select: threadSelect(viewerId),
+  });
+  return rows.map(toSummary);
+}
+
+export type ListMomentsOptions = {
+  sort: "recent" | "top";
+  /** Only applies to "top". */
+  window?: TopWindow;
+  viewerId?: string | null;
+  limit?: number;
+  /** Narrow to one player's moments (their page's Moments tab). */
+  playerId?: string;
+  /** Narrow to one author's moments (a profile's Moments tab). */
+  authorId?: string;
+  /** Narrow to the people this user follows (the Moments feed's own Following list). */
+  followedBy?: string;
+};
+
+/**
+ * Every Moments list on the site — homepage feed, a player's Moments tab, a profile's
+ * Moments tab — through one query, so they all share threadSelect/toSummary like threads
+ * do. "Top" has no engagement threshold (unlike Top posts): Moments are young and short,
+ * and an empty Top tab while Recent has content would read as broken.
+ */
+export async function listMoments({
+  sort,
+  window = "week",
+  viewerId = null,
+  limit = 20,
+  playerId,
+  authorId,
+  followedBy,
+}: ListMomentsOptions): Promise<ThreadSummary[]> {
+  const windowMs = sort === "top" ? WINDOW_MS[window] : null;
+  const rows = await prisma.thread.findMany({
+    where: {
+      kind: "MOMENT",
+      ...(windowMs ? { createdAt: { gte: new Date(Date.now() - windowMs) } } : {}),
+      ...(playerId ? { OR: [{ players: { some: { playerId } } }, { playerId }] } : {}),
+      ...(authorId ? { authorId } : {}),
+      ...(followedBy ? { author: { followers: { some: { followerId: followedBy } } } } : {}),
+    },
+    orderBy: sort === "top" ? [{ score: "desc" }, { createdAt: "desc" }] : [{ createdAt: "desc" }],
     take: limit,
     select: threadSelect(viewerId),
   });

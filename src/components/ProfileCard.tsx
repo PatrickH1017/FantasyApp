@@ -22,15 +22,18 @@ export function ProfileCard({
   user,
   displayName,
   avatarUrl,
+  bannerUrl,
   bio,
 }: {
   user: SessionUser;
   displayName: string | null;
   avatarUrl: string | null;
+  bannerUrl: string | null;
   bio: string | null;
 }) {
   const [state, action, pending] = useActionState<AccountFormState, FormData>(updateProfile, {});
   const [preview, setPreview] = useState(avatarUrl ?? "");
+  const [bannerPreview, setBannerPreview] = useState(bannerUrl ?? "");
   const [name, setName] = useState(displayName || user.username);
 
   return (
@@ -88,6 +91,22 @@ export function ProfileCard({
             </label>
           </div>
         </div>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted">Banner (link)</span>
+          <input
+            name="bannerUrl"
+            type="url"
+            inputMode="url"
+            defaultValue={bannerUrl ?? ""}
+            onChange={(e) => setBannerPreview(e.target.value)}
+            placeholder="https://… (a wide picture for the top of your profile)"
+            className={inputClass}
+          />
+          {bannerPreview.trim() && (
+            // eslint-disable-next-line @next/next/no-img-element -- a pasted link previewed live; next/image would need the host allowlisted
+            <img src={bannerPreview.trim()} alt="" className="mt-2 h-20 w-full rounded-lg object-cover" />
+          )}
+        </label>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-muted">Bio</span>
           <textarea name="bio" rows={2} maxLength={BIO_MAX} defaultValue={bio ?? ""} placeholder="Who you are, which team you suffer for…" className={`${inputClass} resize-y`} />

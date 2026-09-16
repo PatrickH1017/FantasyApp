@@ -93,10 +93,11 @@ export async function updateProfile(_prev: AccountFormState, formData: FormData)
     username: String(formData.get("username") ?? ""),
     displayName: String(formData.get("displayName") ?? ""),
     avatarUrl: String(formData.get("avatarUrl") ?? ""),
+    bannerUrl: String(formData.get("bannerUrl") ?? ""),
     bio: String(formData.get("bio") ?? ""),
   });
   if (!parsed.success) return { error: firstIssueMessage(parsed.error) };
-  const { username, displayName, avatarUrl, bio } = parsed.data;
+  const { username, displayName, avatarUrl, bannerUrl, bio } = parsed.data;
 
   const screening = screenFields(username, displayName, bio);
   if (screening.action === "block") {
@@ -116,6 +117,7 @@ ${bio}`, authorId: user.id, path: `/u/${user.id}` })
         // Empty clears it: an account with no display name goes by its username.
         displayName: displayName || null,
         avatarUrl: avatarUrl || null,
+        bannerUrl: bannerUrl || null,
         bio: bio || null,
       },
     });
