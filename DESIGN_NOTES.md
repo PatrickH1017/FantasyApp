@@ -1479,7 +1479,26 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   "aura" would be a confusing mismatch for no reason, and it's a pure find-and-replace
   across four lines either way.
 - **Profile banners, and a hover-preview popup for profiles (owner request,
-  2026-09-16).** Two related asks, the second depends on the first existing:
+  2026-09-16) — NOT STARTED as of 2026-09-16; stopped before it deliberately.** Work paused
+  at the weekly usage limit rather than begin a schema migration that might be left half
+  done. Nothing of this exists in the code yet — no `bannerUrl`, no hover component. The
+  plan, so whoever picks it up doesn't re-derive it:
+  - **Banner:** `bannerUrl String?` on `User` (additive migration — safe to apply ahead of a
+    deploy, unlike the rename was); validate like `avatarUrl` (https, length cap); add the
+    input to `ProfileCard.tsx` and the field to `updateProfileSchema`/`updateProfile()`;
+    render it as a wide strip above the header on `/u/[userId]`; add it to `UserProfile`.
+  - **Hover card:** a small client component wrapping the existing username `<Link>` in
+    bylines (`AuthorLabel` in `ThreadRow.tsx`, the byline in `CommentList.tsx`, the
+    followers/following lists). On mouse-enter after ~300ms, fetch `GET /api/v1/users/:id`
+    — it already returns `profile` with `aura`, `threadCount`, `avatarUrl`, `displayName`
+    and `username`, so no new endpoint is needed once `bannerUrl` is added to
+    `UserProfile`. Cache results in a module-level `Map` keyed by user id so a page with
+    twenty bylines from one person fetches once. Desktop-only per the decision below: gate
+    the listener behind `(hover: hover)` so touch devices just navigate. Layout: banner
+    strip, avatar overlapping it, display name with `@username` under it (matching the
+    profile page), then aura · threads · moments, with **moments rendered as "—" until
+    §14 exists** — the slot is reserved, not skipped, as the owner asked.
+  Two related asks, the second depends on the first existing:
   - **Banner image on the profile itself.** A new field, same pattern as `avatarUrl`/
     `bio` when those were added — a pasted external URL, no upload pipeline (no image
     hosting infra exists in this codebase; that's a separate, bigger add if ever wanted).
@@ -2122,6 +2141,76 @@ unrequested feature; keep it to a label.
   predate Moments — revisit them together rather than building Moments as a bolt-on
   after the fact, since the tab-row shape itself is changing.
 
+### 15. New logo/brand assets — final vector logo in the repo (owner, 2026-09-16)
+
+**Status: resolved — the vector artwork itself is good.** A real vector SVG of the
+chosen logo is saved at `public/brand/logo-final.svg` (622×359, transparent background,
+two fill colors: `#00F08A` green and `#FFFFFF` white). This is genuine vector artwork —
+actual paths, not a raster trace pretending to be one — and the owner confirmed it looks
+right once actually rendered against the right background.
+
+**A false alarm worth recording, since it'll happen again to whoever opens this file
+next:** the SVG has a transparent background by design (built to sit on the site's dark
+theme). Opening it directly in a plain browser tab — which is what happens automatically
+when a file gets written in this workflow — renders "transparent" as white, and the
+white/light-green shapes nearly disappear against white the same way they'd look wrong
+on any wrong-colored background. **That's a viewing artifact, not a flaw in the file.**
+Preview it against a dark background (the site's own `#0b0e12`, or any dark surface)
+before judging it, not in a bare browser tab.
+
+1. **Design confirmed 2026-09-16.** (a) The mascot/character face — sunglasses, a cap
+   with a "W" and an upward arrow, holding a green price tag, shown in a few pose
+   variants — is a **secondary asset**: a character for mascot-style appearances (empty
+   states, error pages, that kind of personality touch) and social media graphics, not
+   the site's primary icon/logo. (b) The "WT" monogram mark (the T's crossbar doubling
+   as an upward arrow) paired with a small tag icon, in a vertical lockup with "WAIVER"
+   (white) + "TAG" (green) beneath it — is the **confirmed final logo**, both the
+   direction and the exact composition — this is what `logo-final.svg` is.
+   - **One thing to get right when this becomes the actual favicon/app icon: crop to
+     just the icon mark, not the full lockup.** The confirmed design includes the
+     "WAIVERTAG" wordmark underneath the circular icon — right for a header or marketing
+     use, but a favicon/app icon is typically square/circular and far too small to read
+     text at that size. `public/icon.svg` (the actual source `scripts/icons.ts`/
+     `npm run icons` rasterizes into `icon-192.png`, `icon-512.png`, `apple-icon.png` —
+     the set built during the §13 rebrand) should be built from the icon mark alone,
+     isolated from the wordmark below it.
+
+2. **Done 2026-09-16 — the icon mark is split out and in use.** Two derived files, both
+   generated from `logo-final.svg` by taking every path above the wordmark band (y < 275
+   — paths 3–10 and 17–18; the band from y 280 down is "WAIVER" in white and "TAG" in green):
+   - `public/icon.svg` — the mark centred at 76% on the dark rounded square (`#0b0e12`,
+     `rx=112`), the same tile convention the previous icon used. `npm run icons` was re-run,
+     so `icon-192.png`, `icon-512.png` and `apple-icon.png` are the new emblem. Checked
+     rendered: WT, arrow and tag are all legible at 192px; no wordmark text.
+   - `public/brand/mark.svg` — the mark alone, transparent, tight square viewBox, for use
+     on the page rather than on a tile.
+   **Wordmark decision, made as the middle path rather than either extreme the note
+   offered:** `SiteWordmark.tsx` keeps the name as *text* (scales cleanly, no request,
+   follows the theme) and now puts the emblem (`mark.svg`, 24px, a plain `<img>`) beside it
+   — so the header and footer carry the real brand mark without giving up a text wordmark.
+   Verified at 375px signed out: header fits, no overflow. If the owner would rather have
+   the full image lockup in the header, that's a swap inside `SiteWordmark` only.
+   The mascot/character is still a secondary asset with no use in the app yet.
+
+   The original instructions for the split, kept for the record: `logo-final.svg`
+   combines both the icon and the wordmark as one set of paths — it needs splitting
+   before it can feed the icon pipeline. Rough map to speed that up: the icon mark is
+   the upper region, roughly `y=30` to `y=270`; the "WAIVERTAG" wordmark sits in a band
+   underneath, roughly `y=280` to `y=327` ("WAIVER" in the white paths, "TAG" in three
+   green paths at the start of the file). Extract the upper-region paths, re-fit the
+   viewBox tightly around them (square, for an app icon), and likely add back a dark
+   rounded-square background rect to match the current icon's app-icon convention (the
+   extracted paths alone have a transparent background, per the file's own `<desc>` —
+   see the false-alarm note above for why that matters when previewing it).
+
+**Also provided: horizontal lockups (icon + "WaiverTag" wordmark) in color and
+monochrome** — potentially relevant beyond just the favicon. `SiteWordmark.tsx` (built
+during the §13 rebrand to stop the logo text from being hand-split in JSX) currently
+renders the wordmark as styled text, not an image — worth a decision on whether that
+stays text-based (scales cleanly, no image request, matches how it's built now) or
+switches to one of these image lockups once a final design is picked, rather than
+assuming either way.
+
 ### 3. Score denormalization: keep it, but recompute instead of increment
 
 **Decision:** `Thread.score` stays as a column so "Top" is an index scan
@@ -2312,3 +2401,9 @@ Practical checklist for that Sunday:
     underlying piece is introducing an actual `Team` model where today there's only a
     string; Moments is a new Twitter-shaped content type alongside Threads, with its own
     independent "Following" filter in each tab's sort dropdown (decided 2026-09-16).
+11. **New logo/brand assets — final logo confirmed and vectorized 2026-09-16.** See §15.
+    Real vector source is saved at `public/brand/logo-final.svg` (the icon-over-wordmark
+    lockup); the mascot is a secondary asset for mascot appearances and social posts.
+    Still needed: extracting just the icon-mark paths from that file into
+    `public/icon.svg` (a rough y-coordinate map for the split is in §15) — the file as
+    saved is the full lockup, not yet isolated down to an icon-only source.
