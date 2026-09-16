@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { signOut } from "@/lib/actions/auth";
 import type { SessionUser } from "@/lib/auth";
-import { RoleBadge } from "@/components/ModerationControls";
+import { RoleBadge, UserBadges } from "@/components/ModerationControls";
 import { accountSetupGap } from "@/lib/validation";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ViewAsSwitch } from "@/components/ViewAsSwitch";
@@ -71,11 +71,15 @@ export function UserMenu({ user, unreadCount }: Props) {
         )}
         <NotificationBell unreadCount={unreadCount} />
         <span className="inline-flex items-center gap-1 text-muted">
-          <Link href={`/u/${user.id}`} className="inline-flex items-center gap-1.5 font-medium text-fg hover:underline">
+          {/* `group`/`group-hover:underline`: an underline on the flex container would stretch
+              under the avatar too, so it lives on the name alone and still fires from anywhere
+              on the link. */}
+          <Link href={`/u/${user.id}`} className="group inline-flex items-center gap-1.5 font-medium text-fg">
             <UserAvatar name={user.username} avatarUrl={user.avatarUrl} size={22} />
-            {user.username}
+            <span className="group-hover:underline">{user.username}</span>
           </Link>
           <RoleBadge role={user.role} />
+          <UserBadges badges={user.badges} />
         </span>
         {needsSetup && (
           <Link
@@ -131,6 +135,7 @@ function PhoneMenu({ user, pathname, needsSetup, isStaff }: { user: SessionUser;
         <UserAvatar name={user.username} avatarUrl={user.avatarUrl} size={22} />
         <span aria-hidden="true">☰</span>
         <RoleBadge role={user.role} />
+        <UserBadges badges={user.badges} />
       </button>
       {open && (
         <>

@@ -147,9 +147,9 @@ function Comment({
         <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           {comment.author ? (
             <>
-              <UserAvatar name={comment.author.username} avatarUrl={comment.author.avatarUrl} size={18} />
-              <UserLink userId={comment.author.id} className="font-medium text-fg hover:underline">
-                {comment.author.username}
+              <UserLink userId={comment.author.id} className="group inline-flex items-center gap-1 font-medium text-fg">
+                <UserAvatar name={comment.author.username} avatarUrl={comment.author.avatarUrl} size={18} />
+                <span className="group-hover:underline">{comment.author.username}</span>
               </UserLink>
               <RoleBadge role={comment.author.role} />
               <UserBadges badges={comment.author.badges} />

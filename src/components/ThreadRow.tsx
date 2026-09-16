@@ -179,9 +179,11 @@ function AuthorLabel({ thread }: { thread: ThreadSummary }) {
   if (!thread.author) return <span>deleted user</span>;
   return (
     <span className="inline-flex items-center gap-1">
-      <UserAvatar name={thread.author.username} avatarUrl={thread.author.avatarUrl} size={18} />
-      <UserLink userId={thread.author.id} className="font-medium text-fg hover:underline">
-        {thread.author.username}
+      {/* Avatar and name are one link, so hovering the picture previews the profile too;
+          the underline is kept to the name (see UserMenu for why). */}
+      <UserLink userId={thread.author.id} className="group inline-flex items-center gap-1 font-medium text-fg">
+        <UserAvatar name={thread.author.username} avatarUrl={thread.author.avatarUrl} size={18} />
+        <span className="group-hover:underline">{thread.author.username}</span>
       </UserLink>
       <RoleBadge role={thread.author.role} />
       <UserBadges badges={thread.author.badges} />

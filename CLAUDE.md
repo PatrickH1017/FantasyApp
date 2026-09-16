@@ -23,6 +23,8 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   Pages and `/api` routes stay thin and reuse them.
 - Every Server Action checks `getCurrentUser()` itself; never trust the client for identity.
   `getCurrentUser()` accepts a bearer token (the mobile app) or the cookie (the site).
+  `SessionUser.badges` is the byline set (identity marks + chosen award) — anything that
+  shows the signed-in user's name (the header) renders `<UserBadges>` from it.
 - `src/lib/services/*` hold write logic shared by Server Actions and `/api/v1` routes. They
   take an already-authenticated `SessionUser` — never export them from a `"use server"`
   file (a client could pass any user). Routes go through `api()` in `src/lib/api.ts` and

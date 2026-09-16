@@ -1488,8 +1488,13 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   Desktop-only via `matchMedia("(hover: hover) and (pointer: fine)")`, 300 ms open delay,
   one fetch per user per page (module-level cache of `GET /api/v1/users/:id?limit=1`),
   rendered through a portal with fixed positioning so `overflow-hidden` list corners
-  can't clip it. Moments slot shows "—" until §14 lands. The original plan, kept for the
-  reasoning:
+  can't clip it. Moments slot shows the real count now that §14 is built.
+  **Clarified by the owner 2026-09-16:** the account tier belongs *on the card*, next to
+  the name — so the card shows the crown with its word (`RoleBadge showLabel`: Admin /
+  Trusted / Moderator) and the identity/award marks a byline shows (`bylineBadges`), and
+  the byline's avatar is part of the trigger: hovering someone's profile picture opens it,
+  not just their name (avatar + name are one `UserLink`, underline kept to the name with
+  the same `group-hover` trick as the header). The original plan, kept for the reasoning:
   - **Banner:** `bannerUrl String?` on `User` (additive migration — safe to apply ahead of a
     deploy, unlike the rename was); validate like `avatarUrl` (https, length cap); add the
     input to `ProfileCard.tsx` and the field to `updateProfileSchema`/`updateProfile()`;
@@ -1628,7 +1633,9 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
     separate redesign — not implied by this item.)
 
 - **Header profile link: hover underline bleeds onto the avatar (owner report, 2026-09-16)
-  — not fixed.** In the desktop user menu, `UserMenu.tsx:74` wraps both the avatar and the
+  — FIXED 2026-09-16, exactly as prescribed below** (`group` on the link,
+  `group-hover:underline` on a span around the name; the phone menu was left alone). The
+  original diagnosis, kept: In the desktop user menu, `UserMenu.tsx:74` wraps both the avatar and the
   username in one `inline-flex` `<Link>` carrying `hover:underline`:
   ```
   <Link href={`/u/${user.id}`} className="inline-flex items-center gap-1.5 font-medium text-fg hover:underline">
@@ -1650,7 +1657,11 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   there too.
 
 - **Header profile link should also show identity badges (owner request, 2026-09-16) —
-  not built.** Right now `UserMenu.tsx:73-79` only ever renders the staff crown next to the
+  BUILT 2026-09-16.** `SessionUser` now carries `badges` (`bylineBadges()` applied to the
+  account's badges + `displayBadge`, fetched in the same session lookup — no extra query),
+  and `UserMenu` renders `<UserBadges>` right after the crown, on desktop and on the phone
+  menu button, the same component a byline uses. "Verified" here is the identity mark, not
+  `emailVerifiedAt`. The original note, kept: Right now `UserMenu.tsx:73-79` only ever renders the staff crown next to the
   header username:
   ```
   <span className="inline-flex items-center gap-1 text-muted">

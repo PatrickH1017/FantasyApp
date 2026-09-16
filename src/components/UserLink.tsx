@@ -14,13 +14,20 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { RoleBadge, UserBadges } from "@/components/ModerationControls";
 import { ProfileBanner } from "@/components/ProfileBanner";
 import { UserAvatar } from "@/components/UserAvatar";
+import { bylineBadges } from "@/lib/badges";
+import type { Role } from "@/lib/permissions";
 
 type Preview = {
   id: string;
   username: string;
   displayName: string | null;
+  /** The account tier (crown), already resolved by the server — ADMIN is never stored. */
+  role: Role;
+  badges: { badge: string; label: string }[];
+  displayBadge: string | null;
   avatarUrl: string | null;
   bannerUrl: string | null;
   bio: string | null;
@@ -157,7 +164,13 @@ function HoverCardBody({ preview }: { preview: Preview }) {
             <UserAvatar name={name} avatarUrl={preview.avatarUrl} size={48} />
           </span>
         </div>
-        <div className="truncate text-base font-bold leading-tight">{name}</div>
+        {/* Name, then the tier and the marks it wears — the same set a byline shows, with
+            the tier spelled out since the card has the room. */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="truncate text-base font-bold leading-tight">{name}</span>
+          <RoleBadge role={preview.role} showLabel />
+          <UserBadges badges={bylineBadges(preview.badges, preview.displayBadge)} />
+        </div>
         {preview.displayName && <div className="truncate text-sm text-muted">@{preview.username}</div>}
         {preview.bio && <p className="mt-2 line-clamp-2 text-sm">{preview.bio}</p>}
         <dl className="mt-3 flex gap-4 text-sm">

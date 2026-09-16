@@ -14,6 +14,7 @@ import { env } from "@/lib/env";
 import { SESSION_COOKIE, VIEW_AS_COOKIE, sessionCookieOptions, sessionExpiry } from "@/lib/session-cookie";
 import type { User, UserRole } from "@/generated/prisma/client";
 import { canViewAs, isRole, type Role } from "@/lib/permissions";
+import { bylineBadges } from "@/lib/badges";
 
 export { SESSION_COOKIE };
 
@@ -25,6 +26,8 @@ export type SessionUser = Pick<User, "id" | "username" | "email" | "avatarUrl" |
   role: Role;
   /** The role the account really has, so the "view as" switch can always offer the way back. */
   actualRole: Role;
+  /** What rides along with the name in a byline — identity marks plus the chosen award (bylineBadges). */
+  badges: { badge: string; label: string }[];
 };
 
 /**
@@ -73,7 +76,18 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     select: {
       expiresAt: true,
       user: {
-        select: { id: true, username: true, email: true, emailVerifiedAt: true, avatarUrl: true, passwordHash: true, role: true, bannedAt: true },
+        select: {
+          id: true,
+          username: true,
+          email: true,
+          emailVerifiedAt: true,
+          avatarUrl: true,
+          passwordHash: true,
+          role: true,
+          bannedAt: true,
+          displayBadge: true,
+          badges: { select: { badge: true, label: true } },
+        },
       },
     },
   });
@@ -101,6 +115,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     hasPassword: session.user.passwordHash !== null,
     role: await viewAsRole(actualRole),
     actualRole,
+    badges: bylineBadges(session.user.badges, session.user.displayBadge),
   };
 });
 
@@ -119,7 +134,18 @@ async function viewAsRole(actual: Role): Promise<Role> {
 export async function loadSessionUser(userId: string): Promise<SessionUser | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, username: true, email: true, emailVerifiedAt: true, avatarUrl: true, passwordHash: true, role: true, bannedAt: true },
+    select: {
+          id: true,
+          username: true,
+          email: true,
+          emailVerifiedAt: true,
+          avatarUrl: true,
+          passwordHash: true,
+          role: true,
+          bannedAt: true,
+          displayBadge: true,
+          badges: { select: { badge: true, label: true } },
+        },
   });
   if (!user || user.bannedAt) return null;
   return {
@@ -131,6 +157,7 @@ export async function loadSessionUser(userId: string): Promise<SessionUser | nul
     hasPassword: user.passwordHash !== null,
     role: resolveRole(user),
     actualRole: resolveRole(user),
+    badges: bylineBadges(user.badges, user.displayBadge),
   };
 }
 
