@@ -7,9 +7,9 @@ import { RULE_KINDS, type RuleType } from "@/lib/notifications/rules";
 import type { RuleView } from "@/lib/queries/notifications";
 
 type Props = {
-  /** A specific player, or null for "everyone on my team". */
+  /** A specific player, or null for "all my players". */
   playerId: string | null;
-  subject: string; // "Josh Allen" / "everyone on my team"
+  subject: string; // "Josh Allen" / "all my players"
   rules: RuleView[];
   isSignedIn: boolean;
   /** Start expanded (profile Team tab) instead of behind a 🔔 button (player page). */

@@ -11,7 +11,7 @@ type Props = {
   isSignedIn: boolean;
 };
 
-/** "Add to my team" / "On my team" toggle for a player page. */
+/** "Add to my players" / "Added" toggle for a player page. */
 export function RosterButton({ playerId, onRoster, isSignedIn }: Props) {
   const [state, setState] = useState(onRoster);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +36,7 @@ export function RosterButton({ playerId, onRoster, isSignedIn }: Props) {
         if (result.error === "unauthorized") {
           router.push(`/welcome?next=${encodeURIComponent(pathname)}`);
         } else if (result.error === "full") {
-          setError(`Your team is full (${ROSTER_MAX} players). Drop someone first.`);
+          setError(`Your list is full (${ROSTER_MAX} players). Drop someone first.`);
         }
       }
     });
@@ -55,7 +55,7 @@ export function RosterButton({ playerId, onRoster, isSignedIn }: Props) {
             : "border border-edge bg-card text-fg hover:border-accent"
         }`}
       >
-        {state ? "✓ On my team" : "+ Add to my team"}
+        {state ? "✓ One of my players" : "+ Add to my players"}
       </button>
       {error && (
         <p role="alert" className="text-xs text-danger">

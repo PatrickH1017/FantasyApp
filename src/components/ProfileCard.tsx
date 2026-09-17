@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { BannerFocusPicker } from "@/components/BannerFocusPicker";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { updateProfile, type AccountFormState } from "@/lib/actions/auth";
 import type { SessionUser } from "@/lib/auth";
@@ -23,12 +24,14 @@ export function ProfileCard({
   displayName,
   avatarUrl,
   bannerUrl,
+  bannerFocus,
   bio,
 }: {
   user: SessionUser;
   displayName: string | null;
   avatarUrl: string | null;
   bannerUrl: string | null;
+  bannerFocus: number;
   bio: string | null;
 }) {
   const [state, action, pending] = useActionState<AccountFormState, FormData>(updateProfile, {});
@@ -102,10 +105,8 @@ export function ProfileCard({
             placeholder="https://… (a wide picture for the top of your profile)"
             className={inputClass}
           />
-          {bannerPreview.trim() && (
-            // eslint-disable-next-line @next/next/no-img-element -- a pasted link previewed live; next/image would need the host allowlisted
-            <img src={bannerPreview.trim()} alt="" className="mt-2 h-20 w-full rounded-lg object-cover" />
-          )}
+          {/* The preview is the crop window itself: drag the picture to choose what shows. */}
+          {bannerPreview.trim() && <BannerFocusPicker key={bannerPreview.trim()} url={bannerPreview.trim()} initialFocus={bannerFocus} />}
         </label>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-muted">Bio</span>

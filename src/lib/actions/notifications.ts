@@ -19,7 +19,7 @@ export type SetRuleResult =
   | { ok: true; enabled: boolean; threshold: number | null }
   | { ok: false; error: string };
 
-/** Turn one alert on/off (or change its threshold) for a player or the whole team. */
+/** Turn one alert on/off (or change its threshold) for a player or all of your players. */
 export async function setNotificationRule(raw: SetRuleInput): Promise<SetRuleResult> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Sign in to set alerts." };

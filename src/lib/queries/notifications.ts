@@ -3,8 +3,8 @@ import "server-only";
 
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
-import type { RuleType } from "@/lib/notifications/rules";
-import { rulePlayerKey } from "@/lib/notifications/rules";
+import type { NotificationType, RuleType } from "@/lib/notifications/rules";
+import { RULE_TYPES, rulePlayerKey } from "@/lib/notifications/rules";
 
 /** Request-cached: the header and the mobile tab bar both ask, one query answers. */
 export const countUnreadNotifications = cache(async (userId: string): Promise<number> => {
@@ -13,7 +13,7 @@ export const countUnreadNotifications = cache(async (userId: string): Promise<nu
 
 export type NotificationView = {
   id: string;
-  type: RuleType;
+  type: NotificationType;
   title: string;
   body: string | null;
   url: string;
@@ -42,10 +42,12 @@ export async function listNotifications(userId: string, limit = 50): Promise<Not
 
 export type RuleView = { type: RuleType; threshold: number | null };
 
-/** The user's rules for one player, or their whole-team rules when playerId is null. */
+/** The user's rules for one player, or their all-my-players rules when playerId is null. */
 export async function listNotificationRules(userId: string, playerId: string | null): Promise<RuleView[]> {
-  return prisma.notificationRule.findMany({
+  const rows = await prisma.notificationRule.findMany({
     where: { userId, playerKey: rulePlayerKey(playerId) },
     select: { type: true, threshold: true },
   });
+  // MENTION shares the enum but is never a rule; the filter is a type guard, not a real case.
+  return rows.filter((r): r is { type: RuleType; threshold: number | null } => (RULE_TYPES as string[]).includes(r.type));
 }

@@ -116,6 +116,8 @@ export const updateProfileSchema = z.object({
   displayName: displayNameSchema,
   avatarUrl: imageLinkSchema,
   bannerUrl: imageLinkSchema,
+  /** Which part of the banner shows, 0–100 from the top. Anything odd falls back to the middle. */
+  bannerFocus: z.coerce.number().int().min(0).max(100).catch(50),
   bio: z.union([z.literal(""), z.string().trim().max(BIO_MAX, `Keep your bio to ${BIO_MAX} characters or fewer.`)]),
 });
 

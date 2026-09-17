@@ -87,16 +87,16 @@ export default async function TeamSeasonPage({ params, searchParams }: Props) {
         </p>
         {t.mvp && (
           <p className="mt-1 text-sm">
-            <span className="font-semibold text-accent">🏅 Championship MVP</span>{" "}
+            <span className="font-semibold text-accent">🏅 {t.isChampion ? "Championship MVP" : "Season MVP"}</span>{" "}
             <span className="text-muted">
               {t.mvp.name} · {positionLabel(t.mvp.position)}
             </span>
           </p>
         )}
         {canManage && <TeamBadgePicker leagueId={leagueId} year={Number(year)} teamId={t.teamId} logo={t.logo} logoColor={t.logoColor} name={t.name} />}
-        {/* Only the champion has one to name, and only whoever runs the league names it. */}
-        {t.isChampion && canRun && (
-          <SeasonMvpPicker leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} mvp={t.mvp} roster={rosterPlayers} />
+        {/* The team's own manager names its MVP; the commissioner can for any team. */}
+        {(isMine || canRun) && rosterPlayers.length > 0 && (
+          <SeasonMvpPicker leagueId={leagueId} year={Number(year)} teamSeasonId={teamSeasonId} mvp={t.mvp} roster={rosterPlayers} champion={t.isChampion} />
         )}
         </div>
       </header>

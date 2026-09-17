@@ -39,6 +39,7 @@ export async function createThread(
     poll,
     isHighlight: formData.get("isHighlight") === "on",
     teamIds: readIds(formData, "teamIds"),
+    communityId: readCommunityId(formData),
   });
   if (!result.ok) return { error: result.error, values };
   redirect(result.path);
@@ -78,12 +79,19 @@ export async function createMoment(
     ...values,
     isHighlight: formData.get("isHighlight") === "on",
     teamIds: readIds(formData, "teamIds"),
+    communityId: readCommunityId(formData),
   });
   if (!result.ok) return { error: result.error, values };
   redirect(result.path);
 }
 
 /** A tag picker's hidden field: a JSON array of ids (players or teams). */
+/** The community picker's hidden field: one id, or nothing. */
+function readCommunityId(formData: FormData): string | null {
+  const raw = formData.get("communityId");
+  return typeof raw === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(raw) ? raw : null;
+}
+
 function readIds(formData: FormData, field: "playerIds" | "teamIds"): string[] {
   const raw = formData.get(field);
   if (typeof raw !== "string" || !raw.trim()) return [];

@@ -197,7 +197,7 @@ export async function getSeason(leagueId: string, year: number): Promise<SeasonV
 }
 
 export type TeamRoster = {
-  /** The champion's MVP rides along here; every other season has none. */
+  /** Each team's season MVP rides along here, once its manager has named one (DESIGN_NOTES §11). */
   teamSeason: TeamSeasonView & { mvp: { id: string; name: string; position: string } | null };
   season: { id: string; year: number; status: string; imported: boolean; leagueId: string; commissionerId: string; regularSeasonWeeks: number; playoffWeeks: number; rosterMax: number };
   /** Weeks this team has a scored lineup for. */
@@ -1110,4 +1110,69 @@ export async function getTeamHeader(teamSeasonId: string): Promise<TeamHeader | 
     current,
     next,
   };
+}
+
+// ---------------------------------------------------------------------------------------
+// League Hub: recent activity (DESIGN_NOTES §11)
+// ---------------------------------------------------------------------------------------
+
+export type ActivityTeam = { teamSeasonId: string; name: string; logo: string | null; logoColor: string | null };
+
+export type LeagueActivity =
+  | { kind: "pickup"; at: Date; team: ActivityTeam; player: { id: string; name: string; position: string }; via: "WAIVER" | "FREE_AGENT" }
+  | { kind: "trade"; at: Date; from: ActivityTeam; to: ActivityTeam; fromPlayers: string[]; toPlayers: string[]; status: "ACCEPTED" | "PENDING" };
+
+/**
+ * What has happened in a season lately, newest first: waiver and free-agent pickups, and
+ * trades (completed, or still on the table). Drafted players aren't "activity" and a
+ * traded player shows through the trade, not his roster row. Scored weeks have no
+ * timestamp on file and live on the scoreboard instead. A full transaction log with drops
+ * is future scope (the FantasyRosterEntry comment says the same).
+ */
+export async function listLeagueActivity(seasonId: string, limit = 12): Promise<LeagueActivity[]> {
+  const [pickups, trades] = await Promise.all([
+    prisma.fantasyRosterEntry.findMany({
+      where: { teamSeason: { leagueSeasonId: seasonId }, acquiredVia: { in: ["WAIVER", "FREE_AGENT"] } },
+      orderBy: { acquiredAt: "desc" },
+      take: limit,
+      select: {
+        acquiredAt: true,
+        acquiredVia: true,
+        player: { select: { id: true, name: true, position: true } },
+        teamSeason: { select: tradeTeamSelect },
+      },
+    }),
+    prisma.fantasyTradeOffer.findMany({
+      where: { leagueSeasonId: seasonId, status: { in: ["ACCEPTED", "PENDING"] } },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+      select: {
+        status: true,
+        createdAt: true,
+        resolvedAt: true,
+        fromTeamSeason: { select: tradeTeamSelect },
+        toTeamSeason: { select: tradeTeamSelect },
+        players: { select: { fromTeamSeasonId: true, player: { select: { name: true } } } },
+      },
+    }),
+  ]);
+  const team = (t: { id: string; name: string; team: { logo: string | null; logoColor: string | null } }): ActivityTeam => ({
+    teamSeasonId: t.id,
+    name: t.name,
+    logo: t.team.logo,
+    logoColor: t.team.logoColor,
+  });
+  const items: LeagueActivity[] = [
+    ...pickups.map((p) => ({ kind: "pickup" as const, at: p.acquiredAt, team: team(p.teamSeason), player: p.player, via: p.acquiredVia as "WAIVER" | "FREE_AGENT" })),
+    ...trades.map((t) => ({
+      kind: "trade" as const,
+      at: t.status === "ACCEPTED" && t.resolvedAt ? t.resolvedAt : t.createdAt,
+      from: team(t.fromTeamSeason),
+      to: team(t.toTeamSeason),
+      fromPlayers: t.players.filter((p) => p.fromTeamSeasonId === t.fromTeamSeason.id).map((p) => p.player.name),
+      toPlayers: t.players.filter((p) => p.fromTeamSeasonId === t.toTeamSeason.id).map((p) => p.player.name),
+      status: t.status as "ACCEPTED" | "PENDING",
+    })),
+  ];
+  return items.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, limit);
 }

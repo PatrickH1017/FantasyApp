@@ -15,7 +15,7 @@ export type SearchResults = {
   players: PlayerSummary[];
   /** Of the matched players, the ones on the viewer's team — so a result can offer add/remove in place. Empty when signed out. */
   rosteredIds: string[];
-  users: { id: string; username: string; role: string; createdAt: Date; _count: { threads: number } }[];
+  users: { id: string; username: string; role: string; avatarUrl: string | null; createdAt: Date; _count: { threads: number } }[];
   threads: ThreadSummary[];
 };
 
@@ -34,7 +34,7 @@ export async function searchSite(q: string, viewerId: string | null, limit = 10)
       where: { username: contains, bannedAt: null },
       orderBy: { createdAt: "asc" },
       take: limit,
-      select: { id: true, username: true, role: true, createdAt: true, _count: { select: { threads: true } } },
+      select: { id: true, username: true, role: true, avatarUrl: true, createdAt: true, _count: { select: { threads: true } } },
     }),
     prisma.thread.findMany({
       where: { title: contains },

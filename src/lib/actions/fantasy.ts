@@ -330,9 +330,13 @@ export async function answerTradeOffer(leagueId: string, year: number, offerId: 
   return result.ok ? { ok: true } : result;
 }
 
-/** Name the championship MVP (or clear it). Commissioner only. */
+/**
+ * Name a team's season MVP (or clear it). The team's own manager picks — `requireTeamActor`,
+ * the same gate as lineups and pickups — which in commissioner view also lets whoever runs
+ * the league set any team's (the override, kept on purpose; DESIGN_NOTES §11).
+ */
 export async function nameSeasonMvp(leagueId: string, year: number, teamSeasonId: string, playerId: string | null): Promise<FantasyResult> {
-  if (!(await requireCommissioner())) return notCommissioner();
+  if (!(await requireTeamActor(teamSeasonId))) return { ok: false, error: "Only this team's manager can name its MVP." };
   const result = await setSeasonMvp(teamSeasonId, playerId);
   refresh(leagueId, year);
   return result.ok ? { ok: true } : result;
@@ -604,5 +608,61 @@ export async function setTeamBadge(leagueId: string, year: number, teamId: strin
   if (!commissioner && team.ownerId !== user.id) return { ok: false, error: "That's not your team." };
   await prisma.fantasyTeam.update({ where: { id: teamId }, data: { logo, logoColor } });
   refresh(leagueId, year);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------------------
+// League polls (DESIGN_NOTES §11): the commissioner asks, the members vote
+// ---------------------------------------------------------------------------------------
+
+const leaguePollSchema = z.object({
+  question: z.string().trim().min(3, "Ask a real question.").max(200, "Keep the question to 200 characters."),
+  options: z.array(z.string().trim().min(1).max(60)).min(2, "Give at least two options.").max(6, "Six options at most."),
+});
+
+/** Open a poll for the league. Commissioner view only, like every other league-running action. */
+export async function createLeaguePoll(leagueId: string, input: { question: unknown; options: unknown }): Promise<FantasyResult> {
+  const user = await requireCommissioner();
+  if (!user) return notCommissioner();
+  const parsed = leaguePollSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+  const league = await prisma.fantasyLeague.findUnique({ where: { id: leagueId }, select: { id: true } });
+  if (!league) return { ok: false, error: "League not found." };
+  const screening = screenText(`${parsed.data.question} ${parsed.data.options.join(" ")}`);
+  if (screening.action === "block") return { ok: false, error: BLOCKED_MESSAGE };
+  await prisma.leaguePoll.create({
+    data: { leagueId, question: parsed.data.question, createdById: user.id, options: { create: parsed.data.options.map((label, order) => ({ label, order })) } },
+  });
+  refresh(leagueId);
+  return { ok: true };
+}
+
+/** Close a poll (results stay). Commissioner view only. */
+export async function closeLeaguePoll(pollId: string): Promise<FantasyResult> {
+  if (!(await requireCommissioner())) return notCommissioner();
+  const poll = await prisma.leaguePoll.findUnique({ where: { id: pollId }, select: { leagueId: true, closedAt: true } });
+  if (!poll) return { ok: false, error: "That poll is gone." };
+  if (!poll.closedAt) await prisma.leaguePoll.update({ where: { id: pollId }, data: { closedAt: new Date() } });
+  refresh(poll.leagueId);
+  return { ok: true };
+}
+
+/**
+ * Vote on a league poll, or change your vote. Members only — someone who owns a team in
+ * the league, or its commissioner (staff included). A visitor reading the demo can't.
+ */
+export async function voteLeaguePoll(pollId: string, optionId: string): Promise<FantasyResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Sign in to vote." };
+  const option = await prisma.leaguePollOption.findFirst({
+    where: { id: optionId, pollId },
+    select: { poll: { select: { closedAt: true, league: { select: { id: true, commissionerId: true, teams: { where: { ownerId: user.id }, select: { id: true } } } } } } },
+  });
+  if (!option) return { ok: false, error: "That option isn't on this poll." };
+  if (option.poll.closedAt) return { ok: false, error: "This poll is closed." };
+  const member = isAdmin(user) || option.poll.league.commissionerId === user.id || option.poll.league.teams.length > 0;
+  if (!member) return { ok: false, error: "Only league members can vote." };
+  await prisma.leaguePollVote.upsert({ where: { pollId_userId: { pollId, userId: user.id } }, create: { pollId, optionId, userId: user.id }, update: { optionId } });
+  refresh(option.poll.league.id);
   return { ok: true };
 }

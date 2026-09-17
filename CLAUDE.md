@@ -85,6 +85,27 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   through `aboutTeam()` in `queries/threads.ts` (tagged with the team, or with a player on
   it today). Team pages are `/teams/[teamId]`; a per-season team thread is the
   `team-season:` seed kind.
+- @-mentions (DESIGN_NOTES §11): a body's `@Their_Name` tokens are resolved to accounts
+  *at write time* (`resolveMentions()` in `services/posts.ts`, via `src/lib/mentions.ts`,
+  pure and tested) into `ThreadMention`/`CommentMention`; never re-parse text at read
+  time. Render bodies with `<MentionText>` (links via `UserLink`, current username) and
+  compose with `<MentionTextarea>`. `MENTION` is a Notification type, never a rule.
+- Communities (DESIGN_NOTES §11): `Community` rows, one per post via `Thread.communityId`
+  (player/team tags are independent). Name rules live in `src/lib/communities.ts` — NFL team
+  names are reserved there; run every create through `createCommunityFor()`. Pages are
+  `/communities` and `/c/[slug]`; the rail's Communities panel reads `/api/rail/communities`.
+- League polls (DESIGN_NOTES §11) are `LeaguePoll` rows, opened/closed by the commissioner
+  (`createLeaguePoll`/`closeLeaguePoll` in `actions/fantasy.ts`) and voted on by members
+  (`voteLeaguePoll`); they show only in the right rail's League panel on `/fantasy/{league}`
+  pages (`LeaguePanel`, data from `/api/rail/league/:id`). Not the site's thread polls.
+- The header's centring is `HeaderLayout` (client): it measures the edge clusters and sizes
+  the centred bar; section links are data (`HeaderNavItem[]`) split left/right of the bar.
+- Staff pins (DESIGN_NOTES §11) are `StaffPin` rows keyed by surface (`src/lib/pins.ts`),
+  written only by `toggleStaffPin` (`canModerate`), read by `listStaffPins(scope)`. A list
+  that staff may pin to passes `pinScope` to `ThreadList`; `Thread.pinnedAt` stays the
+  author's own profile pin — don't reuse it.
+- Raw SQL only through `prisma.$queryRaw\`…\`` / `$executeRaw\`…\`` — the `*Unsafe`
+  variants are a lint error (`eslint.config.mjs`, DESIGN_NOTES §12).
 - Moments are Threads with `kind = MOMENT` (DESIGN_NOTES §14): same votes, comments,
   tags, moderation. Any query that means "threads" must say `kind: "THREAD"`; Moments
   lists go through `listMoments()`. A Moment's `title` is a derived excerpt — never show

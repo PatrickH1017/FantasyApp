@@ -17,7 +17,7 @@ export const GET = api(async (request) => {
   return Response.json({
     signedIn: user !== null,
     players: results.players.map((p) => ({ id: p.id, name: p.name, position: p.position, team: p.team, photoUrl: p.photoUrl, injuryStatus: p.injuryStatus, onRoster: rostered.has(p.id) })),
-    users: results.users.map((u) => ({ id: u.id, username: u.username })),
+    users: results.users.map((u) => ({ id: u.id, username: u.username, avatarUrl: u.avatarUrl })),
     threads: results.threads.map((t) => ({ id: t.id, title: t.title, path: threadPath(t) })),
   });
 });

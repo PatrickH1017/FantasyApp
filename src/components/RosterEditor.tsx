@@ -56,8 +56,8 @@ export function RosterEditor({ players, initialRosterIds, initialIsPublic }: Pro
         setRosterIds(previous);
         setError(
           result.error === "full"
-            ? `Your team is full (${ROSTER_MAX} players). Drop someone first.`
-            : "Couldn't update your team. Try again.",
+            ? `Your list is full (${ROSTER_MAX} players). Drop someone first.`
+            : "Couldn't update your players. Try again.",
         );
       }
     });
@@ -112,7 +112,7 @@ export function RosterEditor({ players, initialRosterIds, initialIsPublic }: Pro
       )}
 
       <section>
-        <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Your team</h3>
+        <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted">Your players</h3>
         {roster.length === 0 ? (
           <p className="rounded-xl border border-dashed border-edge px-4 py-6 text-center text-sm text-muted">
             No players yet — search below and add the ones you&apos;ve got.
@@ -142,7 +142,7 @@ export function RosterEditor({ players, initialRosterIds, initialIsPublic }: Pro
                   type="button"
                   onClick={() => toggle(p.id)}
                   disabled={pending}
-                  aria-label={`Remove ${p.name} from your team`}
+                  aria-label={`Remove ${p.name} from your players`}
                   className="rounded-md px-2 py-1 text-xs text-muted hover:bg-hover hover:text-danger disabled:opacity-60"
                 >
                   Drop

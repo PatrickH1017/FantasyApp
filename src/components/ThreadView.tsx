@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
+import { MentionText } from "@/components/MentionText";
 import { TeamLogo } from "@/components/TeamLogo";
 import { CommentList } from "@/components/CommentList";
 import { DeleteButton } from "@/components/ModerationControls";
@@ -10,7 +11,7 @@ import { ThreadMeta } from "@/components/ThreadRow";
 import { PinButton } from "@/components/PinButton";
 import { VoteButtons } from "@/components/VoteButtons";
 import type { SessionUser } from "@/lib/auth";
-import { canDelete } from "@/lib/permissions";
+import { canDelete, canModerate } from "@/lib/permissions";
 import type { CommentSort, ThreadDetail } from "@/lib/queries/threads";
 import type { TopWindow } from "@/lib/validation";
 import { threadParentPath, threadPath } from "@/lib/thread-path";
@@ -46,6 +47,8 @@ export function ThreadView({
               · {primary.position} · {primary.team ?? "FA"}
             </span>
           </>
+        ) : thread.community ? (
+          <>← c/{thread.community.slug}</>
         ) : primaryTeam ? (
           <>← {primaryTeam.name}</>
         ) : (
@@ -57,7 +60,9 @@ export function ThreadView({
         <VoteButtons threadId={thread.id} score={thread.score} viewerVote={thread.viewerVote} isSignedIn={Boolean(user)} />
         <div className="min-w-0 flex-1">
           {thread.moment ? (
-            <h1 className="whitespace-pre-wrap text-lg font-medium leading-snug">{thread.moment.body}</h1>
+            <h1 className="whitespace-pre-wrap text-lg font-medium leading-snug">
+              <MentionText text={thread.moment.body} mentions={thread.mentions} />
+            </h1>
           ) : (
             <h1 className="text-xl font-bold leading-snug">{thread.title}</h1>
           )}
@@ -72,9 +77,14 @@ export function ThreadView({
             </ThreadMeta>
             {canDelete(user, thread.author?.id ?? null) && <DeleteButton kind="thread" id={thread.id} redirectAfter className="mt-1" />}
           </div>
-          {(others.length > 0 || otherTeams.length > 0 || (!primary && !primaryTeam && !thread.isSystemSeeded)) && (
+          {(others.length > 0 || otherTeams.length > 0 || thread.community || (!primary && !primaryTeam && !thread.isSystemSeeded)) && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-muted">{primary || primaryTeam ? "Also about" : "General post"}</span>
+              {thread.community && (
+                <Link href={`/c/${thread.community.slug}`} className="rounded-full bg-accent-soft px-2 py-px font-semibold text-accent hover:underline">
+                  c/{thread.community.slug}
+                </Link>
+              )}
+              <span className="text-muted">{primary || primaryTeam ? "Also about" : thread.community ? (others.length || otherTeams.length ? "About" : "") : "General post"}</span>
               {others.map((p) => (
                 <Link key={p.id} href={`/players/${p.id}`} className="rounded-full border border-edge px-2 py-px font-medium hover:border-accent">
                   {p.name} <span className="font-normal text-muted">{p.position}</span>
@@ -90,9 +100,13 @@ export function ThreadView({
           {thread.moment ? (
             thread.moment.mediaUrl && <MomentMedia url={thread.moment.mediaUrl} variant="full" />
           ) : (
-            thread.body && <div className="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed">{thread.body}</div>
+            thread.body && (
+              <div className="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed">
+                <MentionText text={thread.body} mentions={thread.mentions} />
+              </div>
+            )
           )}
-          {thread.poll && <PollCard poll={thread.poll} isSignedIn={Boolean(user)} />}
+          {thread.poll && <PollCard poll={thread.poll} isSignedIn={Boolean(user)} canReveal={canModerate(user)} />}
         </div>
       </article>
 

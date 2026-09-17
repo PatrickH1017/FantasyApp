@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useActionState, useState } from "react";
+import { MentionTextarea } from "@/components/MentionTextarea";
 import { MomentMedia } from "@/components/MomentMedia";
 import { PlayerTagPicker, type TagPlayer } from "@/components/PlayerTagPicker";
 import { TeamTagPicker, type TagTeam } from "@/components/TeamTagPicker";
+import { CommunityPicker, type PickCommunity } from "@/components/CommunityPicker";
 import { createMoment, type MomentFormState } from "@/lib/actions/threads";
 import { normalizeMediaUrl } from "@/lib/media";
 import { MOMENT_BODY_MAX } from "@/lib/validation";
@@ -15,6 +17,8 @@ type Props = {
   player: TagPlayer | null;
   /** The page's NFL team — fixed as the first team tag (a team page). */
   team?: TagTeam | null;
+  /** The community being posted from — fixed (a community page). */
+  community?: PickCommunity | null;
   isSignedIn: boolean;
   /** Start open (the Moments feed leads with the box, Twitter-style) or behind a prompt. */
   defaultOpen?: boolean;
@@ -26,7 +30,7 @@ type Props = {
  * so a link that won't embed is obvious before posting), player tags, and a Highlight tag.
  * No title: Moments are reactions, not topics (DESIGN_NOTES §14).
  */
-export function NewMomentForm({ player, team = null, isSignedIn, defaultOpen = false }: Props) {
+export function NewMomentForm({ player, team = null, community = null, isSignedIn, defaultOpen = false }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   const pathname = usePathname();
   const [state, action, pending] = useActionState<MomentFormState, FormData>(createMoment.bind(null, player?.id ?? null), {});
@@ -60,14 +64,14 @@ export function NewMomentForm({ player, team = null, isSignedIn, defaultOpen = f
 
   return (
     <form action={action} className="mb-4 space-y-2 rounded-xl border border-accent bg-card p-4">
-      <textarea
+      <MentionTextarea
         name="body"
         rows={3}
         required
         autoFocus={!defaultOpen}
         maxLength={MOMENT_BODY_MAX}
         value={body}
-        onChange={(e) => setBody(e.target.value)}
+        onValueChange={setBody}
         placeholder={player ? `What just happened with ${player.name}?` : "What just happened?"}
         className="w-full resize-y rounded-lg border border-edge bg-bg px-3 py-2 text-[15px] outline-none placeholder:text-muted focus:border-accent"
       />
@@ -93,8 +97,9 @@ export function NewMomentForm({ player, team = null, isSignedIn, defaultOpen = f
         <p className="text-xs text-danger">That link won&apos;t embed — paste a direct GIF/image link from an allowed host, or leave it out.</p>
       )}
       {preview && <MomentMedia url={preview} />}
-      <PlayerTagPicker fixed={player} emptyLabel={team ? "no particular player" : undefined} />
+      <PlayerTagPicker fixed={player} emptyLabel={team || community ? "no particular player" : undefined} />
       <TeamTagPicker fixed={team} />
+      <CommunityPicker fixed={community} />
       {state.error && (
         <p role="alert" className="text-sm text-danger">
           {state.error}

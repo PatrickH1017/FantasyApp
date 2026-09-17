@@ -1663,8 +1663,20 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   desktop and on the phone menu button — the same component a byline uses. "Verified" here
   is the existing cosmetic identity mark, not `User.emailVerifiedAt`.
 
+- **Header, second pass (owner request, 2026-09-17): the search bar exactly centred, with
+  the section links placed around it — BUILT.** `HeaderLayout` (client) now positions the
+  bar on the page's centreline and the links beside it — 🏟️ Fantasy · 🏈 Teams to its
+  left, 💬 Communities · 🏆 League Winner to its right — with the wordmark at the left
+  edge and the account cluster at the right edge. The two edge clusters are measured
+  (ResizeObserver + a resize listener), and the bar takes whatever the wider one leaves,
+  160–480px, so a staff account's wide cluster shrinks the bar instead of pushing it off
+  centre; below ~760px of centre room the links drop to their icons (title/aria-label keep
+  the names). The tagline shows only at `2xl`. Phones are unchanged (logo, magnifier,
+  account). This replaces the flex "centred in the leftover" layout below, which drifted
+  with the account cluster's width.
 - **Header redesign — more Reddit-like: centered search, account cluster further right,
-  logo/tagline and Fantasy pinned left (owner request, 2026-09-16) — BUILT 2026-09-16.**
+  logo/tagline and Fantasy pinned left (owner request, 2026-09-16) — BUILT 2026-09-16, then
+  superseded by the second pass above.**
   `SiteHeader.tsx` is now three clusters in one flex row from `sm` up: left = wordmark,
   tagline (`2xl` and up only — a staff account's right cluster is wide, and the bar keeps its width on a 1280px laptop), then the section links with
   **Fantasy first, hard against the logo**, then Teams, then League Winner; middle = the
@@ -1793,9 +1805,45 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
      like the former but isn't pinned down.
   2. **Communities — genuinely new, user-created topic groups, plus a "Popular
      communities" tab (added same day, owner request; clarified same day: "someone makes a
-     community for Home Run lovers or something").** Not player pages — this is a real
+     community for Home Run lovers or something") — v1 BUILT 2026-09-16, once the owner's
+     follow-ups below settled the shape.** What exists (migration `20260916200000_communities`):
+     - **Schema:** `Community` (name, `nameKey` — the username-style normalized key that
+       uniqueness and the reserved-name check run on — `slug` for the URL, description,
+       creator) and `CommunityMember` (join/leave). A post belongs to **one** community
+       (`Thread.communityId`, like a Reddit post and its subreddit) and carries its player and
+       team tags independently — the "both at once" answer from the picker follow-up.
+     - **Names:** `src/lib/communities.ts` (pure, tested) — 3–32 characters, and **every form of
+       every NFL team's name is reserved** (code, nickname, full name, normalized), per the
+       owner's decision; player names are not. One new community per account per day, and
+       the same language screen a post gets.
+     - **Creation and moderation (the open questions, decided for v1):** anyone signed in can
+       start one — the free, no-tier posture everywhere else. Moderation is the site's
+       (mods and the admin delete anything, as today); a creator has no special powers yet —
+       that is item 5 of the six-item batch below (scoped staff roles), unbuilt on purpose.
+     - **Discovery, treated as core:** `/communities` is a searchable directory ranked by
+       activity (posts this week) then members, with "Your communities" on top and "Start a
+       community" right there; the left rail's **Communities panel** (yours, then popular,
+       for every visitor) is the second tab the original rail ask described; a
+       "💬 Communities" link sits in the header nav and the footer.
+     - **Posting:** `CommunityPicker` is the third sibling beside the player and team pickers
+       in both composers, and posting from `/c/[slug]` fixes that community, exactly like a
+       player page fixes its player. Rows show a "c/slug" chip; the detail page's "back" goes
+       to the community.
+     - **API:** `GET/POST /api/v1/communities`, `GET /api/v1/communities/:slug`,
+       `PUT /api/v1/communities/:slug/membership`; `communityId` on the two create routes.
+     - **Not in v1:** community-scoped moderators/kicks (item 5), pinning inside a community
+       (item 4 said it depends on this landing — now it can be a fourth `StaffPin` key when
+       wanted), editing a community's name/description after creation, and deleting one.
+     The original note, kept: Not player pages — this is a real
      subreddit-style feature that doesn't exist anywhere in the codebase today: any user can
-     start a named community around an arbitrary interest, unrelated to any single player. A
+     start a named community around an arbitrary interest, unrelated to any single player.
+     **The owner's underlying reasoning (follow-up), worth keeping in mind while shaping the
+     open questions below:** the value of a community feature is people finding others who
+     share a specific interest — Reddit's whole draw is discovering the subreddits you
+     enjoy, not just posting in ones you already know about. That weighs discovery (the
+     "Discovery beyond 'popular'" question further down) as core to whether this feature
+     actually works, not a nice-to-have polish item to defer — a communities feature nobody
+     can find their way into is a communities feature that doesn't deliver what it's for. A
      bigger, mostly-undefined feature, closer in scope to Fantasy hosting (§9) or Moments
      (§14) than a UI tweak — needs its own real design pass before Opus builds it, not just
      this paragraph. Open questions worth settling first, none answered by the owner yet:
@@ -1806,6 +1854,21 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
        post about a specific player, tagged both ways)? Does joining/subscribing exist as a
        concept (needed for a real "popular by members" signal), or is popularity purely
        activity-based like player trending already is?
+     - **Posting into a community (owner, follow-up, with a second reference — r/nfl this
+       time, a sport-wide community rather than a fandom or a team): mirror the existing
+       tagging UX, don't invent a new one.** Two ways in, same shape as how player and team
+       tags already work today: a **dropdown/picker to choose a community**, placed directly
+       alongside the existing `PlayerTagPicker.tsx` and `TeamTagPicker.tsx` in the post form
+       — a third sibling selector next to those two, not a replacement for either, and not
+       tucked somewhere else in the layout — and **posting directly from a community's own
+       page**, which should associate that community automatically the way starting a post
+       from a player's own page already defaults that player without needing to re-pick it
+       from the general form. Reusing the established pattern rather than a new one also
+       answers half of the "does a thread carry both a community and player tags" question
+       above: since the
+       existing form already composes a title/body with a player-tag picker, adding a
+       community selector alongside it (not instead of it) is the natural shape if a post
+       is meant to be able to carry both at once.
      - **Creation and moderation.** Can any signed-in user create one (parallels the free,
        no-paid-tier posture elsewhere in this doc), or is there a threshold (Trusted+, like
        some identity marks)? Who moderates a community's content — the creator, site mods,
@@ -1819,6 +1882,36 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
        as the same thing with different names — worth the owner explicitly stating how they
        relate (e.g., is a player page technically a special built-in community, or a wholly
        separate system that happens to share the metaphor?).
+     - **Reference points given (owner, follow-up): r/FreeFolk (a Game of Thrones fan community —
+       broad topic/fandom, not tied to one specific thing in the source material) and a team
+       subreddit like r/nyjets.** Useful for calibrating scope and tone (large,
+       meme-and-discussion-heavy, loosely moderated fan spaces — not a narrow utility
+       feature), but the team example sharpens the naming-collision question right above it
+       into something concrete: this app already has real, built `/teams/[teamId]` pages
+       (Decision, §14 — `Team` rows, team tags, a `team-season:` seed kind). A "Jets
+       community" along the r/nyjets model is exactly what a WaiverTag team page already
+       is, in miniature. So same question as the player-page one, now with a real example
+       forcing the answer: does a favorite team's existing page **become** its community
+       (gain subscribing, its own moderators, its own pinned posts — item 4/5 in the
+       six-item batch above are exactly this) rather than a user creating a *separate*
+       "Jets" community alongside it? If users can also freely create their own team-themed
+       community that competes with the built-in team page, that's a confusing duplicate
+       namespace, not two options — worth the owner settling this specific case before
+       design work starts, since it's the one place a reference example maps onto something
+       that already exists rather than something purely new (a "Home Run lovers" community
+       has no existing app equivalent to collide with; a Jets one does).
+     - **Resolved (owner, follow-up): the two stay separate — team pages are not absorbed
+       into Communities — but a community may never take a name that collides with an
+       official team.** So no user-created "Jets" (or "New York Jets," or "NYJ") community
+       alongside the real `/teams/NYJ` page; that name is reserved the moment a name is
+       checked at creation. Validate against every form a team name takes in
+       `src/lib/teams.ts`'s `TEAMS` list — the abbreviation (`id`, e.g. `"NYJ"`), the
+       nickname alone (`"Jets"`), and the full name (`city + " " + nickname`, e.g.
+       `"New York Jets"`) — normalized the same way existing uniqueness checks in this app
+       already normalize names (`toNameKey`/`toUsernameKey`-style: case/spacing-insensitive),
+       not a raw exact-string match, so "jets", "Jets ", and "JETS" are all still caught.
+       Player names aren't part of this rule — only the 32 team names are reserved, since
+       those are the only ones with a real, built page of their own to collide with.
      Once shaped, "Popular communities" itself is the easy part — same style of
      activity-ranked list as `getTrendingPlayers()` (`src/lib/queries/trending.ts:41`)
      already produces for players, just over the new `Community` rows instead.
@@ -2086,6 +2179,413 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   gaps in a dropdown menu would look like a bug rather than fix one — the phone menu's
   existing conditional rendering is fine as-is unless told otherwise.
 
+  **Gap the above fix didn't cover (owner, follow-up) — a second, separate Fantasy link
+  still varies the header's width for non-staff.** The header has since been rebuilt as a
+  three-zone layout (logo+nav left, search centered in whatever room is left, account
+  cluster right — `SiteHeader.tsx`'s own comment: "the bar... centres itself in whatever
+  the two clusters leave over"), which means a *left*-cluster width change shifts the
+  centered search box too, not just a right-cluster one. And there is exactly such a
+  left-cluster variable: `SiteHeader.tsx:39`, `{demoLink && <NavLink href="/fantasy">🏟️
+  Fantasy</NavLink>}` — a plain, non-reserved link shown to a signed-in-or-not non-staff
+  visitor only when a public showcase league exists (`demoLink = !canModerate(user) &&
+  demo !== null`, `SiteHeader.tsx:25`). That's a second, structurally different "Fantasy"
+  entry point from staff's reserved-slot one in `UserMenu` (`FANTASY_SLOT`,
+  `UserMenu.tsx:71-82,122`), living in a different cluster, unreserved, so its
+  presence/absence still moves the centered search box exactly the way the original fix
+  was meant to prevent.
+  **Fix: fold it into the existing reserved slot instead of a separate left-cluster
+  link.** For a non-staff visitor, `FANTASY_SLOT` should show "🏟️ Fantasy" → `/fantasy`
+  (today's demo-link behavior) when a showcase league exists, and stay the blank spacer
+  otherwise — the same slot staff's "🏈 Fantasy mode" already occupies, just different
+  content depending on role, never a different position. `SiteHeader.tsx`'s separate
+  `demoLink`/`NavLink` should go away once this moves, since it becomes redundant and is
+  the actual source of the remaining shift. This means `UserMenu` needs the demo-league
+  fact passed down to it (today only `SiteHeader` knows it, via `showcaseLeagueId()`) —
+  a new prop, not a new query.
+
+  **Superseded (owner, follow-up, 2026-09-17) — both the slot fix above and the gap fix
+  just above it were overtaken by a better architecture, and the slots should now be
+  removed rather than extended.** What actually got built is `HeaderLayout`
+  (`src/components/HeaderLayout.tsx`): it *measures* the left and right edge clusters live
+  (`ResizeObserver` on `leftRef`/`rightRef`) and sizes/positions the centered search bar
+  from their real widths, rather than relying on either cluster having a fixed width. The
+  owner confirmed this centering is exactly right and should stay untouched. But it also
+  means `UserMenu`'s slot system (`VIEW_AS_SLOT`, `MODS_SLOT`, `FANTASY_SLOT`, the
+  `Slot` placeholder — `UserMenu.tsx:52-82,116-128`) is now solving a problem that no
+  longer exists at that layer: `HeaderLayout` already keeps the bar centered no matter
+  what width `UserMenu` renders at, staff or not. The demo-league fold-in above is also
+  moot — `SiteHeader.tsx` already places that link as a normal `navLeft` item (its own
+  icon, 🏟️, distinct from staff's 🏈 "Fantasy mode" inside `UserMenu` — **keep those two
+  icons different, not unified**), which works fine under the new measurement-based
+  layout and needs no further change.
+  **What to actually do: strip `UserMenu`'s slot system back to plain conditional
+  rendering** — `{isStaff && <Link>...}` for Mods and Fantasy mode, `{canViewAs &&
+  <ViewAsSwitch .../>}` for the view-as switch, no `Slot` spacers, no fixed/min widths.
+  This is what "the other buttons should go back to their old style" means concretely:
+  the forced pixel widths (116px / 64px / 116px, `UserMenu.tsx:119-122`) are why they look
+  different now, and removing them restores natural button sizing for everyone, which is
+  strictly simpler code than what's there today, not a trade-off against anything.
+  **This also very likely explains a second, related complaint (owner, same follow-up):
+  the flanking nav links (Fantasy/Teams left, Communities/League Winner right of the
+  bar — placement itself confirmed correct, don't change it) are rendering compact
+  (icon-only, no label) more than expected.** `HeaderLayout` drops nav labels below a
+  measured threshold (`COMPACT_BELOW = 760`, `HeaderLayout.tsx:28,48`) computed from the
+  space left after both edge clusters. Today, even a signed-in *non-staff* visitor's right
+  cluster carries ~296px of pure invisible spacer (`116+64+116`) on top of their actual
+  bell/avatar/sign-out content — width that directly shrinks the measured `centre` value
+  and pushes `compact` to trigger at wider windows than it otherwise would. Removing the
+  slots (above) frees exactly that width back up, which should raise `centre` and make
+  compact mode trigger less often — very plausibly resolving this on its own. Flagging it
+  as "should very plausibly fix it" rather than "will fix it," since this wasn't verified
+  by running the app: if nav links still go compact too eagerly after the slots are gone,
+  `COMPACT_BELOW` (`HeaderLayout.tsx:28`) is the number to revisit next.
+
+- **Rename the homepage "Your team" section to "Your players" (owner request, 2026-09-16) —
+  BUILT 2026-09-16, internals included.** Visible copy: the homepage heading, "edit players"
+  / "add players", the profile tab ("Players"), the roster editor heading, the alerts
+  subject ("all my players"), the player-page button ("+ Add to my players"), the search
+  pill ("+ Add" / "✓ Added"), the privacy and welcome copy, and "added by N" on a player
+  page in place of "on N teams". Internals: `TeamFeed` → `PlayersFeed`, `TeamTab` →
+  `PlayersTab`, `?tab=team` → `?tab=players` (the old value is still accepted and mapped,
+  one line, so a bookmark keeps working), and the API's `tab=team` → `tab=players` with the
+  response key `players` (`team` accepted as an alias; API.md updated). Left alone on
+  purpose: the `"team"` string in `NotificationRule.playerKey` (stored data — renaming it
+  is a migration, and it is invisible), `RosterEntry`, and the two other "team[s]" surfaces
+  this note says not to touch. The original note, kept: Reasoning: the left rail now shows an actual fantasy roster (this section),
+  so "team" reads as a name already spoken for elsewhere on the same page; and the
+  watchlist this homepage section is actually built on (Decision §4 — up to 30 manually
+  picked players) is realistically going to hold a handful of favorites for most people,
+  not a full 30-player "team" — "Your players" matches that lighter, more likely usage.
+  **What to touch:** `(home)/page.tsx:253` (`<h2>Your team</h2>`) and the link text at
+  `:255` ("edit team" / "build your team" → presumably "edit players" / "add players," or
+  similar — exact wording not dictated here). The empty-state copy at `:263` ("Add the
+  players you've got…") is already player-centric and needs no change.
+  **Resolved (owner, same day): rename the internals too, not just the visible copy.**
+  `TeamFeed` (component), the `?tab=team` query param on `/u/[userId]`, and any matching
+  variable/id names should all move to "players" wording, not just the `<h2>` and link
+  text. Reasoning: the app already has three overloaded "team" concepts (see below), so
+  leaving internal names mismatched with the visible label is the kind of small
+  inconsistency that compounds into real confusion for whoever touches this code next. The
+  "safer diff" concern (breaking a bookmarked `?tab=team` link) doesn't carry much weight
+  pre-launch, when there's no real base of external links depending on that exact URL
+  shape yet — and this is presentation-layer only, no schema involved (the underlying model
+  is already `RosterEntry`, not `Team`), so it's a cheap rename, not a migration.
+  **Don't confuse with, or accidentally touch:** `/teams/page.tsx:32` (`<h2>Your teams</h2>`,
+  plural — that's the *fantasy* leagues list, an unrelated page) and the rail's own roster
+  panel (also "your fantasy team," a third, separate surface). Three different "team[s]"
+  labels already coexist across the app for three different things; this request is
+  specifically about the homepage watchlist section, not the other two.
+  **The deeper reasoning (owner, same day) — this is a statement about what this section
+  should stay, not just what it's called.** Someone can be on several *fantasy* teams
+  (multiple leagues), and even if this homepage section ever grew a similar per-team
+  switcher, showing every player from every team combined in one place would be cluttered
+  and work against the feature's whole point. So this isn't only a rename: it's deciding
+  that this section stays a single flat list of favorite players, full stop — never a
+  team-grouped or team-switchable view the way the rail is. "Your players" is the more
+  durable name because it describes what the feature actually is and should keep being,
+  not just what today's build happens to look like.
+
+- **@-mentions between users (owner request, 2026-09-16) — BUILT 2026-09-16, along the
+  lines below.** Migration `20260916170000_mentions`: `ThreadMention` and `CommentMention`
+  (`userId` + `handle`, the token as typed) mirror `ThreadPlayer`, and `MENTION` joined the
+  `NotificationRuleType` enum as a delivered-only type (never a rule anyone sets — the
+  settings UI and the rule validator exclude it). **How a mention works:** the composer
+  (`MentionTextarea`, now the textarea in the thread, moment and comment forms) offers
+  suggestions from `/api/search` after "@" + two letters and inserts the token
+  `@Their_Name` (spaces become underscores; `toUsernameKey()` ignores them, so the token
+  still resolves). At write time `createThreadFor`/`createMomentFor`/`createCommentFor`
+  extract the tokens (`src/lib/mentions.ts`, pure, tested — word boundaries, emails
+  ignored, trailing punctuation dropped), resolve them by username key, cap them at
+  `MENTION_MAX = 5`, store the join rows, and `notifyMentions()` delivers to everyone named
+  except the author. A token nobody matches just stays text. **Rendering:** `MentionText`
+  turns stored handles into `UserLink`s showing each account's *current* username (a
+  renamed account stays the same person; a reused handle can't be hijacked because the
+  join holds the id) — on the thread page, moment page, comment list and the profile's
+  comment history; inside list rows (which are links themselves) mentions are only marked.
+  **The limit question:** anyone can @ anyone, as everywhere; the brakes are the per-post
+  cap of five, the existing posting cooldowns and the language filter, and no notification
+  for naming yourself. A block/mute list would hook into `resolveMentions()` if that ever
+  becomes a problem. `reinstateFlagged()` (a moderator restoring blocked text) doesn't
+  resolve mentions — reinstated text is rare and a mention there would notify late.
+  The original note, kept: Nothing exists here today — no parsing, no notification kind, no
+  storage. Closest existing analogs to follow rather than invent fresh:
+  - **Store resolved references, not raw text — same reasoning as player tags.** The app
+    already solved "reference another entity from inside free text" once, for players:
+    `PlayerTagPicker.tsx` is a type-to-search, pick-from-a-list control, and the result is
+    stored as a resolved id (`ThreadPlayer`/`ThreadTeam`), never inferred by re-scanning
+    text for a name match at render time. Mentions should work the same way — a picker that
+    resolves to a `userId`, stored in a new join (`ThreadMention`/`CommentMention`,
+    parallel shape to `ThreadPlayer`), not literal `@username` text matched later. This
+    matters more here than it did for players: `username` is user-editable
+    (`updateProfileSchema`, `validation.ts`), so text-matching a stored `@oldname` would
+    break silently after a rename, or worse, silently point at a *different* person if that
+    old handle gets reused later (`usernameKey` is unique but not permanently reserved).
+    Resolving to an id at write time and rendering the *current* username at read time
+    avoids both failure modes.
+  - **Needs a new notification kind, and it behaves differently from the existing ones.**
+    Every rule kind today (`NEW_THREAD`, `INJURY_UPDATE`, `TRENDING`, `COMMENTS_OVER n`,
+    `SCORE_OVER n` — Decision §5) is something a user opts into per player or for their
+    team via `NotificationRule`. A mention is the opposite shape: it's not a standing
+    subscription, it's "this specific person was named in this specific post/comment,"
+    which should probably notify regardless of any configured rule (matching how mentions
+    work everywhere else) rather than needing the mentioned person to have pre-configured
+    anything. Fits the existing dispatcher (`src/lib/notifications/dispatch.ts` — new
+    thread/comment/vote/seed are the four call sites today; resolving mentions at
+    thread/comment creation would be a fifth), just not the same rule-matching path the
+    other four use.
+  - **Rendering:** a mention in a rendered body should link to the mentioned profile —
+    `UserLink` (`src/components/UserLink.tsx`) is already the standard component for that,
+    per CLAUDE.md's own convention ("never a bare `<Link href="/u/…">`").
+  - **Not specified here, left for whoever builds it:** whether mentioning someone who
+    isn't in the conversation is unrestricted (anyone can @ anyone) or has some limit to
+    discourage spam/harassment (e.g. only people who've interacted, or a per-post cap on
+    how many mentions one post can carry) — worth a beat of thought given this is a
+    harassment vector on every platform that has it, not called out by the owner but worth
+    at least a conscious decision rather than an oversight.
+
+- **Staff can see who voted for which poll option (owner request, 2026-09-16) — BUILT
+  2026-09-16 exactly as below.** `getPollVoters(pollId)` in `queries/threads.ts` (option →
+  voters, id + username + avatar), reached only through the `revealPollVoters` Server Action
+  which checks `canModerate()` first; `PollCard` shows a "🛠 Who voted (staff only)" link
+  under the poll when `ThreadView` passes `canReveal` (itself `canModerate(user)`), and the
+  names go through `UserLink`. Regular users see the aggregate they always did. The
+  original note, kept: mostly a query/UI feature, not a schema change; data already exists. `PollVote`
+  (`schema.prisma:540-550`) already stores `userId` per vote — it always has, since "one
+  vote per person, changeable" (the poll feature's own spec) requires knowing who voted to
+  enforce that. Nothing needs migrating. What's actually missing: every read path
+  (`toPollView()`, `queries/threads.ts:192-195`) collapses votes down to an aggregate count
+  per option (`PollView.options[].votes: number`) and the viewer's own pick
+  (`viewerOptionId`) — nobody, staff included, can currently see the full per-voter
+  breakdown anywhere. Reasoning given: support cases where a user needs help and proof of
+  who voted for what is genuinely necessary, not idle curiosity — this is a
+  moderation/support tool, not a public feature; regular users should keep seeing only the
+  aggregate they see today.
+  - **Build it as a staff-only reveal on the existing poll display, gated by
+    `canModerate()`** (`src/lib/permissions.ts:23`) — the same pattern already used for
+    every other staff-only affordance on regular content (`ModerationControls.tsx`,
+    `DeleteButton`, etc.), not a new page. A moderator looking at the thread a poll lives on
+    is already the natural place to need this; no separate lookup tool required.
+  - **New query needed:** something like `getPollVoters(pollId)` returning each option
+    alongside the list of users who picked it (id + username, so it can go through
+    `UserLink`) — a straightforward join over `PollVote`/`User`, gated at the query or the
+    calling Server Action/route so a non-staff request can't reach it even if someone finds
+    the endpoint.
+
+- **League Hub should be the current-season dashboard; most of today's Hub belongs in
+  History instead (owner request, 2026-09-16) — BUILT 2026-09-16, then reshaped the same
+  day to the owner's ESPN-style brief: scoreboard and standings side by side on top,
+  recent activity underneath.** History is a real route now, `/fantasy/{league}/history`:
+  Seasons and All-time (table, champions line, head-to-head, notable games, "Add a past
+  season") moved there verbatim, and `LeagueNav`'s History tab points at it. The Hub keeps
+  its header and Franchises and is otherwise this season's page:
+  - **Top, split in two (stacked on a phone):** left, an **in-league scoreboard** — the
+    week being played (or the last one once the season is over), each game as two team
+    lines with scores ("—" until scored), the viewer's own game marked, a box-score link per
+    game and "Full scoreboard →"; right, the **standings** with W-L-T and **GB** (games
+    behind the leader — the baseball formula, a tie counting half each way;
+    `gamesBehind()`/`formatGamesBehind()` in `src/lib/fantasy/standings.ts`, tested), the
+    playoff line marked in accent, and "Full standings →".
+  - **Below: recent activity** — waiver and free-agent pickups and trades (completed or
+    pending), newest first, from `listLeagueActivity()`. Drafted players aren't activity,
+    a traded player shows through the trade rather than his roster row, and drops don't
+    show because nothing records them (a full transaction log stays future scope, as the
+    `FantasyRosterEntry` comment already says). Scored weeks carry no timestamp, so they
+    live on the scoreboard, not in the feed.
+  - **The overlap call:** the Hub is the at-a-glance page; the Standings tab keeps the full
+    table (PF/PA, streaks, next/last games) and the commissioner's controls, and serves any
+    year. GB is the figure only the Hub shows.
+  The original note, kept: explicitly "if there is time," lower priority than
+  everything else in this section, and more a design review than a fixed spec. The owner's read: the page looks great, but what it's showing isn't what a "Hub"
+  should show — everything except Franchises feels like it belongs somewhere else, and the
+  Hub itself should be where you go for *this season's* live picture: standings, seeding,
+  points for/against, etc.
+  **Current structure, precisely, since it's a bit different from what "Hub" and "History"
+  as separate nav items suggests:** `/fantasy/{league}/page.tsx` (the Hub) renders three
+  sections top to bottom — **Seasons** (a list linking into each year), **All-time**
+  (career stats table, head-to-head grid, notable games — `page.tsx:110-234`), and
+  **Franchises** (`page.tsx:236-261`). **"History" in `LeagueNav.tsx:67` isn't a separate
+  page at all** — it's `${base}#history`, an anchor link that scrolls down to the All-time
+  section on this *same* Hub page. So "move most of it to History" isn't a content move
+  between two existing tabs, it's turning History into an actual separate route for the
+  first time — Seasons and All-time would move to a new page (e.g.
+  `/fantasy/{league}/history`), `LeagueNav.tsx`'s History link would point there instead of
+  an anchor, and Hub would keep only Franchises plus whatever new current-season content
+  gets added.
+  **Real overlap to be aware of before building: the Standings tab already shows most of
+  the requested figures.** `/fantasy/{league}/{year}/page.tsx` (nav label "Standings") is a
+  per-season table with W-L(-T), **PF, PA**, and streak per team
+  (`[year]/page.tsx:82-138`), plus the commissioner's run-the-season panel — i.e. points
+  forward and points against, specifically called out in the request, are already a
+  full tab elsewhere. Only **seeding** looks like a genuinely new figure not shown anywhere
+  today. Worth Opus's own judgment call rather than a rule laid down here: does Hub become
+  a condensed summary of the current season (record/seed at a glance, linking to the full
+  Standings tab for detail), or does something about Standings-vs-Hub actually get
+  reconciled so the same numbers aren't presented twice in two different places under two
+  different nav labels? Not resolved in this note on purpose — this whole item is a "take a
+  look and use judgment" ask, not a locked spec, per how the owner framed it.
+
+- **Season MVP: every historical team should have one, picked by that team's own manager
+  (owner request, 2026-09-16, corrected same day — not auto-computed from stats, still a
+  manual pick) — BUILT 2026-09-16.** `setSeasonMvp()` no longer requires `isChampion`;
+  `nameSeasonMvp()` gates on `requireTeamActor(teamSeasonId)` instead of the commissioner
+  — the team's own manager picks, and **the commissioner keeps the override** (in
+  commissioner view that gate allows any team; the quick decision the note asked for). The
+  roster-membership check is untouched; still a human pick. The team season page shows the
+  picker to the owner (or commissioner) for any team, labelled "Season MVP" ("Championship
+  MVP" for the champion), and the franchise history table's existing MVP column now fills
+  in for non-champion seasons too — that answers the display question without a new line.
+  The original note, kept: Two real changes to what exists, not a new feature from scratch:
+  - **Today it's champion-only.** `setSeasonMvp()` (`src/lib/fantasy/service.ts:766-778`)
+    refuses outright unless `team.isChampion` ("Only the champion gets an MVP."), and the
+    query comment at `queries/fantasy.ts:200` says the same: "the champion's MVP rides
+    along here; every other season has none." The ask is to drop that restriction — any
+    team's season, championship-winning or not, can have an MVP.
+  - **Today it's the commissioner's call, for every team.** `nameSeasonMvp()`
+    (`src/lib/actions/fantasy.ts:333-339`) gates on `requireCommissioner()`. The ask is
+    each team's *own* manager should pick their own team's MVP, not the commissioner
+    picking on everyone's behalf — swap that gate for something like `requireTeamActor
+    (teamSeasonId)`, the exact pattern already used for a team's own manager acting on
+    their own team elsewhere (e.g. `answerTradeOffer`, `actions/fantasy.ts:327`). Whether
+    the commissioner should *also* retain the ability to set any team's MVP (an override,
+    same shape as the League Winner eligibility override in §7) isn't specified — worth a
+    quick decision, not assumed here.
+  - **Still a manual pick from that team's own final roster, not computed from stats** —
+    the existing roster-membership check (`!team.roster.some(...)`) stays exactly as is;
+    only *who* can make the pick and *which* seasons are eligible change. "Their season MVP
+    aka their best player that year" describes the *idea* behind the pick (this is
+    genuinely who the manager thought carried their team), not an instruction to derive it
+    from `PlayerWeekStat` totals — confirmed directly by the owner after an initial
+    back-and-forth, noting it here so a future reader doesn't reintroduce an auto-computed
+    version thinking it's a more faithful reading of "best player that year."
+  - **Display scope, left open:** today the MVP only shows next to a champion in the
+    All-time "Champions" line (`page.tsx:150-152`, `${year} ${name} (MVP: ${mvp.name})`).
+    Whether every team-season's (non-champion included) MVP should show somewhere in
+    history once it's possible to set one — and if so, where, given non-champion seasons
+    don't currently have a dedicated line in that table — isn't decided here; picking a
+    reasonable spot is left to whoever builds it.
+
+- **Six-item owner batch (2026-09-16) — checked against current code before writing
+  anything down; several need a decision more than they need code.** **Status after the
+  build pass the same day:** 1, 3, 4 and 6 built; 2 built in the additive reading (see its
+  entry — the NFL favourites card was *not* removed); 5 not built (depends on Communities).
+  - **1 — BUILT:** `RailTab.record` (wins/losses/ties, null for an imported season) rides
+    along from `listRailTabs()`; the roster panel header shows "3-1" beside the team name.
+  - **2 — resolved by the owner (2026-09-17) and BUILT: it is a right-rail panel, on the
+    League Hub only.** While someone is on a league's pages (`/fantasy/{league}/…`), the
+    right rail's lower card is the **League panel** instead of the NFL favourites card —
+    favourites are unchanged everywhere else. The panel (`src/components/rail/LeaguePanel.tsx`,
+    data from `GET /api/rail/league/:id` with the same gate as the pages: staff anywhere,
+    anyone in the demo) has three sections: **Polls** — commissioner polls, a new thing:
+    `LeaguePoll`/`LeaguePollOption`/`LeaguePollVote` (migration `20260917100000_league_polls`),
+    opened and closed from the panel in commissioner view (`createLeaguePoll`,
+    `closeLeaguePoll`), one changeable vote per league member (`voteLeaguePoll` — someone who
+    owns a team in the league, or its commissioner; a demo visitor can look, not vote),
+    results always visible; **Members** — every franchise with its owner or "unclaimed";
+    **Settings** — scoring, lineup, roster, season and access at a glance, with the settings
+    page a click away. The roster panel keeps its league link pills; the members list moved
+    here from there. `SideRailClient` reads the pathname to know it is on a league.
+  - **3 — reproduced by reading, and it was this session's own regression.** The Hub
+    rewrite earlier today rendered "Open the {year} season" only when a league had *no*
+    season, so a league whose latest season is complete lost the button, and "Add a past
+    season" had moved to History with the Seasons list. Both are back on the Hub in a
+    "The {year} season is complete" strip (commissioner only, hidden while a season is
+    under way — that part is by design: the next season opens once this one is done).
+  - **4 — BUILT** (migration `20260916190000_staff_pins`): `StaffPin` is its own join
+    (thread + `key` = "home" | "player:<id>" | "team:<id>", plus the player/team FKs so a
+    deleted one takes its pins with it), never a second meaning on `Thread.pinnedAt`.
+    `toggleStaffPin` checks `canModerate()`; at most `PINS_PER_SURFACE` (3) per page.
+    Staff see "🛠 pin here" / "🛠 unpin" in a row's meta line on the homepage Threads feed,
+    a player page and a team page; pinned posts show under a "📌 Pinned by staff" heading at
+    the top of that surface and drop out of the list below. Communities: no surface to pin
+    to yet, as the note says.
+  - **5 — not built.** Scoped staff powers need Communities and the decisions listed below
+    (scope, who appoints, what "kick" means); nothing to build ahead of them.
+  - **6 — BUILT** (migration `20260916180000_banner_focus`): `User.bannerFocus` (0–100,
+    default 50) is the vertical `object-position`; the profile settings card previews the
+    banner in the same fixed-height window the profile uses, with **drag to reposition**
+    (pointer events) and a range slider as the keyboard/touch control and the form field.
+    `ProfileBanner` renders it on the profile and the hover card. One number, vertical
+    only — banners are wide and short, as the earlier item guessed.
+
+  1. **Show each team's record in the left rail's roster panel — not built, straightforward.**
+     `RosterPanel.tsx:53-63`'s header shows the team badge, team name, league name and week —
+     no W-L(-T) anywhere. The figure already exists (`FantasyTeamSeason.wins/losses/ties`,
+     already surfaced elsewhere — the Hub's franchise table, the Standings page); this is
+     adding it to `RailRoster`/`RailTab` (`src/lib/queries/rail.ts`) so the panel has it, and
+     rendering it next to the team name in that header. Small, no open questions.
+
+  2. **The right rail's "Your teams" card → league polls/settings/members — flagging a real
+     mismatch before this gets built as stated.** What's actually there today
+     (`FavoritesPanel.tsx`) is titled "Your teams," but it's **favorite NFL teams**
+     (records + conference seeding, the thing §11's Scoreboard/Standings item above resolved
+     into) — nothing to do with fantasy leagues. Read literally, "Fantasy Your teams... turns
+     into league polls/settings/members" would delete that NFL-favorites feature (just built,
+     same week) and replace the card with fantasy-league admin/social tools instead. Worth
+     confirming that's really the intent before it's gone: is the NFL favorites card being
+     deliberately retired in favor of this, or was "Your teams" here mistaken for something
+     fantasy-related (there's a genuinely different "your teams" concept on the *left* rail —
+     the per-fantasy-team roster tabs) and the ask is actually for a **new**, separate
+     panel/tab for league utilities, leaving favorites alone? Also, if it does become
+     fantasy-scoped: which league's polls/settings/members, for someone in more than one? The
+     left rail already solved "which of several teams" with a tab-per-team switcher
+     (`RailShell`, `layout="tabs"`) — the same question applies here if this becomes
+     per-league rather than per-user.
+
+  3. **"Add season" button on the League Hub, reported not working — needs reproducing, not
+     guessed at.** The button exists: `OpenSeasonButton` (`FantasyControls.tsx:233-239`) →
+     `openLeagueSeason()` (`actions/fantasy.ts:189-195`), shown on the Hub when `canRun &&
+     !openSeason && league.teams.length >= 2` (`[leagueId]/page.tsx:96`). Nothing jumped out
+     reading the code cold — same lesson as §12's own methodology note: confirm a bug by
+     exercising it before writing down a diagnosis. Whoever picks this up should first
+     reproduce it (does the button not appear when it should, does clicking it error, does it
+     appear to succeed but nothing changes?) with the exact league/season state that showed
+     the problem, then trace from there.
+
+  4. **Staff pinning on the homepage, player pages, and team pages — a real new capability,
+     not an extension of what exists.** The only pin today is author-pins-their-own-post-to-
+     their-own-profile: `PinButton.tsx` ("Pin your own post to the top of your profile"),
+     `toggleThreadPin`, and `Thread.pinnedAt` is a single field already meaning exactly that
+     ("When the author pinned it to their profile. Null for everything else" — `ThreadMeta`).
+     Staff pinning to *other* surfaces is a different thing pointed at different places, so
+     reusing `pinnedAt` would conflate two unrelated meanings on one column. Cleaner shape,
+     matching how the app already handles "this thing needs to attach to several possible
+     places" elsewhere (`ThreadPlayer`/`ThreadTeam` rather than more columns on `Thread`): a
+     `PinnedPost` (or similar) join keyed on thread + scope (`HOME` / a `playerId` / a
+     `teamId`), gated by `canModerate()` to write, read by whatever list renders that surface.
+     "Team pages" (`/teams/[teamId]`, real and built) is clear; **"communities" is not** —
+     that's the still-unbuilt, separate feature from earlier in this section (user-created
+     topic groups), so a "pin to a community" surface doesn't exist to pin to yet and depends
+     on that feature landing first.
+
+  5. **In-thread/community-scoped staff powers (pin, kick users) — depends on the same
+     unbuilt thing, and needs real scoping before it's buildable.** Today's permission model
+     (Decision §6) is global and flat: `ADMIN`/`MODERATOR`/`TRUSTED` act everywhere or
+     nowhere, there's no concept of a moderator whose power is scoped to one player page or
+     one community. This request — plus item 4's "communities" surface, plus the "Trusted"
+     role work referenced earlier in this section — all point at the same underlying gap: a
+     *local*, scoped staff role, distinct from site-wide moderation. Real open questions
+     before this is a spec rather than an idea: scoped to what exactly (a player page? a
+     community, once that exists? both)? Who grants local-mod status for a given scope — the
+     site admin, or does a community have its own "owner" who can appoint mods the way a
+     fantasy league's commissioner can? What does "kick" mean concretely — banned from
+     posting/commenting in that one scope only (their account and posts elsewhere are
+     untouched), which is a real, buildable idea, versus a site-wide ban (already exists,
+     `canBan`/`User.bannedAt`, Decision §6)? This is design work, not a small add — flagging
+     it as connected to Communities rather than writing a fake-precise spec for something
+     that depends on a feature that doesn't exist yet.
+
+  6. **"Move banner picture to center photo" — resolved (owner, follow-up): the banner
+     image's own crop/focus position, not the avatar's placement.** The ask is exactly the
+     "Repositioning the banner" item earlier in this section — a control so the part of the
+     photo someone actually wants visible isn't cropped out by the fixed-height banner
+     window — restated with the concrete motivation (cropping is cutting off the part of the
+     picture they want shown). Nothing new to spec beyond what's already written there: a
+     stored offset, a drag-to-reposition control on the settings page, rendered as
+     `object-position` instead of today's uncontrolled default center-crop
+     (`ProfileBanner.tsx:26`). The avatar-overlap reading is ruled out — today's layout
+     (avatar and banner as separate, non-overlapping blocks, `u/[userId]/page.tsx:84-87`)
+     stays as it is; this item doesn't touch it.
+
 ### 12. Security testing plan (owner request, 2026-09-14)
 
 **Correction (2026-09-14): sign-in rate limiting already exists — the "one confirmed bug"
@@ -2317,6 +2817,67 @@ failure before believing it.
 16. **Confirm `.env` was never committed to git history**, not just gitignored now —
     `git log --all -- .env`; if it ever appears, every value in it needs treating as
     compromised regardless of current `.gitignore` status.
+
+**Addendum (owner-submitted checklist, 2026-09-16) — mapped against the pass above rather
+than re-added wholesale.** The owner sent a generic 7-point website-security checklist
+(the kind written for a general audience, with WordPress-specific tooling suggestions).
+Checked each point against the actual stack (Next.js on Vercel, Prisma/Postgres via
+Supabase, no CMS) before adding anything, since a chunk of it is already done — sometimes
+more rigorously than the checklist even asks for — and a chunk doesn't apply here at all:
+
+- **Already covered, no new test needed:** brute-force/rate-limiting (item 1 above, already
+  verified live), input validation/XSS (item 6, verified live, no
+  `dangerouslySetInnerHTML` anywhere), secrets hygiene (the rotation incident + `.env`
+  history check, both above), dependency auditing (`npm audit`, item 13 above).
+- **Doesn't apply — not this stack:** the WordPress-specific tools named in the checklist
+  (Wordfence, MalCare, UpdraftPlus, Duplicator) — there's no CMS here to scan or patch.
+  "Prune unused plugins/themes" is the same non-issue.
+- **SQL injection — checked fresh for this, not previously covered explicitly.** Prisma's
+  own query builder parameterizes everything by construction, so classic SQLi mostly
+  doesn't apply the way the checklist assumes — but the app does drop to raw SQL in three
+  places for things Prisma's builder can't express (`src/lib/queries/roster.ts:32`, a
+  top-N-per-group window function; `src/lib/rate-limit.ts:15`, an atomic upsert;
+  `src/lib/actions/league-winner.ts:167`, a bulk update with no user input at all). All
+  three use Prisma's **safe** tagged-template form (`$queryRaw`/`$executeRaw` with
+  interpolation, which Prisma parameterizes automatically), never `$queryRawUnsafe`/
+  `$executeRawUnsafe` — grepped for `RawUnsafe` across `src`, zero hits outside the
+  generated Prisma client's own type definitions. Worth re-running this exact grep any
+  time a new raw-SQL call site is added, since that's the one place a future contributor
+  could reintroduce real injection risk by reaching for the `Unsafe` variant instead.
+- **The raw-SQL grep is now a lint rule (2026-09-16):** `eslint.config.mjs` fails the build
+  on any `$queryRawUnsafe` / `$executeRawUnsafe` call in `src` or `scripts` (the generated
+  client is excluded), so the "re-run this grep whenever raw SQL is added" step can't be
+  forgotten. Verified to fire on both variants and not on the tagged-template form.
+- **Real gaps, worth adding to the test/build list — still open, none are app code this
+  pass could close:** MFA/2FA is a product decision (scope and method) before it's a build;
+  the backup restore drill and the external scan are things for the owner to run against
+  Supabase and the live URL. Listed for the record:
+  1. **MFA/2FA — not built, genuinely absent.** Sign-in is email + scrypt password only
+     (Decision §1); there's no second factor for any account, staff included. Worth a
+     product decision from the owner on scope (all accounts, or just admin/moderator) and
+     method (TOTP is the standard free option — an authenticator app, no per-user cost —
+     versus SMS, which has a real per-message cost and would need picking a provider) before
+     anyone builds it; not a small add given it touches the sign-in flow, the session model,
+     and account settings.
+  2. **Backup/disaster-recovery restore drill — never done, not documented anywhere.** The
+     existing security work is all about *access* (who can reach what); nothing here tests
+     *data survival* if Supabase itself has an incident. Worth confirming which Supabase
+     plan this project is on and what backup/point-in-time-recovery it actually includes
+     (this varies by tier), and then actually attempting a restore onto a throwaway/staging
+     project rather than assuming backups work because they're configured. This is a Supabase
+     dashboard exercise, not an app-code change.
+  3. **An external automated scan against the live URL — cheap, hasn't been run.** A free
+     scanner (e.g. Mozilla Observatory, or a free tier of one of the paid scanners) pointed
+     at the production Vercel URL is a reasonable low-effort hygiene check for things the
+     manual pass might not think to try — misconfigured headers, exposed source maps, etc.
+     Low priority given how much the manual pass already covered, but cheap enough to be
+     worth doing once.
+- **Not app work — infrastructure/ops decisions for the owner, not something Opus builds
+  in code:** the checklist's WAF/Cloudflare recommendation is a DNS/hosting-layer choice
+  (routing the domain through Cloudflare, or relying on whatever DDoS mitigation Vercel's
+  platform already provides), not a code change; and "require staff to use a password
+  manager" is a personal/organizational practice, not a testable feature. Flagging both so
+  they're not lost, but they don't belong on an implementation list.
 
 ### 13. Rebrand: LeagueWinner → WaiverTag (owner request, 2026-09-15) — done 2026-09-14
 

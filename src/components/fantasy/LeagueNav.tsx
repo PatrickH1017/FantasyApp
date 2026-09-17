@@ -64,7 +64,8 @@ export function LeagueNav({ league }: { league: LeagueNavData }) {
       });
     }
   }
-  items.push({ label: "History", href: `${base}#history`, current: () => false });
+  // Its own page now (DESIGN_NOTES §11): seasons, all-time, head-to-head — the Hub is this season.
+  items.push({ label: "History", href: `${base}/history`, current: (p) => p.startsWith(`${base}/history`) });
   // Settings is the commissioner's page; a manager sees the read-only version of it.
   if (league.staff) {
     items.push({ label: "Settings", href: `${base}/settings`, current: (p) => p.startsWith(`${base}/settings`) || p.startsWith(`${base}/import`) });

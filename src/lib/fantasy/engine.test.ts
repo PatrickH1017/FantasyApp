@@ -256,3 +256,17 @@ describe("gameLines", () => {
     expect(gameLines("c", [], nameOf, 1)).toEqual({ next: null, last: null });
   });
 });
+
+describe("gamesBehind", () => {
+  it("is half the gap in wins plus losses, ties counting half each way", async () => {
+    const { gamesBehind, formatGamesBehind } = await import("./standings");
+    const leader = { wins: 5, losses: 1, ties: 0 };
+    expect(gamesBehind(leader, leader)).toBe(0);
+    expect(gamesBehind(leader, { wins: 4, losses: 2, ties: 0 })).toBe(1);
+    expect(gamesBehind(leader, { wins: 3, losses: 2, ties: 1 })).toBe(1.5);
+    expect(gamesBehind(leader, { wins: 2, losses: 4, ties: 0 })).toBe(3);
+    // A team with a game in hand can be half a game back without another loss.
+    expect(gamesBehind(leader, { wins: 4, losses: 1, ties: 0 })).toBe(0.5);
+    expect([0, 1, 1.5, 3].map(formatGamesBehind)).toEqual(["—", "1", "1.5", "3"]);
+  });
+});

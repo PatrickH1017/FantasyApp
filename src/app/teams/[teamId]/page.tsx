@@ -13,6 +13,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
 import { getTeamPage } from "@/lib/queries/teams";
 import { listRecentOfficialThreads, listTeamSeasonThreads, listThreadsForTeam } from "@/lib/queries/threads";
+import { listStaffPins } from "@/lib/queries/pins";
 import { formatRecord, POSITIONS, readableTextOn, teamName, type TeamScheduleRow } from "@/lib/teams";
 import { threadPath } from "@/lib/thread-path";
 import { threadSortSchema, topWindowSchema } from "@/lib/validation";
@@ -57,13 +58,17 @@ export default async function TeamPage({ params, searchParams }: Props) {
   if (!team) notFound();
 
   const viewerId = user?.id ?? null;
-  const [seasonThreads, threads, news] = await Promise.all([
+  const [seasonThreads, threadsAll, news, pinned] = await Promise.all([
     listTeamSeasonThreads(teamId, viewerId),
     view === "discussion"
       ? listThreadsForTeam(teamId, showMoments ? { sort: "recent", window, viewerId, limit: 30, kind: "MOMENT" } : { sort, window, viewerId })
       : Promise.resolve([]),
     view === "news" ? listRecentOfficialThreads({ viewerId, limit: 30, teamId }) : Promise.resolve([]),
+    view === "discussion" && !showMoments ? listStaffPins({ kind: "team", teamId }, viewerId) : Promise.resolve([]),
   ]);
+  const pinnedIds = new Set(pinned.map((t) => t.id));
+  const threads = threadsAll.filter((t) => !pinnedIds.has(t.id));
+  const viewer = user ? { id: user.id, role: user.role } : null;
 
   const basePath = `/teams/${teamId}`;
   const textColor = readableTextOn(team.color);
@@ -154,11 +159,18 @@ export default async function TeamPage({ params, searchParams }: Props) {
         <>
           {showMoments ? <NewMomentForm player={null} team={tagTeam} isSignedIn={Boolean(user)} /> : <NewThreadForm player={null} team={tagTeam} isSignedIn={Boolean(user)} />}
           <SortTabs basePath={basePath} sort={sort} window={window} moments={showMoments} />
+          {pinned.length > 0 && (
+            <section className="mb-4">
+              <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">📌 Pinned by staff</h3>
+              <ThreadList threads={pinned} isSignedIn={Boolean(user)} showPlayer viewer={viewer} pinScope={{ kind: "team", teamId }} />
+            </section>
+          )}
           <ThreadList
             threads={threads}
             isSignedIn={Boolean(user)}
             showPlayer
-            viewer={user ? { id: user.id, role: user.role } : null}
+            viewer={viewer}
+            pinScope={showMoments ? undefined : { kind: "team", teamId }}
             emptyMessage={
               showMoments
                 ? `No moments about the ${team.nickname} yet — what just happened?`

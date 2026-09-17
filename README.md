@@ -83,12 +83,18 @@ src/app/                      routes (App Router)
                               (api/v1/moments: list/create the short, Twitter-shaped posts — DESIGN_NOTES §14;
                               api/v1/teams[/id]: the 32 NFL teams as standings, and one team's page)
   teams/, teams/[teamId]/     NFL team index (standings) and one team's page: record, roster, schedule, discussion (DESIGN_NOTES §14)
+  communities/, c/[slug]/     the communities directory and one community's page (DESIGN_NOTES §11)
+  api/v1/communities[/slug]   list/search, create, one community with its posts, join/leave
 src/proxy.ts                  renews the session cookie on every visit (sliding expiry)
 src/components/               UI. Client components are marked "use client"; the rest are server
   MobileTabBar.tsx            fixed bottom tabs on phones (Players / Winner / Alerts / You); hidden from `sm` up
   SideRail.tsx, SideRailClient.tsx   the desktop rails: left = your fantasy rosters with live points, right = live NFL scoreboard + your favourite teams' records and seeding
   rail/                       RailShell (the shared chrome: persistent cards from 2xl, dock + drawer below) and one file per panel
-  RosterToggle.tsx            "+ Add" / "✓ On team" pill for the watchlist roster, used in search results
+                              (roster, scoreboard, favourites, communities, and the League panel shown on a league's pages)
+  HeaderLayout.tsx            the header's centred search bar with the section links flanking it (measures the edge clusters)
+  RosterToggle.tsx            "+ Add" / "✓ Added" pill for "your players" (the watchlist), used in search results
+  MentionTextarea.tsx, MentionText.tsx   @-mention composer (suggestions) and renderer (links, current names)
+  StaffPinButton.tsx, BannerFocusPicker.tsx   staff "pin here" for a page's list; drag-to-reposition for the profile banner
 src/app/manifest.ts, robots.ts, sitemap.ts   PWA manifest ("Add to Home Screen"), crawler rules, sitemap of player pages
 public/icon.svg               the app icon; `npm run icons` rasterizes it into the PNG sizes the manifest and iOS need
 src/lib/
@@ -114,6 +120,9 @@ src/lib/
   sleeper.ts, espn.ts         external API clients
   teams.ts, format.ts, injury.ts   pure helpers (teams.ts = the 32 NFL teams as static data + record/schedule maths; injury.ts = status → ring/badge/pill styles)
   media.ts                    which pasted GIF/image links a Moment may embed inline (allowlist)
+  mentions.ts                 @-mention tokens: extract, split for rendering, caret query — pure, tested
+  pins.ts                     staff-pin surfaces ("home" / "player:<id>" / "team:<id>") — pure, tested
+  communities.ts              community name rules (reserved NFL team names, slugs) — pure, tested
   seed-kinds.ts               seedKey prefix → kind + flair ("Official · Injury" …); which kinds the News & Injury feed shows
 scripts/sync.ts               CLI entry for the jobs
 scripts/league-winner.ts      CLI: inspect the season and bracket, or advance a due round

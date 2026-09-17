@@ -8,11 +8,13 @@ import { useState } from "react";
 
 type Props = {
   url: string | null;
+  /** Vertical focus, 0 (top) to 100 (bottom) — the part of the picture the window shows (DESIGN_NOTES §11). */
+  focus?: number;
   /** Height and spacing come from the caller: e.g. "h-32 sm:h-40 mb-4" or "h-16". */
   className?: string;
 };
 
-export function ProfileBanner({ url, className = "" }: Props) {
+export function ProfileBanner({ url, focus = 50, className = "" }: Props) {
   const [failed, setFailed] = useState(false);
   const show = url !== null && url !== "" && !failed;
 
@@ -23,7 +25,7 @@ export function ProfileBanner({ url, className = "" }: Props) {
     >
       {show && (
         // eslint-disable-next-line @next/next/no-img-element -- user-pasted link; next/image would need every host allowlisted
-        <img src={url} alt="" className="h-full w-full object-cover" onError={() => setFailed(true)} />
+        <img src={url} alt="" className="h-full w-full object-cover" style={{ objectPosition: `50% ${focus}%` }} onError={() => setFailed(true)} />
       )}
     </div>
   );

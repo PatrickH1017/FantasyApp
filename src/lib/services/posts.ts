@@ -9,10 +9,28 @@ import type { SessionUser } from "@/lib/auth";
 import { ContentFlagKind } from "@/generated/prisma/client";
 import { recordFlag, type FlagPayload } from "@/lib/moderation/flags";
 import { BLOCKED_MESSAGE, screenFields } from "@/lib/moderation/language";
-import { notifyNewThreads, notifyThreadThreshold, threadEventSelect } from "@/lib/notifications/dispatch";
+import { notifyMentions, notifyNewThreads, notifyThreadThreshold, threadEventSelect } from "@/lib/notifications/dispatch";
+import { extractMentionHandles, MENTION_MAX } from "@/lib/mentions";
 import { threadPath } from "@/lib/thread-path";
 import { normalizeMediaUrl } from "@/lib/media";
-import { commentInputSchema, firstIssueMessage, MAX_PINNED_THREADS, momentInputSchema, momentTitle, threadInputSchema } from "@/lib/validation";
+import { commentInputSchema, firstIssueMessage, MAX_PINNED_THREADS, momentInputSchema, momentTitle, threadInputSchema, toUsernameKey } from "@/lib/validation";
+
+/**
+ * The accounts a body @-mentions, resolved now — by username key, so "@Fantasy_Mike"
+ * finds "Fantasy Mike" — and capped at MENTION_MAX (DESIGN_NOTES §11). Unknown handles
+ * are simply left as text. Returns rows ready for a `mentions: { create }`.
+ */
+async function resolveMentions(body: string): Promise<{ userId: string; handle: string }[]> {
+  const handles = extractMentionHandles(body).slice(0, MENTION_MAX);
+  if (handles.length === 0) return [];
+  const keys = handles.map(toUsernameKey);
+  const users = await prisma.user.findMany({ where: { usernameKey: { in: keys }, bannedAt: null }, select: { id: true, usernameKey: true } });
+  const byKey = new Map(users.map((u) => [u.usernameKey, u.id]));
+  return handles.flatMap((handle) => {
+    const userId = byKey.get(toUsernameKey(handle));
+    return userId ? [{ userId, handle }] : [];
+  });
+}
 
 /** Minimum gaps between two posts from the same user. Cheap spam brakes, not real rate limiting. */
 const THREAD_COOLDOWN_MS = 20_000;
@@ -37,13 +55,15 @@ export type CreateThreadResult =
 export async function createThreadFor(
   user: SessionUser,
   playerIds: string[],
-  input: { title: unknown; body: unknown; poll?: unknown; isHighlight?: unknown; teamIds?: string[] },
+  input: { title: unknown; body: unknown; poll?: unknown; isHighlight?: unknown; teamIds?: string[]; communityId?: string | null },
 ): Promise<CreateThreadResult> {
   const parsed = threadInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
 
   const teamTags = await resolveTeamTags(input.teamIds ?? []);
   if (!teamTags.ok) return teamTags;
+  const community = await resolveCommunity(input.communityId);
+  if (!community.ok) return community;
 
   const wanted = [...new Set([...playerIds, ...(parsed.data.poll?.options.flatMap((o) => (o.playerId ? [o.playerId] : [])) ?? [])])];
   if (wanted.length > MAX_THREAD_PLAYERS) return { ok: false, error: `A post can be about at most ${MAX_THREAD_PLAYERS} players.` };
@@ -75,6 +95,7 @@ ${parsed.data.body}`,
   }
 
   const poll = parsed.data.poll;
+  const mentions = await resolveMentions(parsed.data.body);
   const thread = await prisma.thread.create({
     data: {
       playerId,
@@ -84,6 +105,8 @@ ${parsed.data.body}`,
       isHighlight: input.isHighlight === true,
       players: { create: tags.map((id, order) => ({ playerId: id, order })) },
       teams: { create: teamTags.ids.map((id, order) => ({ teamId: id, order })) },
+      mentions: { create: mentions },
+      communityId: community.id,
       ...(poll
         ? { poll: { create: { options: { create: poll.options.map((o, order) => ({ playerId: o.playerId ?? null, label: o.label, order })) } } } }
         : {}),
@@ -91,6 +114,9 @@ ${parsed.data.body}`,
     select: threadEventSelect,
   });
   await notifyNewThreads([thread]).catch((err) => console.error("[threads] notify failed", err));
+  await notifyMentions({ userIds: mentions.map((m) => m.userId), authorId: user.id, authorName: user.username, thread, excerpt: parsed.data.title }).catch((err) =>
+    console.error("[threads] mention notify failed", err),
+  );
   // Posted either way — the moderator decides what, if anything, happens next.
   await recordFlag({
     kind: ContentFlagKind.THREAD,
@@ -105,8 +131,17 @@ ${parsed.data.body}`,
 
   for (const id of tags) revalidatePath(`/players/${id}`);
   for (const id of teamTags.ids) revalidatePath(`/teams/${id}`);
+  if (community.slug) revalidatePath(`/c/${community.slug}`);
   revalidatePath("/");
   return { ok: true, threadId: thread.id, playerId, path: threadPath(thread) };
+}
+
+/** The community a post is being made in, checked against the table (DESIGN_NOTES §11). */
+async function resolveCommunity(communityId: string | null | undefined): Promise<{ ok: true; id: string | null; slug: string | null } | { ok: false; error: string }> {
+  if (!communityId) return { ok: true, id: null, slug: null };
+  const found = await prisma.community.findUnique({ where: { id: communityId }, select: { id: true, slug: true } });
+  if (!found) return { ok: false, error: "That community no longer exists." };
+  return { ok: true, id: found.id, slug: found.slug };
 }
 
 /** The team tags a post asked for, checked against the table (the client sends codes). */
@@ -129,13 +164,15 @@ async function resolveTeamTags(teamIds: string[]): Promise<{ ok: true; ids: stri
 export async function createMomentFor(
   user: SessionUser,
   playerIds: string[],
-  input: { body: unknown; mediaUrl?: unknown; isHighlight?: unknown; teamIds?: string[] },
+  input: { body: unknown; mediaUrl?: unknown; isHighlight?: unknown; teamIds?: string[]; communityId?: string | null },
 ): Promise<CreateThreadResult> {
   const parsed = momentInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
 
   const teamTags = await resolveTeamTags(input.teamIds ?? []);
   if (!teamTags.ok) return teamTags;
+  const community = await resolveCommunity(input.communityId);
+  if (!community.ok) return community;
 
   let mediaUrl: string | null = null;
   if (parsed.data.mediaUrl) {
@@ -169,6 +206,7 @@ export async function createMomentFor(
     return { ok: false, error: BLOCKED_MESSAGE };
   }
 
+  const mentions = await resolveMentions(parsed.data.body);
   const thread = await prisma.thread.create({
     data: {
       kind: "MOMENT",
@@ -180,10 +218,15 @@ export async function createMomentFor(
       isHighlight: parsed.data.isHighlight === true,
       players: { create: tags.map((id, order) => ({ playerId: id, order })) },
       teams: { create: teamTags.ids.map((id, order) => ({ teamId: id, order })) },
+      mentions: { create: mentions },
+      communityId: community.id,
     },
     select: threadEventSelect,
   });
   await notifyNewThreads([thread]).catch((err) => console.error("[moments] notify failed", err));
+  await notifyMentions({ userIds: mentions.map((m) => m.userId), authorId: user.id, authorName: user.username, thread, excerpt: parsed.data.body }).catch((err) =>
+    console.error("[moments] mention notify failed", err),
+  );
   await recordFlag({
     kind: ContentFlagKind.THREAD,
     screening,
@@ -195,6 +238,7 @@ export async function createMomentFor(
 
   for (const id of tags) revalidatePath(`/players/${id}`);
   for (const id of teamTags.ids) revalidatePath(`/teams/${id}`);
+  if (community.slug) revalidatePath(`/c/${community.slug}`);
   revalidatePath("/");
   return { ok: true, threadId: thread.id, playerId, path: threadPath(thread) };
 }
@@ -264,10 +308,14 @@ export async function createCommentFor(
     return { ok: false, error: BLOCKED_MESSAGE };
   }
 
+  const mentions = await resolveMentions(parsed.data.body);
   const comment = await prisma.comment.create({
-    data: { threadId, authorId: user.id, body: parsed.data.body, parentId },
+    data: { threadId, authorId: user.id, body: parsed.data.body, parentId, mentions: { create: mentions } },
     select: { id: true },
   });
+  await notifyMentions({ userIds: mentions.map((m) => m.userId), authorId: user.id, authorName: user.username, thread, commentId: comment.id, excerpt: parsed.data.body }).catch(
+    (err) => console.error("[comments] mention notify failed", err),
+  );
   await recordFlag({
     kind: ContentFlagKind.COMMENT,
     screening,

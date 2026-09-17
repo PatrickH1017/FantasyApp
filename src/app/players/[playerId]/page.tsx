@@ -13,7 +13,6 @@ import { RosterButton } from "@/components/RosterButton";
 import { SortTabs } from "@/components/SortTabs";
 import { ThreadList } from "@/components/ThreadList";
 import { getCurrentUser } from "@/lib/auth";
-import { SITE } from "@/lib/site";
 import { isAdmin } from "@/lib/permissions";
 import { compactNumber } from "@/lib/format";
 import { getPlayer, getPlayerGameLog } from "@/lib/queries/players";
@@ -22,6 +21,7 @@ import { seasonYearFor, titleLabel } from "@/lib/league-winner";
 import { listNotificationRules } from "@/lib/queries/notifications";
 import { countRosteredBy, isOnRoster } from "@/lib/queries/roster";
 import { listMoments, listThreadsForPlayer } from "@/lib/queries/threads";
+import { listStaffPins } from "@/lib/queries/pins";
 import { teamName } from "@/lib/teams";
 import { threadSortSchema, topWindowSchema } from "@/lib/validation";
 
@@ -52,7 +52,7 @@ export default async function PlayerPage({ params, searchParams }: Props) {
   const [player, user] = await Promise.all([getPlayer(playerId), getCurrentUser()]);
   if (!player) notFound();
 
-  const [threads, rosteredBy, onRoster, rules, season] = await Promise.all([
+  const [threadsAll, rosteredBy, onRoster, rules, season, pinned] = await Promise.all([
     showMoments
       ? listMoments({ sort: "recent", viewerId: user?.id ?? null, limit: 30, playerId })
       : listThreadsForPlayer(playerId, { sort, window, viewerId: user?.id }),
@@ -60,7 +60,12 @@ export default async function PlayerPage({ params, searchParams }: Props) {
     user ? isOnRoster(user.id, playerId) : Promise.resolve(false),
     user ? listNotificationRules(user.id, playerId) : Promise.resolve([]),
     getCurrentSeason(),
+    // Staff pins for this player's page (DESIGN_NOTES §11); pinned posts leave the list below.
+    showMoments ? Promise.resolve([]) : listStaffPins({ kind: "player", playerId }, user?.id ?? null),
   ]);
+  const pinnedIds = new Set(pinned.map((t) => t.id));
+  const threads = threadsAll.filter((t) => !pinnedIds.has(t.id));
+  const viewer = user ? { id: user.id, role: user.role } : null;
   const [leagueWinnerPicks, titles, gameLog] = await Promise.all([
     season ? countPicksForPlayer(season.year, playerId) : Promise.resolve(0),
     listTitles(playerId),
@@ -120,8 +125,8 @@ export default async function PlayerPage({ params, searchParams }: Props) {
               </span>
             )}
             {rosteredBy > 0 && (
-              <span title={`How many ${SITE.name} teams have this player`}>
-                on {rosteredBy} {rosteredBy === 1 ? "team" : "teams"}
+              <span title={`How many people keep this player on their list`}>
+                added by {rosteredBy}
               </span>
             )}
             {/* Titles: this season's is celebrated; earlier ones are a quiet footnote that stays. */}
@@ -182,10 +187,18 @@ export default async function PlayerPage({ params, searchParams }: Props) {
 
       <SortTabs basePath={basePath} sort={sort} window={window} moments={showMoments} />
 
+      {pinned.length > 0 && (
+        <section className="mb-4">
+          <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">📌 Pinned by staff</h3>
+          <ThreadList threads={pinned} isSignedIn={Boolean(user)} viewer={viewer} pinScope={{ kind: "player", playerId }} />
+        </section>
+      )}
+
       <ThreadList
         threads={threads}
         isSignedIn={Boolean(user)}
-        viewer={user ? { id: user.id, role: user.role } : null}
+        viewer={viewer}
+        pinScope={showMoments ? undefined : { kind: "player", playerId }}
         emptyMessage={
           showMoments
             ? `No moments about ${player.name} yet — what just happened?`

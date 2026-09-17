@@ -8,6 +8,7 @@ import { OFFICIAL_SEED_PREFIXES, seedKind, type SeedKind } from "@/lib/seed-kind
 import { resolveRole } from "@/lib/auth";
 import { bylineBadges } from "@/lib/badges";
 import type { Role } from "@/lib/permissions";
+import type { MentionRef } from "@/lib/mentions";
 
 /** The viewer's own vote on a thread: +1, -1, or 0 when they haven't voted. */
 export type ViewerVote = 1 | -1 | 0;
@@ -16,6 +17,9 @@ export type PlayerRef = { id: string; name: string; team: string | null; positio
 
 /** A tagged NFL team, as a row shows it (DESIGN_NOTES §14). */
 export type TeamRef = { id: string; name: string; nickname: string; logoUrl: string | null };
+
+/** The community a post was made in (DESIGN_NOTES §11), as a row shows it. */
+export type CommunityRef = { id: string; slug: string; name: string };
 
 export const teamRefSelect = { id: true, name: true, nickname: true, logoUrl: true } satisfies Prisma.TeamSelect;
 
@@ -49,6 +53,12 @@ export type ThreadSummary = {
   players: PlayerRef[];
   /** Every NFL team the thread is about, primary first. Usually empty; a team page's posts carry its team. */
   teams: TeamRef[];
+  /** The accounts the body @-mentions (DESIGN_NOTES §11), with each one's current username for rendering. */
+  mentions: MentionRef[];
+  /** The surfaces staff pinned this to ("home", "player:<id>", "team:<id>" — src/lib/pins.ts). */
+  staffPinKeys: string[];
+  /** The community the post lives in, or null for a post made anywhere else. */
+  community: CommunityRef | null;
   title: string;
   score: number;
   createdAt: Date;
@@ -92,6 +102,7 @@ export type CommentView = {
   viewerVote: ViewerVote;
   /** Null once the account is deleted — the comment stays, the byline reads "deleted user". */
   author: { id: string; username: string; role: AuthorRole; avatarUrl: string | null; badges: BadgeView[] } | null;
+  mentions: MentionRef[];
   /** Replies to this comment, oldest first. Only top-level comments have any. */
   replies: CommentView[];
 };
@@ -118,6 +129,9 @@ export function threadSelect(viewerId: string | null) {
     player: { select: { id: true, name: true, team: true, position: true, photoUrl: true } },
     players: { orderBy: { order: "asc" as const }, select: { player: { select: { id: true, name: true, team: true, position: true, photoUrl: true } } } },
     teams: { orderBy: { order: "asc" as const }, select: { team: { select: teamRefSelect } } },
+    mentions: { select: mentionSelect },
+    staffPins: { select: { key: true } },
+    community: { select: { id: true, slug: true, name: true } },
     kind: true,
     isHighlight: true,
     mediaUrl: true,
@@ -147,6 +161,12 @@ export function threadSelect(viewerId: string | null) {
   } satisfies Prisma.ThreadSelect;
 }
 
+const mentionSelect = { userId: true, handle: true, user: { select: { username: true } } } satisfies Prisma.ThreadMentionSelect;
+
+function toMentions(rows: { userId: string; handle: string; user: { username: string } }[]): MentionRef[] {
+  return rows.map((m) => ({ userId: m.userId, handle: m.handle, username: m.user.username }));
+}
+
 export type ThreadRow = Prisma.ThreadGetPayload<{ select: ReturnType<typeof threadSelect> }>;
 
 export function toSummary(row: ThreadRow): ThreadSummary {
@@ -161,6 +181,9 @@ export function toSummary(row: ThreadRow): ThreadSummary {
     player: row.player,
     players: row.players.map((p) => p.player),
     teams: row.teams.map((t) => t.team),
+    mentions: toMentions(row.mentions),
+    staffPinKeys: row.staffPins.map((p) => p.key),
+    community: row.community,
     title: row.title,
     score: row.score,
     createdAt: row.createdAt,
@@ -192,6 +215,33 @@ function toAuthor<T extends { id: string; username: string; role: UserRole; emai
 export function toPollView(poll: NonNullable<ThreadRow["poll"]>): PollView {
   const options = poll.options.map((o) => ({ id: o.id, label: o.label, playerId: o.playerId, votes: o._count.votes }));
   return { id: poll.id, total: options.reduce((a, o) => a + o.votes, 0), options, viewerOptionId: poll.votes[0]?.optionId ?? null };
+}
+
+export type PollVoters = {
+  options: { id: string; label: string; voters: { id: string; username: string; avatarUrl: string | null }[] }[];
+};
+
+/**
+ * The per-voter breakdown of a poll — a moderation/support tool, not a public view
+ * (DESIGN_NOTES §11): the caller must have checked `canModerate()` first. Regular users
+ * only ever see the aggregate in `PollView`.
+ */
+export async function getPollVoters(pollId: string): Promise<PollVoters | null> {
+  const poll = await prisma.poll.findUnique({
+    where: { id: pollId },
+    select: {
+      options: {
+        orderBy: { order: "asc" },
+        select: {
+          id: true,
+          label: true,
+          votes: { orderBy: { createdAt: "asc" }, select: { user: { select: { id: true, username: true, avatarUrl: true } } } },
+        },
+      },
+    },
+  });
+  if (!poll) return null;
+  return { options: poll.options.map((o) => ({ id: o.id, label: o.label, voters: o.votes.map((v) => v.user) })) };
 }
 
 export type ListThreadsOptions = {
@@ -377,6 +427,21 @@ export async function listThreadsForTeam(
   return rows.map(toSummary);
 }
 
+/** A community's posts (DESIGN_NOTES §11) — threads or moments, sorted like a player page. */
+export async function listThreadsForCommunity(
+  communityId: string,
+  { sort, window, viewerId = null, limit = 50, kind = "THREAD" }: ListThreadsOptions,
+): Promise<ThreadSummary[]> {
+  const windowMs = sort === "top" ? WINDOW_MS[window] : null;
+  const rows = await prisma.thread.findMany({
+    where: { kind, communityId, ...(windowMs ? { createdAt: { gte: new Date(Date.now() - windowMs) } } : {}) },
+    orderBy: sort === "recent" ? [{ createdAt: "desc" }] : [{ score: "desc" }, { createdAt: "desc" }],
+    take: limit,
+    select: threadSelect(viewerId),
+  });
+  return rows.map(toSummary);
+}
+
 /** A team's seeded per-season threads, newest season first — the page's season timeline. */
 export async function listTeamSeasonThreads(teamId: string, viewerId: string | null = null): Promise<(ThreadSummary & { year: number })[]> {
   const rows = await prisma.thread.findMany({
@@ -399,6 +464,7 @@ const commentSelect = (viewerId: string | null) =>
     author: {
       select: { id: true, username: true, role: true, email: true, displayBadge: true, avatarUrl: true, badges: { select: { badge: true, label: true } } },
     },
+    mentions: { select: mentionSelect },
     // Filtered relation: the viewer's own vote row (0 or 1), same trick as threads.
     votes: viewerId
       ? { where: { userId: viewerId }, select: { value: true }, take: 1 }
@@ -416,6 +482,7 @@ function toComment(row: CommentRow, replies: CommentView[] = []): CommentView {
     score: row.score,
     viewerVote: v === 1 || v === -1 ? v : 0,
     author: toAuthor(row.author),
+    mentions: toMentions(row.mentions),
     replies,
   };
 }

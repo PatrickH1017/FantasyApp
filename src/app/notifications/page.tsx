@@ -23,7 +23,7 @@ export default async function NotificationsPage() {
       <MarkNotificationsRead unread={unread} />
       <div className="mb-4 flex items-baseline justify-between">
         <h1 className="text-xl font-bold">Notifications</h1>
-        <Link href={`/u/${user.id}?tab=team`} className="text-xs text-muted hover:underline">
+        <Link href={`/u/${user.id}?tab=players`} className="text-xs text-muted hover:underline">
           manage team alerts
         </Link>
       </div>
@@ -32,7 +32,7 @@ export default async function NotificationsPage() {
         <div className="rounded-xl border border-dashed border-edge px-4 py-10 text-center text-sm text-muted">
           <p>Nothing yet.</p>
           <p className="mt-1">
-            Turn on alerts from the 🔔 button on any player page, or for your whole team from
+            Turn on alerts from the 🔔 button on any player page, or for all your players from
             your profile.
           </p>
         </div>

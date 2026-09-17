@@ -3,6 +3,12 @@
 
 export type RuleType = "NEW_THREAD" | "INJURY_UPDATE" | "TRENDING" | "COMMENTS_OVER" | "SCORE_OVER";
 
+/**
+ * Everything a Notification row can be: the configurable rule kinds, plus MENTION, which
+ * isn't a rule anyone sets — being @-mentioned notifies you regardless (DESIGN_NOTES §11).
+ */
+export type NotificationType = RuleType | "MENTION";
+
 export type RuleKind = {
   type: RuleType;
   label: string;
@@ -47,7 +53,8 @@ export function ruleKind(type: RuleType): RuleKind {
   return RULE_KINDS.find((k) => k.type === type)!;
 }
 
-/** Key used in the unique constraint: the player id, or "team" for whole-roster rules. */
+/** Key used in the unique constraint: the player id, or "team" for all-my-players rules. Stored data — the
+ * word stayed when the feature was renamed "your players" (DESIGN_NOTES §11); renaming it would be a migration. */
 export function rulePlayerKey(playerId: string | null): string {
   return playerId ?? "team";
 }

@@ -2,11 +2,23 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
+import { canModerate } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import type { PollView } from "@/lib/queries/threads";
+import { getPollVoters, type PollView, type PollVoters } from "@/lib/queries/threads";
 import { threadPath } from "@/lib/thread-path";
 
 export type PollVoteResult = { ok: true; poll: PollView } | { ok: false; error: string };
+
+export type PollVotersResult = { ok: true; voters: PollVoters } | { ok: false; error: string };
+
+/** Staff only: who voted for which option — for support cases, never shown to regular users (DESIGN_NOTES §11). */
+export async function revealPollVoters(pollId: string): Promise<PollVotersResult> {
+  const user = await getCurrentUser();
+  if (!canModerate(user)) return { ok: false, error: "Only moderators can see who voted." };
+  const voters = await getPollVoters(pollId);
+  if (!voters) return { ok: false, error: "That poll is gone." };
+  return { ok: true, voters };
+}
 
 /** Cast or change your vote on a start/sit poll. One per person; a second vote replaces the first. */
 export async function votePoll(pollId: string, optionId: string): Promise<PollVoteResult> {

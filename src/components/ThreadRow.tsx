@@ -7,10 +7,13 @@ import { VoteButtons } from "@/components/VoteButtons";
 import { RelativeTime } from "@/components/RelativeTime";
 import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationControls";
 import { PinButton } from "@/components/PinButton";
+import { StaffPinButton } from "@/components/StaffPinButton";
+import { pinKey, type PinScope } from "@/lib/pins";
 import { MomentMedia } from "@/components/MomentMedia";
+import { MentionText } from "@/components/MentionText";
 import { plural } from "@/lib/format";
 import { SITE } from "@/lib/site";
-import { canDelete, type Actor } from "@/lib/permissions";
+import { canDelete, canModerate, type Actor } from "@/lib/permissions";
 import type { ThreadSummary } from "@/lib/queries/threads";
 import { SEED_FLAIR, type SeedKind } from "@/lib/seed-kinds";
 import { threadPath } from "@/lib/thread-path";
@@ -22,9 +25,11 @@ type Props = {
   showPlayer?: boolean;
   /** Who's looking. When they may delete this thread, a "delete" link appears in the meta line. */
   viewer?: Actor;
+  /** The page this row is on, when staff may pin the post to it. */
+  pinScope?: PinScope;
 };
 
-export function ThreadRow({ thread, isSignedIn, showPlayer = false, viewer = null }: Props) {
+export function ThreadRow({ thread, isSignedIn, showPlayer = false, viewer = null, pinScope }: Props) {
   return (
     <li className="flex gap-2 px-2 py-2.5 sm:px-3">
       <VoteButtons
@@ -39,7 +44,8 @@ export function ThreadRow({ thread, isSignedIn, showPlayer = false, viewer = nul
             {/* A Moment leads with its text — there is no title. The whole text links to the
                 page with its comments; the media below is a plain picture. */}
             <Link href={threadPath(thread)} className="block whitespace-pre-wrap text-[15px] leading-snug hover:underline">
-              {thread.moment.body}
+              {/* Marked, not linked: the whole body is already a link to the moment. */}
+              <MentionText text={thread.moment.body} mentions={thread.mentions} linked={false} />
             </Link>
             {thread.moment.mediaUrl && <MomentMedia url={thread.moment.mediaUrl} />}
           </>
@@ -55,6 +61,12 @@ export function ThreadRow({ thread, isSignedIn, showPlayer = false, viewer = nul
             <>
               <span aria-hidden="true">·</span>
               <PinButton threadId={thread.id} pinned={thread.pinnedAt !== null} />
+            </>
+          )}
+          {pinScope && canModerate(viewer) && (
+            <>
+              <span aria-hidden="true">·</span>
+              <StaffPinButton threadId={thread.id} scope={pinScope} pinned={thread.staffPinKeys.includes(pinKey(pinScope))} />
             </>
           )}
           {canDelete(viewer, thread.author?.id ?? null) && (
@@ -109,7 +121,12 @@ export function ThreadMeta({
           </span>
         </>
       )}
-      {showPlayer && thread.players.length === 0 && thread.teams.length === 0 && !thread.isSystemSeeded && <span className="rounded bg-hover px-1 py-px text-[10px] font-bold uppercase tracking-wide">General</span>}
+      {showPlayer && thread.community && (
+        <Link href={`/c/${thread.community.slug}`} className="rounded bg-accent-soft px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-accent hover:underline" title={thread.community.name}>
+          c/{thread.community.slug}
+        </Link>
+      )}
+      {showPlayer && thread.players.length === 0 && thread.teams.length === 0 && !thread.community && !thread.isSystemSeeded && <span className="rounded bg-hover px-1 py-px text-[10px] font-bold uppercase tracking-wide">General</span>}
       {thread.pinnedAt && (
         <span title="Pinned to the author's profile" className="rounded bg-accent-soft px-1 py-px text-[10px] font-bold uppercase tracking-wide text-accent">
           📌 Pinned

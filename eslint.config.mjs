@@ -13,6 +13,22 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
   ]),
+  // Raw SQL only through Prisma's tagged-template form, which parameterizes everything.
+  // The *Unsafe variants take a string and are the one place injection could come back
+  // (DESIGN_NOTES §12). The generated client is ignored above; this covers our code.
+  {
+    files: ["src/**/*.{ts,tsx}", "scripts/**/*.ts"],
+    ignores: ["src/generated/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[property.name=/Raw(Unsafe)$/]",
+          message: "Use prisma.$queryRaw`…` / $executeRaw`…` (parameterized), never the Unsafe variants — see DESIGN_NOTES §12.",
+        },
+      ],
+    },
+  },
 ]);
 
 export default eslintConfig;

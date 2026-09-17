@@ -9,7 +9,7 @@ export type RosterToggleResult =
   | { ok: true; onRoster: boolean; rosterSize: number }
   | { ok: false; error: "unauthorized" | "not_found" | "full" };
 
-/** Add the player to my team if absent, remove if present. */
+/** Add the player to my players if absent, remove if present. */
 export async function toggleRosterPlayer(playerId: string): Promise<RosterToggleResult> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "unauthorized" };

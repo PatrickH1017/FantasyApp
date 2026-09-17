@@ -47,7 +47,7 @@ const CODE_STATUS: Record<string, [number, string]> = {
   not_found: [404, "Not found."],
   invalid: [400, "Invalid input."],
   self: [400, "You can't do that to your own account."],
-  full: [409, "Your team is full."],
+  full: [409, "Your list of players is full."],
 };
 
 /** The moderation actions return human messages; these particular ones mean "not allowed". */

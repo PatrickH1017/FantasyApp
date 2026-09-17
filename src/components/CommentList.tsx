@@ -5,6 +5,7 @@
 // the list in place and survive without JavaScript.
 
 import Link from "next/link";
+import { MentionText } from "@/components/MentionText";
 import { useState } from "react";
 import { CommentForm } from "@/components/CommentForm";
 import { DeleteButton, RoleBadge, UserBadges } from "@/components/ModerationControls";
@@ -175,7 +176,9 @@ function Comment({
             </>
           )}
         </div>
-        <div className="whitespace-pre-wrap text-[15px] leading-relaxed">{comment.body}</div>
+        <div className="whitespace-pre-wrap text-[15px] leading-relaxed">
+          <MentionText text={comment.body} mentions={comment.mentions} />
+        </div>
         {replying && (
           <div className="mt-2">
             <CommentForm

@@ -161,6 +161,24 @@ export type PlayoffPairing = { round: number; homeSeed: number; awaySeed: number
  * the biggest supported size that fits (a 4-franchise league set to 6-team playoffs
  * plays a 4-team bracket). Null when there aren't even four teams.
  */
+/**
+ * Games behind the leader, the baseball way: ((leader W − W) + (L − leader L)) / 2, with a
+ * tie counting as half a win and half a loss. "—" for the leader is the caller's label;
+ * this returns 0 for them. Pure; tested.
+ */
+export function gamesBehind(leader: { wins: number; losses: number; ties: number }, team: { wins: number; losses: number; ties: number }): number {
+  const lw = leader.wins + leader.ties / 2;
+  const ll = leader.losses + leader.ties / 2;
+  const w = team.wins + team.ties / 2;
+  const l = team.losses + team.ties / 2;
+  return Math.max(0, Math.round(((lw - w + (l - ll)) / 2) * 10) / 10);
+}
+
+/** "—" for the leader, "1", "1.5", "2" for the rest. */
+export function formatGamesBehind(gb: number): string {
+  return gb === 0 ? "—" : Number.isInteger(gb) ? String(gb) : gb.toFixed(1);
+}
+
 export function effectivePlayoffTeams(playoffTeams: number, teamCount: number): 4 | 6 | 8 | null {
   return ([8, 6, 4] as const).find((n) => n <= playoffTeams && n <= teamCount) ?? null;
 }

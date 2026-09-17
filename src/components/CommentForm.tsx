@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
+import { MentionTextarea } from "@/components/MentionTextarea";
 import { createComment, type CommentFormState } from "@/lib/actions/comments";
 import { COMMENT_BODY_MAX } from "@/lib/validation";
 
@@ -47,13 +48,13 @@ export function CommentForm({ threadId, threadPath, isSignedIn, parentId = null,
         if (el && state.submitted > 0) onPosted?.();
       }}
     >
-      <textarea
+      <MentionTextarea
         name="body"
         rows={3}
         required
         maxLength={COMMENT_BODY_MAX}
         defaultValue={state.values?.body}
-        placeholder={placeholder ?? "Add a comment"}
+        placeholder={placeholder ?? "Add a comment — @ to mention someone"}
         className="w-full resize-y rounded-lg border border-edge bg-card px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent"
       />
       {state.error && (

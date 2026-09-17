@@ -18,11 +18,11 @@ type Props = {
 };
 
 /**
- * Homepage "Your team": the chips are filters, not links. Tap a player to see just their
+ * Homepage "Your players" (the watchlist, DESIGN_NOTES §4/§11): the chips are filters, not links. Tap a player to see just their
  * posts, tap again to clear, tap several to see the union. Everything is client-side
  * over a payload fetched once, so it's instant.
  */
-export function TeamFeed({ roster, threads, limit = 8, viewer = null }: Props) {
+export function PlayersFeed({ roster, threads, limit = 8, viewer = null }: Props) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
 
   const visible = useMemo(() => {
@@ -48,7 +48,7 @@ export function TeamFeed({ roster, threads, limit = 8, viewer = null }: Props) {
       <div
         className="scroll-strip -mx-4 flex gap-2 overflow-x-auto px-4 pb-2"
         role="group"
-        aria-label="Filter your team's posts by player"
+        aria-label="Filter your players' posts by player"
       >
         <button
           type="button"
@@ -92,7 +92,7 @@ export function TeamFeed({ roster, threads, limit = 8, viewer = null }: Props) {
 
       <p className="mb-2 mt-1 text-xs text-muted" aria-live="polite">
         {selected.size === 0
-          ? "Latest from everyone on your team"
+          ? "Latest from all your players"
           : `Latest from ${selectedPlayers.map((p) => p.name).join(", ")}`}
         {selected.size > 0 && (
           <>

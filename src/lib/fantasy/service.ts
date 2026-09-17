@@ -763,13 +763,18 @@ export async function executeTrade(
  * line honest enough to compute it from yet — and only for a team that actually won, so
  * the award means what it says. The player has to have finished the season on that roster.
  */
+/**
+ * A team's season MVP — the player its manager thought carried them. Any team's season,
+ * champion or not (DESIGN_NOTES §11); still a human pick from the final roster, never
+ * computed from stats. Who may pick is the action's business (the team's own manager, or
+ * the commissioner); this only checks the roster.
+ */
 export async function setSeasonMvp(teamSeasonId: string, playerId: string | null): Promise<ServiceResult> {
   const team = await prisma.fantasyTeamSeason.findUnique({
     where: { id: teamSeasonId },
-    select: { isChampion: true, roster: { select: { playerId: true } } },
+    select: { roster: { select: { playerId: true } } },
   });
   if (!team) return { ok: false, error: "Team not found." };
-  if (!team.isChampion) return { ok: false, error: "Only the champion gets an MVP." };
   if (playerId !== null && !team.roster.some((r) => r.playerId === playerId)) {
     return { ok: false, error: "That player didn't finish the season on this roster." };
   }

@@ -14,7 +14,7 @@ type Props = {
 };
 
 /**
- * "+ Add" / "✓ On team" for the free watchlist roster (Decision §4), usable inside a list
+ * "+ Add" / "✓ Added" for the free watchlist — "your players" (Decision §4) — usable inside a list
  * row: optimistic, toggles in place, and never navigates on success — the point of having
  * it in search results is skipping the trip to the profile (DESIGN_NOTES §11). Signed-out
  * visitors are sent to sign in, the same fallback RosterButton has. A full team shows
@@ -58,8 +58,8 @@ export function RosterToggle({ playerId, onRoster, isSignedIn, size = "sm" }: Pr
       onClick={click}
       disabled={pending}
       aria-pressed={state}
-      aria-label={state ? "Remove from my team" : "Add to my team"}
-      title={full ? `Your team is full (${ROSTER_MAX} players). Drop someone first.` : state ? "On my team — click to remove" : "Add to my team"}
+      aria-label={state ? "Remove from my players" : "Add to my players"}
+      title={full ? `Your list is full (${ROSTER_MAX} players). Drop someone first.` : state ? "One of your players — click to remove" : "Add to my players"}
       className={`shrink-0 whitespace-nowrap rounded-full border font-medium transition-colors disabled:opacity-60 ${pad} ${
         full
           ? "border-danger text-danger"
@@ -68,7 +68,7 @@ export function RosterToggle({ playerId, onRoster, isSignedIn, size = "sm" }: Pr
             : "border-edge bg-card text-fg hover:border-accent"
       }`}
     >
-      {full ? "Full" : state ? "✓ On team" : "+ Add"}
+      {full ? "Full" : state ? "✓ Added" : "+ Add"}
     </button>
   );
 }

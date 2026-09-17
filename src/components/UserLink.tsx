@@ -30,6 +30,7 @@ type Preview = {
   displayBadge: string | null;
   avatarUrl: string | null;
   bannerUrl: string | null;
+  bannerFocus?: number;
   bio: string | null;
   aura: number;
   threadCount: number;
@@ -157,7 +158,7 @@ function HoverCardBody({ preview }: { preview: Preview }) {
   const name = preview.displayName ?? preview.username;
   return (
     <div>
-      <ProfileBanner url={preview.bannerUrl} className="h-16 rounded-none" />
+      <ProfileBanner url={preview.bannerUrl} focus={preview.bannerFocus} className="h-16 rounded-none" />
       <div className="px-4 pb-4">
         <div className="-mt-6 mb-2">
           <span className="inline-block rounded-full ring-4 ring-card">

@@ -1,4 +1,4 @@
-// Read-side queries for "my team" rosters.
+// Read-side queries for "my players" — the watchlist roster (RosterEntry).
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";

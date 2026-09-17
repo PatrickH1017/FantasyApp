@@ -53,9 +53,17 @@ export function RosterPanel({ tab, onClose }: { tab: RailTab; onClose?: () => vo
       <header className="flex items-start gap-2 border-b border-edge px-3 py-2.5">
         <TeamBadge team={tab} size={32} />
         <div className="min-w-0 flex-1">
-          <Link href={roster?.href ?? `/fantasy/${tab.league.id}`} className="block truncate text-sm font-semibold hover:underline">
-            {tab.name}
-          </Link>
+          <div className="flex items-baseline gap-2">
+            <Link href={roster?.href ?? `/fantasy/${tab.league.id}`} className="min-w-0 truncate text-sm font-semibold hover:underline">
+              {tab.name}
+            </Link>
+            {tab.record && (
+              <span className="shrink-0 text-xs font-semibold tabular-nums text-muted" title="This season's record">
+                {tab.record.wins}-{tab.record.losses}
+                {tab.record.ties > 0 ? `-${tab.record.ties}` : ""}
+              </span>
+            )}
+          </div>
           <div className="truncate text-xs text-muted">
             {tab.league.name}
             {roster && ` · Week ${roster.week}`}
@@ -89,6 +97,25 @@ export function RosterPanel({ tab, onClose }: { tab: RailTab; onClose?: () => vo
                 </ul>
               </>
             )}
+            {/* The league around the team (DESIGN_NOTES §11): its pages. Members, polls and settings are on the Hub's right-rail panel. */}
+            <div className="border-t border-edge bg-hover/40 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
+              {roster.league.name}
+            </div>
+            <div className="flex flex-wrap gap-1 px-3 py-2">
+              {(
+                [
+                  ["Hub", `/fantasy/${roster.league.id}`],
+                  ["Standings", `/fantasy/${roster.league.id}/${roster.league.year}`],
+                  ["Scoreboard", `/fantasy/${roster.league.id}/${roster.league.year}/scoreboard`],
+                  ["Trades", `/fantasy/${roster.league.id}/${roster.league.year}/trades`],
+                  ["Settings", `/fantasy/${roster.league.id}/settings`],
+                ] as const
+              ).map(([label, href]) => (
+                <Link key={label} href={href} className="rounded-full border border-edge px-2 py-0.5 text-[11px] font-medium text-muted hover:border-accent hover:text-fg">
+                  {label}
+                </Link>
+              ))}
+            </div>
             <p className="px-3 py-3 text-[11px] leading-snug text-muted">
               Points are live once a game kicks off and final after it. The projection slot stays &ldquo;—&rdquo; until a projections feed exists (DESIGN_NOTES §9).
               {roster.simulated && " Some numbers here are simulated."}

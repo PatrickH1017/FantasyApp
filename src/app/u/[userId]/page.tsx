@@ -16,6 +16,7 @@ import { RelativeTime } from "@/components/RelativeTime";
 import { RosterEditor } from "@/components/RosterEditor";
 import { RosterList } from "@/components/RosterList";
 import { TeamLogo } from "@/components/TeamLogo";
+import { MentionText } from "@/components/MentionText";
 import { ThreadList } from "@/components/ThreadList";
 import { getCurrentUser } from "@/lib/auth";
 import { plural } from "@/lib/format";
@@ -39,7 +40,10 @@ import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 
-const tabSchema = z.enum(["threads", "moments", "team", "comments", "followers", "following"]).catch("threads");
+// "players", formerly "team" (DESIGN_NOTES §11): the watchlist, not a fantasy team. The old
+// value is still accepted so a bookmarked ?tab=team keeps working.
+const tabSchema = z.enum(["threads", "moments", "players", "comments", "followers", "following"]).catch("threads");
+const legacyTab = (value: string | undefined) => (value === "team" ? "players" : value);
 type Tab = z.infer<typeof tabSchema>;
 
 type Props = {
@@ -56,7 +60,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ProfilePage({ params, searchParams }: Props) {
   const { userId } = await params;
-  const tab = tabSchema.parse((await searchParams).tab);
+  const tab = tabSchema.parse(legacyTab((await searchParams).tab));
 
   const viewer = await getCurrentUser();
   const profile = await getUserProfile(userId, viewer?.id ?? null);
@@ -70,7 +74,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
   const tabs: { value: Tab; label: string; count: number }[] = [
     { value: "threads", label: "Threads", count: profile.threadCount },
     { value: "moments", label: "Moments", count: profile.momentCount },
-    { value: "team", label: "Team", count: profile.rosterCount },
+    { value: "players", label: "Players", count: profile.rosterCount },
     { value: "comments", label: "Comments", count: profile.commentCount },
     { value: "followers", label: "Followers", count: profile.followerCount },
     { value: "following", label: "Following", count: profile.followingCount },
@@ -78,7 +82,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
-      <ProfileBanner url={profile.bannerUrl} className="mb-4 h-32 sm:h-40" />
+      <ProfileBanner url={profile.bannerUrl} focus={profile.bannerFocus} className="mb-4 h-32 sm:h-40" />
       <header className="mb-5 flex items-start gap-4">
         <PlayerAvatar name={profile.displayName ?? profile.username} photoUrl={profile.avatarUrl} size={72} />
         <div className="min-w-0 flex-1">
@@ -147,6 +151,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
             displayName={profile.displayName}
             avatarUrl={profile.avatarUrl}
             bannerUrl={profile.bannerUrl}
+            bannerFocus={profile.bannerFocus}
             bio={profile.bio}
           />
           <AccountCard user={viewer} />
@@ -182,8 +187,8 @@ export default async function ProfilePage({ params, searchParams }: Props) {
           name={profile.username}
         />
       )}
-      {tab === "team" && (
-        <TeamTab
+      {tab === "players" && (
+        <PlayersTab
           userId={userId}
           name={profile.username}
           isOwner={profile.isViewer}
@@ -231,7 +236,7 @@ async function ThreadsTab({
   );
 }
 
-async function TeamTab({
+async function PlayersTab({
   userId,
   name,
   isOwner,
@@ -243,7 +248,7 @@ async function TeamTab({
   isPublic: boolean;
 }) {
   if (isOwner) {
-    const [players, roster, teamRules] = await Promise.all([
+    const [players, roster, rosterRules] = await Promise.all([
       listPlayers(),
       getRoster(userId),
       listNotificationRules(userId, null),
@@ -252,8 +257,8 @@ async function TeamTab({
       <div className="space-y-5">
         <AlertSettings
           playerId={null}
-          subject="everyone on my team"
-          rules={teamRules}
+          subject="all my players"
+          rules={rosterRules}
           isSignedIn
           defaultOpen
         />
@@ -268,7 +273,7 @@ async function TeamTab({
   if (!isPublic) {
     return (
       <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
-        {name} keeps their team private.
+        {name} keeps their players private.
       </p>
     );
   }
@@ -276,7 +281,7 @@ async function TeamTab({
   if (roster.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-edge px-4 py-8 text-center text-sm text-muted">
-        {name} hasn&apos;t built a team yet.
+        {name} hasn&apos;t added any players yet.
       </p>
     );
   }
@@ -312,7 +317,9 @@ async function CommentsTab({ userId, name }: { userId: string; name: string }) {
             <span aria-hidden="true">·</span>
             <RelativeTime date={c.createdAt} />
           </div>
-          <div className="line-clamp-3 whitespace-pre-wrap text-[15px] leading-relaxed">{c.body}</div>
+          <div className="line-clamp-3 whitespace-pre-wrap text-[15px] leading-relaxed">
+            <MentionText text={c.body} mentions={c.mentions} />
+          </div>
         </li>
       ))}
     </ul>

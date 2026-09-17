@@ -1,8 +1,8 @@
 "use client";
 
-// The championship MVP: a line on the champion's page, and — for the commissioner — the
-// pick itself. There is no stat line honest enough to compute this from yet, so it's a
-// human's call, made once, after the confetti.
+// A team's season MVP: a line on the team's page, and — for its manager (or the
+// commissioner) — the pick itself. Every team's season gets one, not just the champion's
+// (DESIGN_NOTES §11). It is a human's call about who carried the team, not a stat line.
 
 import { useState } from "react";
 import { useAction } from "@/components/fantasy/use-action";
@@ -17,12 +17,15 @@ export function SeasonMvpPicker({
   teamSeasonId,
   mvp,
   roster,
+  champion = false,
 }: {
   leagueId: string;
   year: number;
   teamSeasonId: string;
   mvp: RosterPlayer | null;
   roster: RosterPlayer[];
+  /** The champion's is the Championship MVP; everyone else's is the Season MVP. */
+  champion?: boolean;
 }) {
   const [chosen, setChosen] = useState(mvp?.id ?? "");
   const [done, setDone] = useState<string | null>(null);
@@ -42,7 +45,7 @@ export function SeasonMvpPicker({
   return (
     <div className="mt-3 rounded-xl border border-dashed border-accent bg-card p-3">
       <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
-        Championship MVP
+        {champion ? "Championship MVP" : "Season MVP"}
         <select
           value={chosen}
           disabled={pending}
@@ -58,7 +61,7 @@ export function SeasonMvpPicker({
         </select>
       </label>
       <p className="mt-1 text-[11px] text-muted">
-        Your call — it shows on the league&apos;s champions line for good. Only players who finished the season on this roster are listed.
+        Your call — the player who carried this team. It shows in the franchise&apos;s history for good. Only players who finished the season on this roster are listed.
       </p>
       {done && <p className="mt-1 text-xs text-accent">{done}</p>}
       {error && (

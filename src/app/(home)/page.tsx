@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { PlayerList } from "@/components/PlayerList";
-import { TeamFeed } from "@/components/TeamFeed";
+import { PlayersFeed } from "@/components/PlayersFeed";
 import { NewMomentForm } from "@/components/NewMomentForm";
 import { NewThreadForm } from "@/components/NewThreadForm";
 import { SortMenu, type SortOption } from "@/components/SortMenu";
@@ -11,6 +11,7 @@ import { TrendingStrip } from "@/components/TrendingStrip";
 import { getCurrentUser } from "@/lib/auth";
 import { listPlayers } from "@/lib/queries/players";
 import { getTrendingPlayers } from "@/lib/queries/trending";
+import { listStaffPins } from "@/lib/queries/pins";
 import { getCurrentSeason } from "@/lib/queries/league-winner";
 import { hasPublicMatchups, listTopMatchups } from "@/lib/queries/fantasy";
 import { getRoster, listRosterFeedPerPlayer } from "@/lib/queries/roster";
@@ -72,7 +73,7 @@ export default async function HomePage({ searchParams }: Props) {
   const momentsTab = homeMomentsTabSchema.parse(sp.m);
   const user = await getCurrentUser();
   const viewer = user ? { id: user.id, role: user.role } : null;
-  const [trending, players, followingFeed, roster, rosterFeed, topThreads, season, showMatches, matchups] = await Promise.all([
+  const [trending, players, followingFeed, roster, rosterFeed, topThreads, season, showMatches, matchups, pinned] = await Promise.all([
     getTrendingPlayers(8),
     listPlayers(),
     user && postsTab === "following" ? listFollowingFeed(user.id, 15) : Promise.resolve([]),
@@ -89,7 +90,10 @@ export default async function HomePage({ searchParams }: Props) {
     // The "Top matches" tab only exists once a public fantasy league has played a game.
     hasPublicMatchups(),
     postsTab === "matches" ? listTopMatchups(user?.id ?? null, 10) : Promise.resolve([]),
+    // Staff pins for the homepage (DESIGN_NOTES §11): shown above the tabs on the Threads feed.
+    feed === "threads" ? listStaffPins({ kind: "home" }, user?.id ?? null) : Promise.resolve([]),
   ]);
+  const pinnedIds = new Set(pinned.map((t) => t.id));
   const moments =
     feed === "moments"
       ? await listMoments({
@@ -104,7 +108,7 @@ export default async function HomePage({ searchParams }: Props) {
   // Following is a signed-in idea: a visitor follows nobody, so the tab shouldn't exist
   // for them at all rather than sit there empty.
   const followingTab = user !== null;
-  const threads = postsTab === "following" ? followingFeed : topThreads;
+  const threads = (postsTab === "following" ? followingFeed : topThreads).filter((t) => !pinnedIds.has(t.id));
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
@@ -169,6 +173,12 @@ export default async function HomePage({ searchParams }: Props) {
           />
         ) : (
           <>
+            {pinned.length > 0 && (
+              <section className="mb-4">
+                <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">📌 Pinned by staff</h3>
+                <ThreadList threads={pinned} isSignedIn={Boolean(user)} showPlayer viewer={viewer} pinScope={{ kind: "home" }} />
+              </section>
+            )}
             <div className="mb-2 flex items-end justify-between gap-2 border-b border-edge">
               <nav className="scroll-hidden hidden gap-3 overflow-x-auto sm:flex sm:gap-4" aria-label="Posts">
                 {threadTabs(topWindow, followingTab, matchesTab).map((t) => (
@@ -232,6 +242,7 @@ export default async function HomePage({ searchParams }: Props) {
                 isSignedIn={Boolean(user)}
                 showPlayer
                 viewer={viewer}
+                pinScope={{ kind: "home" }}
                 emptyMessage={
                   postsTab === "news"
                     ? "No official updates yet — the news bot posts them as they happen."
@@ -250,20 +261,22 @@ export default async function HomePage({ searchParams }: Props) {
       {user && (
         <section className="mb-8">
           <div className="mb-2 flex items-baseline justify-between">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Your team</h2>
-            <Link href={`/u/${user.id}?tab=team`} className="text-xs text-muted hover:underline">
-              {roster.length > 0 ? "edit team" : "build your team"}
+            {/* "Your players", not "Your team" (DESIGN_NOTES §11): this is the flat watchlist of
+                players you care about — the rail is where a fantasy *team* lives. */}
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Your players</h2>
+            <Link href={`/u/${user.id}?tab=players`} className="text-xs text-muted hover:underline">
+              {roster.length > 0 ? "edit players" : "add players"}
             </Link>
           </div>
           {roster.length === 0 ? (
             <Link
-              href={`/u/${user.id}?tab=team`}
+              href={`/u/${user.id}?tab=players`}
               className="block rounded-xl border border-dashed border-edge px-4 py-5 text-center text-sm text-muted transition-colors hover:border-accent hover:text-fg"
             >
               Add the players you&apos;ve got and their injury news and buzz show up here.
             </Link>
           ) : (
-            <TeamFeed roster={roster} threads={rosterFeed} viewer={viewer} />
+            <PlayersFeed roster={roster} threads={rosterFeed} viewer={viewer} />
           )}
         </section>
       )}

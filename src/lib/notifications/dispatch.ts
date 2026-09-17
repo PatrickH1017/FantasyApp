@@ -5,13 +5,13 @@
 // inbox — email, push — would be a consumer of the rows this writes, not a change here.
 //
 // Matching: a rule matches an event about player P when rule.playerId === P, or when the
-// rule is a whole-team rule (playerId null) and P is on that user's roster right now.
+// rule is an all-my-players rule (playerId null) and P is on that user's roster right now.
 // dedupeKey = "<type>:<threadId>:<userId>" so a user gets an event once no matter how
 // many of their rules matched it.
 
 import { prisma } from "@/lib/prisma";
 import type { NotificationRuleType, Prisma } from "@/generated/prisma/client";
-import type { RuleType } from "@/lib/notifications/rules";
+import type { NotificationType, RuleType } from "@/lib/notifications/rules";
 import { plural } from "@/lib/format";
 import { threadPath } from "@/lib/thread-path";
 
@@ -55,18 +55,45 @@ async function matchingUserIds(
   return [...new Set(rules.map((r) => r.userId))];
 }
 
-async function deliver(type: RuleType, threadId: string, userIds: string[], draft: Draft): Promise<number> {
+async function deliver(type: NotificationType, targetId: string, userIds: string[], draft: Draft): Promise<number> {
   if (userIds.length === 0) return 0;
   const res = await prisma.notification.createMany({
     data: userIds.map((userId) => ({
       ...draft,
       type,
       userId,
-      dedupeKey: `${type}:${threadId}:${userId}`,
+      dedupeKey: `${type}:${targetId}:${userId}`,
     })),
     skipDuplicates: true,
   });
   return res.count;
+}
+
+/**
+ * "@you" in a post or comment (DESIGN_NOTES §11). Not rule-matched: the people named get
+ * it whatever their alert settings say, minus the author naming themselves. The dedupe
+ * target is the comment (or thread) id, so two comments in one thread can each mention you.
+ */
+export async function notifyMentions(event: {
+  /** The mentioned accounts' ids, already resolved and capped at write time. */
+  userIds: string[];
+  authorId: string | null;
+  authorName: string;
+  thread: { id: string; playerId: string | null; kind?: "THREAD" | "MOMENT" };
+  /** The comment that carries the mention, if it was a comment. */
+  commentId?: string | null;
+  /** What was said — the row's second line. */
+  excerpt: string;
+}): Promise<number> {
+  const userIds = event.userIds.filter((id) => id !== event.authorId);
+  const where = event.commentId ? "a comment" : event.thread.kind === "MOMENT" ? "a moment" : "a thread";
+  return deliver("MENTION", event.commentId ?? event.thread.id, userIds, {
+    threadId: event.thread.id,
+    playerId: event.thread.playerId,
+    url: event.commentId ? `${threadPath(event.thread)}#comments` : threadPath(event.thread),
+    title: `${event.authorName} mentioned you in ${where}`,
+    body: event.excerpt.length > 140 ? `${event.excerpt.slice(0, 139)}…` : event.excerpt,
+  });
 }
 
 /** Everyone with a matching rule for any of the thread's players, once each. */

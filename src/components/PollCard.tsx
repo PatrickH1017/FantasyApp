@@ -6,17 +6,39 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { votePoll } from "@/lib/actions/polls";
-import type { PollView } from "@/lib/queries/threads";
+import { UserAvatar } from "@/components/UserAvatar";
+import { UserLink } from "@/components/UserLink";
+import { revealPollVoters, votePoll } from "@/lib/actions/polls";
+import type { PollView, PollVoters } from "@/lib/queries/threads";
 
-type Props = { poll: PollView; isSignedIn: boolean; compact?: boolean };
+type Props = {
+  poll: PollView;
+  isSignedIn: boolean;
+  compact?: boolean;
+  /** Staff: offers the per-voter breakdown (DESIGN_NOTES §11). The action checks the role again. */
+  canReveal?: boolean;
+};
 
-export function PollCard({ poll: initial, isSignedIn, compact = false }: Props) {
+export function PollCard({ poll: initial, isSignedIn, compact = false, canReveal = false }: Props) {
   const [poll, setPoll] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [voters, setVoters] = useState<PollVoters | null>(null);
+  const [revealing, startReveal] = useTransition();
   const router = useRouter();
   const pathname = usePathname();
+
+  function reveal() {
+    if (voters) {
+      setVoters(null);
+      return;
+    }
+    startReveal(async () => {
+      const result = await revealPollVoters(poll.id);
+      if (result.ok) setVoters(result.voters);
+      else setError(result.error);
+    });
+  }
 
   function vote(optionId: string) {
     if (!isSignedIn) {
@@ -90,6 +112,33 @@ export function PollCard({ poll: initial, isSignedIn, compact = false }: Props) 
         </p>
       )}
       {!compact && !isSignedIn && <p className="mt-1 text-xs text-muted">Sign in to vote.</p>}
+      {canReveal && !compact && (
+        <div className="mt-2">
+          <button type="button" onClick={reveal} disabled={revealing} className="text-xs text-muted underline-offset-2 hover:text-fg hover:underline disabled:opacity-60">
+            {voters ? "Hide who voted" : revealing ? "Loading…" : "🛠 Who voted (staff only)"}
+          </button>
+          {voters && (
+            <ul className="mt-1.5 space-y-1.5 rounded-lg border border-edge bg-hover/40 p-2 text-xs">
+              {voters.options.map((o) => (
+                <li key={o.id}>
+                  <span className="font-medium">{o.label}</span>
+                  <span className="text-muted"> · {o.voters.length}</span>
+                  {o.voters.length > 0 && (
+                    <span className="ml-1 inline-flex flex-wrap gap-x-2 gap-y-1">
+                      {o.voters.map((v) => (
+                        <UserLink key={v.id} userId={v.id} className="inline-flex items-center gap-1 text-fg hover:underline">
+                          <UserAvatar name={v.username} avatarUrl={v.avatarUrl} size={14} />
+                          {v.username}
+                        </UserLink>
+                      ))}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -111,7 +111,7 @@ export function SearchBox() {
                 <Row
                   key={p.id}
                   onSelect={() => go(`/players/${p.id}`)}
-                  // Add to / drop from "my team" right here, without the trip to the page
+                  // Add to / drop from "my players" right here, without the trip to the page
                   // (DESIGN_NOTES §11). The row itself still opens the profile.
                   aside={<RosterToggle playerId={p.id} onRoster={p.onRoster} isSignedIn={results.signedIn} size="sm" />}
                 >

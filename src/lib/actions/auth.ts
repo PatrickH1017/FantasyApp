@@ -102,10 +102,11 @@ export async function updateProfile(_prev: AccountFormState, formData: FormData)
     displayName: String(formData.get("displayName") ?? ""),
     avatarUrl: String(formData.get("avatarUrl") ?? ""),
     bannerUrl: String(formData.get("bannerUrl") ?? ""),
+    bannerFocus: formData.get("bannerFocus") ?? 50,
     bio: String(formData.get("bio") ?? ""),
   });
   if (!parsed.success) return { error: firstIssueMessage(parsed.error) };
-  const { username, displayName, avatarUrl, bannerUrl, bio } = parsed.data;
+  const { username, displayName, avatarUrl, bannerUrl, bannerFocus, bio } = parsed.data;
 
   const screening = screenFields(username, displayName, bio);
   if (screening.action === "block") {
@@ -126,6 +127,7 @@ ${bio}`, authorId: user.id, path: `/u/${user.id}` })
         displayName: displayName || null,
         avatarUrl: avatarUrl || null,
         bannerUrl: bannerUrl || null,
+        bannerFocus,
         bio: bio || null,
       },
     });

@@ -9,11 +9,11 @@ import { plural } from "@/lib/format";
 
 type Props = {
   players: PlayerSummary[];
-  /** Ids of players on the viewer's team — shown with a star and filterable via "My team". */
+  /** Ids of the viewer's players — shown with a star and filterable via "My players". */
   rosteredIds?: string[];
 };
 
-/** Sentinel for the "★ My team" chip, which shares the position filter state. */
+/** Sentinel for the "★ My players" chip, which shares the position filter state. */
 const MY_TEAM = "__mine__";
 
 /**
@@ -106,7 +106,7 @@ export function PlayerList({ players, rosteredIds = [] }: Props) {
           </FilterChip>
           {rostered.size > 0 && (
             <FilterChip active={position === MY_TEAM} onClick={() => pick(MY_TEAM)}>
-              ★ My team
+              ★ My players
             </FilterChip>
           )}
           {POSITIONS.map((pos) => (
@@ -134,7 +134,7 @@ export function PlayerList({ players, rosteredIds = [] }: Props) {
                 <div className="flex items-center gap-2">
                   <span className="truncate font-medium">{p.name}</span>
                   {rostered.has(p.id) && (
-                    <span className="text-accent" title="On your team" aria-label="On your team">
+                    <span className="text-accent" title="One of your players" aria-label="One of your players">
                       ★
                     </span>
                   )}

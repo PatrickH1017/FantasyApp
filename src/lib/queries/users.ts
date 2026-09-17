@@ -6,6 +6,7 @@ import { threadSelect, toSummary, type ThreadSummary } from "@/lib/queries/threa
 import { resolveRole } from "@/lib/auth";
 import type { Role } from "@/lib/permissions";
 import { MAX_PINNED_THREADS } from "@/lib/validation";
+import type { MentionRef } from "@/lib/mentions";
 
 export type UserProfile = {
   id: string;
@@ -21,6 +22,8 @@ export type UserProfile = {
   avatarUrl: string | null;
   /** Wide picture across the top of the profile and hover card, or null for the plain strip. */
   bannerUrl: string | null;
+  /** Vertical focus of the banner, 0–100 (DESIGN_NOTES §11). */
+  bannerFocus: number;
   bio: string | null;
   /** Set while the account is suspended (shown to moderators; the user reads as signed out). */
   bannedAt: Date | null;
@@ -56,6 +59,7 @@ export async function getUserProfile(
         badges: { select: { badge: true, label: true, awardedAt: true }, orderBy: { awardedAt: "desc" } },
         avatarUrl: true,
         bannerUrl: true,
+        bannerFocus: true,
         bio: true,
         displayBadge: true,
         bannedAt: true,
@@ -91,6 +95,7 @@ export async function getUserProfile(
     badges: user.badges,
     avatarUrl: user.avatarUrl,
     bannerUrl: user.bannerUrl,
+    bannerFocus: user.bannerFocus,
     bio: user.bio,
     displayBadge: user.displayBadge,
     bannedAt: user.bannedAt,
@@ -136,12 +141,13 @@ export async function listUserThreads(
 export type UserComment = {
   id: string;
   body: string;
+  mentions: MentionRef[];
   createdAt: Date;
   thread: { id: string; title: string; playerId: string | null; player: { name: string } | null };
 };
 
 export async function listUserComments(userId: string, limit = 50): Promise<UserComment[]> {
-  return prisma.comment.findMany({
+  const rows = await prisma.comment.findMany({
     where: { authorId: userId },
     orderBy: { createdAt: "desc" },
     take: limit,
@@ -149,11 +155,13 @@ export async function listUserComments(userId: string, limit = 50): Promise<User
       id: true,
       body: true,
       createdAt: true,
+      mentions: { select: { userId: true, handle: true, user: { select: { username: true } } } },
       thread: {
         select: { id: true, title: true, playerId: true, player: { select: { name: true } } },
       },
     },
   });
+  return rows.map((c) => ({ ...c, mentions: c.mentions.map((m) => ({ userId: m.userId, handle: m.handle, username: m.user.username })) }));
 }
 
 /** Latest threads by people the viewer follows — the reason following exists. */

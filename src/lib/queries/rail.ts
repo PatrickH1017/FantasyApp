@@ -18,6 +18,8 @@ export type RailTab = {
   logoColor: string | null;
   league: { id: string; name: string };
   year: number;
+  /** The team's season record, for the panel header (DESIGN_NOTES §11). Null in an imported season. */
+  record: { wins: number; losses: number; ties: number } | null;
 };
 
 /**
@@ -32,6 +34,9 @@ export async function listRailTabs(userId: string): Promise<RailTab[]> {
     select: {
       id: true,
       name: true,
+      wins: true,
+      losses: true,
+      ties: true,
       team: { select: { logo: true, logoColor: true } },
       leagueSeason: { select: { year: true, league: { select: { id: true, name: true } } } },
     },
@@ -44,6 +49,7 @@ export async function listRailTabs(userId: string): Promise<RailTab[]> {
     logoColor: r.team.logoColor,
     league: r.leagueSeason.league,
     year: r.leagueSeason.year,
+    record: r.wins === null || r.losses === null ? null : { wins: r.wins, losses: r.losses, ties: r.ties ?? 0 },
   }));
 }
 
@@ -76,6 +82,13 @@ export type RailRoster = {
   /** Any of the numbers come from the simulator or a scrambled trial feed. */
   simulated: boolean;
   href: string;
+  /** The league around the team (DESIGN_NOTES §11): who else is in it, and where its pages are. */
+  league: {
+    id: string;
+    name: string;
+    year: number;
+    members: { teamSeasonId: string; name: string; logo: string | null; logoColor: string | null; owner: string | null; record: string; isViewer: boolean }[];
+  };
 };
 
 /**
@@ -87,7 +100,22 @@ export async function getRailRoster(teamSeasonId: string, viewer: Actor): Promis
   if (!viewer) return null;
   const team = await prisma.fantasyTeamSeason.findUnique({
     where: { id: teamSeasonId },
-    select: { id: true, leagueSeasonId: true, team: { select: { ownerId: true } }, leagueSeason: { select: { year: true, leagueId: true } } },
+    select: {
+      id: true,
+      leagueSeasonId: true,
+      team: { select: { ownerId: true } },
+      leagueSeason: {
+        select: {
+          year: true,
+          leagueId: true,
+          league: { select: { name: true } },
+          teamSeasons: {
+            orderBy: [{ wins: "desc" }, { pointsFor: "desc" }, { name: "asc" }],
+            select: { id: true, name: true, wins: true, losses: true, ties: true, team: { select: { logo: true, logoColor: true, ownerId: true, owner: { select: { username: true } } } } },
+          },
+        },
+      },
+    },
   });
   if (!team) return null;
   if (team.team.ownerId !== viewer.id && !canModerate(viewer)) return null;
@@ -127,5 +155,19 @@ export async function getRailRoster(teamSeasonId: string, viewer: Actor): Promis
     starters: starters.length,
     simulated: lineup.entries.some((e) => e.stat?.simulated),
     href: `/fantasy/${team.leagueSeason.leagueId}/${team.leagueSeason.year}/teams/${teamSeasonId}`,
+    league: {
+      id: team.leagueSeason.leagueId,
+      name: team.leagueSeason.league.name,
+      year: team.leagueSeason.year,
+      members: team.leagueSeason.teamSeasons.map((t) => ({
+        teamSeasonId: t.id,
+        name: t.name,
+        logo: t.team.logo,
+        logoColor: t.team.logoColor,
+        owner: t.team.owner?.username ?? null,
+        record: t.wins === null || t.losses === null ? "—" : `${t.wins}-${t.losses}${t.ties ? `-${t.ties}` : ""}`,
+        isViewer: t.team.ownerId === viewer.id,
+      })),
+    },
   };
 }

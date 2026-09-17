@@ -42,7 +42,7 @@ export default async function WelcomePage({ searchParams }: Props) {
       <h1 className="text-2xl font-bold">Sign in to {SITE.name}</h1>
       <p className="mt-2 mb-8 text-sm text-muted">
         Reading is open to everyone. An account is only for posting, voting, commenting,
-        building your team, and alerts.
+        keeping a list of your players, and alerts.
       </p>
 
       {signUpFirst ? signUp : signIn}

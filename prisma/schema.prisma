@@ -18,75 +18,88 @@ datasource db {
 }
 
 model User {
-  id                  String               @id @default(cuid())
+  id                   String               @id @default(cuid())
   // Sign-in identifier, stored lower-cased. Nullable only for accounts created before
   // email/password existed; those users are prompted to finish setup from their profile.
-  email               String?              @unique
+  email                String?              @unique
   /// When the address above was confirmed by clicking the emailed link. Null means the
   /// account still shows the "finish setting up" warning.
-  emailVerifiedAt     DateTime?
+  emailVerifiedAt      DateTime?
   // scrypt hash (src/lib/password.ts). Null for the same legacy accounts.
-  passwordHash        String?
+  passwordHash         String?
   // The handle: unique, identity-critical, and what every byline shows. Changing it is
   // meant to be deliberate — see the email-confirmation work in DESIGN_NOTES §11.
-  username            String
+  username             String
   // username reduced to lower-case letters+digits — unique, so a name that has built a
   // reputation can't be shadowed by "Fantasy Mike" vs "FantasyMike". See toUsernameKey().
-  usernameKey         String               @unique
+  usernameKey          String               @unique
   // The friendly name, and deliberately NOT unique: two people may both call themselves
   // "Big Dawg". Optional — an account with none is known by its username alone. It shows on
   // the profile; bylines stay the username, so a non-unique name can never be used to
   // pass yourself off as somebody else on a post.
-  displayName         String?
+  displayName          String?
   // MODERATOR is granted by an admin. ADMIN is not stored: it's whoever's email is in the
   // ADMIN_EMAIL list (see src/lib/auth.ts), so it can never be granted from inside the app.
-  role                UserRole             @default(USER)
+  role                 UserRole             @default(USER)
   // A picture and a line about yourself. avatarUrl is a link the user pastes — there is no
   // upload pipeline here (the same shape as Player.photoUrl), and the avatar falls back to
   // initials when it is empty or the link fails to load.
-  avatarUrl           String?
+  avatarUrl            String?
   // A wide picture across the top of the profile (and the hover card). Same rules as
   // avatarUrl: a pasted https link, never an upload.
-  bannerUrl           String?
-  bio                 String?
+  bannerUrl            String?
+  // Which part of the banner shows in the fixed-height window: the vertical focus as a
+  // percentage (0 = top of the picture, 100 = bottom), rendered as object-position
+  // (DESIGN_NOTES §11). Banners are wide and short, so one number is enough.
+  bannerFocus          Int                  @default(50)
+  bio                  String?
   // Which award badge this account wears next to its name. Everything they have shows on
   // their profile; one at a time rides along on posts, the way a staff crown does.
-  displayBadge        String?
+  displayBadge         String?
   // Suspended by a moderator or the admin: can still read, cannot sign in or write.
-  bannedAt            DateTime?
-  createdAt           DateTime             @default(now())
-  sessions            Session[]
-  threads             Thread[]
-  comments            Comment[]
-  votes               Vote[]
-  pollVotes           PollVote[]
-  modTickets          ModTicket[]
-  contentFlags        ContentFlag[]
-  modTicketComments   ModTicketComment[]
+  bannedAt             DateTime?
+  createdAt            DateTime             @default(now())
+  sessions             Session[]
+  threads              Thread[]
+  comments             Comment[]
+  votes                Vote[]
+  pollVotes            PollVote[]
+  modTickets           ModTicket[]
+  contentFlags         ContentFlag[]
+  modTicketComments    ModTicketComment[]
   // Social graph: `following` = rows where this user is the follower.
-  following           Follow[]             @relation("Following")
-  followers           Follow[]             @relation("Followers")
+  following            Follow[]             @relation("Following")
+  followers            Follow[]             @relation("Followers")
   // "My team": the players this user has rostered (a watchlist, not league management).
-  roster              RosterEntry[]
-  isRosterPublic      Boolean              @default(true)
-  notificationRules   NotificationRule[]
-  notifications       Notification[]
-  passwordResets      PasswordReset[]
-  emailVerifications  EmailVerification[]
-  leagueWinnerPicks   LeagueWinnerPick[]
-  bracketVotes        BracketVote[]
+  roster               RosterEntry[]
+  isRosterPublic       Boolean              @default(true)
+  notificationRules    NotificationRule[]
+  notifications        Notification[]
+  passwordResets       PasswordReset[]
+  emailVerifications   EmailVerification[]
+  leagueWinnerPicks    LeagueWinnerPick[]
+  bracketVotes         BracketVote[]
   // Fantasy hosting (Decision §9): leagues this user runs, franchises this user owns.
-  commissionedLeagues FantasyLeague[]
-  fantasyInvitesSent  FantasyInvite[]      @relation("InviteFrom")
-  fantasyInvites      FantasyInvite[]      @relation("InviteTo")
-  fantasyMatchupVotes FantasyMatchupVote[]
-  fantasyTeams        FantasyTeam[]
-  fantasyTradeOffers  FantasyTradeOffer[]
-  badges              UserBadge[]
-  commentVotes        CommentVote[]
+  commissionedLeagues  FantasyLeague[]
+  fantasyInvitesSent   FantasyInvite[]      @relation("InviteFrom")
+  fantasyInvites       FantasyInvite[]      @relation("InviteTo")
+  fantasyMatchupVotes  FantasyMatchupVote[]
+  fantasyTeams         FantasyTeam[]
+  fantasyTradeOffers   FantasyTradeOffer[]
+  badges               UserBadge[]
+  commentVotes         CommentVote[]
   // The NFL teams this person follows (DESIGN_NOTES §14). Uncapped: a fan of one team
   // and the two their fantasy players are on is the normal case.
-  favoriteTeams       FavoriteTeam[]
+  favoriteTeams        FavoriteTeam[]
+  // Posts and comments that @-mention this account (DESIGN_NOTES §11).
+  threadMentions       ThreadMention[]
+  commentMentions      CommentMention[]
+  staffPins            StaffPin[]
+  // Communities this person started, and the ones they joined (DESIGN_NOTES §11).
+  communitiesCreated   Community[]
+  communityMemberships CommunityMember[]
+  leaguePollsCreated   LeaguePoll[]
+  leaguePollVotes      LeaguePollVote[]
 }
 
 // ---------------------------------------------------------------------------------------
@@ -264,6 +277,9 @@ enum NotificationRuleType {
   TRENDING // player shows up on Sleeper's most-added list
   COMMENTS_OVER // a thread about the player passes N comments
   SCORE_OVER // a thread about the player passes N net upvotes
+  // Not a rule anyone configures: "you were @-mentioned" (DESIGN_NOTES §11). Delivered
+  // regardless of rules, the way mentions work everywhere. Only ever a Notification.type.
+  MENTION
 }
 
 // A delivered (in-app) notification. dedupeKey guarantees an event reaches a user once
@@ -373,6 +389,7 @@ model Player {
   weekStats            PlayerWeekStat[]
   notificationRules    NotificationRule[]
   notifications        Notification[]
+  staffPins            StaffPin[]
 
   @@index([position])
   @@index([isTracked, searchRank])
@@ -382,34 +399,42 @@ model Player {
 }
 
 model Thread {
-  id             String         @id @default(cuid())
+  id             String          @id @default(cuid())
   // The primary player, if any — first tag, and what the /players/{id}/threads/{id} URL
   // uses. Null for a general post. Every tagged player (this one included) is in
   // `players`; a post can be about several (a start/sit poll), or none.
   playerId       String?
-  player         Player?        @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  player         Player?         @relation(fields: [playerId], references: [id], onDelete: Cascade)
   players        ThreadPlayer[]
   // The NFL teams a post is about, mirroring `players` (DESIGN_NOTES §14): a trade rumour
   // tags both clubs, a team-change seed tags the old one and the new one.
   teams          ThreadTeam[]
+  // The accounts the body @-mentions, resolved to ids at write time (DESIGN_NOTES §11).
+  mentions       ThreadMention[]
+  // Where staff have pinned this post (the homepage, a player page, a team page).
+  staffPins      StaffPin[]
+  // The community a post was made in, if any (DESIGN_NOTES §11) — one per post, the way a
+  // Reddit post belongs to one subreddit. Player and team tags ride along independently.
+  communityId    String?
+  community      Community?      @relation(fields: [communityId], references: [id], onDelete: SetNull)
   authorId       String?
-  author         User?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  author         User?           @relation(fields: [authorId], references: [id], onDelete: SetNull)
   // THREAD is the Reddit-shaped post (title + long body). MOMENT is the Twitter-shaped one
   // (DESIGN_NOTES §14): no title in the UI — `title` holds an excerpt of the body so every
   // consumer of a thread's title (search, notifications, <title>) keeps working — a short
   // body, and optionally one inline GIF/image from an allowlisted host (src/lib/media.ts).
-  kind           PostKind       @default(THREAD)
+  kind           PostKind        @default(THREAD)
   title          String
   body           String
-  isHighlight    Boolean        @default(false) // the poster marked it a highlight (a clip, a play)
+  isHighlight    Boolean         @default(false) // the poster marked it a highlight (a clip, a play)
   mediaUrl       String? // moments only: the embedded picture/GIF, already allowlisted at write time
-  isSystemSeeded Boolean        @default(false)
+  isSystemSeeded Boolean         @default(false)
   // Idempotency key for auto-seeded threads ("injury:<playerId>:<newsUpdated>",
   // "espn:<articleId>:<playerId>", ...). Unique, so re-running a job never double-posts.
-  seedKey        String?        @unique
+  seedKey        String?         @unique
   sourceUrl      String? // Link to the originating headline, when there is one
-  score          Int            @default(0) // denormalized: sum of Vote.value, recomputed on every vote write
-  createdAt      DateTime       @default(now())
+  score          Int             @default(0) // denormalized: sum of Vote.value, recomputed on every vote write
+  createdAt      DateTime        @default(now())
   // Pinned by its author to the top of their profile: the standing thread a show or a
   // group keeps going ("post your on-air questions here"). Null = not pinned; the date
   // orders the few that are.
@@ -425,11 +450,69 @@ model Thread {
   @@index([createdAt])
   @@index([kind, createdAt])
   @@index([kind, score])
+  @@index([communityId, createdAt])
+  @@index([communityId, score])
 }
 
 enum PostKind {
   THREAD
   MOMENT
+}
+
+// A user-created topic group (DESIGN_NOTES §11) — a subreddit-shaped place around any
+// interest, distinct from player and team pages (those stay what they are; a community may
+// not take a team's name, see src/lib/communities.ts). Anyone signed in can start one.
+// `nameKey` is the normalized name (case, spacing and punctuation collapsed, the same way
+// usernames are keyed), which is what uniqueness and the reserved-name check run on;
+// `slug` is the URL (/c/<slug>). Moderation is the site's for now: staff powers scoped to
+// one community are their own item in the notes.
+model Community {
+  id          String            @id @default(cuid())
+  slug        String            @unique
+  name        String
+  nameKey     String            @unique
+  description String?
+  creatorId   String?
+  creator     User?             @relation(fields: [creatorId], references: [id], onDelete: SetNull)
+  createdAt   DateTime          @default(now())
+  threads     Thread[]
+  members     CommunityMember[]
+}
+
+// Joined a community: what "your communities" lists, and the members count a popularity
+// ranking can use alongside recent activity.
+model CommunityMember {
+  communityId String
+  community   Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+
+  @@id([communityId, userId])
+  @@index([userId])
+}
+
+// A post staff pinned to a surface (DESIGN_NOTES §11): the homepage, a player page or a
+// team page — a different thing from an author pinning their own post to their profile
+// (Thread.pinnedAt), so it is its own join rather than a second meaning on that column.
+// `key` is the surface ("home", "player:<id>", "team:<id>"), unique per thread, so the
+// same post can sit on several pages; `playerId`/`teamId` are the same fact as foreign
+// keys so a deleted player or team takes its pins with it. Written only through
+// canModerate(); read by whichever list renders that surface.
+model StaffPin {
+  threadId   String
+  thread     Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  key        String
+  playerId   String?
+  player     Player?  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  teamId     String?
+  team       Team?    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  pinnedById String?
+  pinnedBy   User?    @relation(fields: [pinnedById], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now())
+
+  @@id([threadId, key])
+  @@index([key, createdAt])
 }
 
 // Which players a thread is about. Backfilled from Thread.playerId, so every player's
@@ -469,6 +552,7 @@ model Team {
   updatedAt  DateTime       @updatedAt
   threadTags ThreadTeam[]
   favorites  FavoriteTeam[]
+  staffPins  StaffPin[]
 }
 
 // Which teams a thread is about — the team-side twin of ThreadPlayer. Order 0 is the
@@ -550,28 +634,59 @@ model PollVote {
   @@index([optionId])
 }
 
+// An @-mention in a post, resolved to an account when the post was written (DESIGN_NOTES
+// §11) — never re-derived from the text later, because usernames change and old handles
+// can be reused. `handle` is the exact token the body carries ("Fantasy_Mike" for the
+// account "Fantasy Mike"), so a renderer can find it in the text and show the account's
+// *current* name; `userId` is who it meant. Notifications go by the id.
+model ThreadMention {
+  threadId  String
+  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  handle    String
+  createdAt DateTime @default(now())
+
+  @@id([threadId, userId])
+  @@index([userId])
+}
+
+// The same for a comment.
+model CommentMention {
+  commentId String
+  comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  handle    String
+  createdAt DateTime @default(now())
+
+  @@id([commentId, userId])
+  @@index([userId])
+}
+
 // Flat, v1 only — no parentId / nesting.
 model Comment {
-  id        String        @id @default(cuid())
+  id        String           @id @default(cuid())
   threadId  String
-  thread    Thread        @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  thread    Thread           @relation(fields: [threadId], references: [id], onDelete: Cascade)
   // Deleting an account leaves its comments standing, bylined "deleted user", the same
   // way Thread.author does. Removing an account — a spammer included — shouldn't be a bulk
   // delete of content nobody flagged; moderators remove a specific bad comment on purpose.
   authorId  String?
-  author    User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  author    User?            @relation(fields: [authorId], references: [id], onDelete: SetNull)
   body      String
   // One level of replies: a reply hangs off a top-level comment and never off another
   // reply. Deep nesting is an indentation-and-collapse problem this site has not earned
   // yet; the column does not change if that is ever loosened.
   parentId  String?
-  parent    Comment?      @relation("Replies", fields: [parentId], references: [id], onDelete: Cascade)
-  replies   Comment[]     @relation("Replies")
+  parent    Comment?         @relation("Replies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[]        @relation("Replies")
   // Denormalized like Thread.score: recomputed from CommentVote inside the same
   // transaction as every vote, never incremented (Decision §3).
-  score     Int           @default(0)
-  createdAt DateTime      @default(now())
+  score     Int              @default(0)
+  createdAt DateTime         @default(now())
   votes     CommentVote[]
+  mentions  CommentMention[]
 
   @@index([threadId, createdAt])
   @@index([threadId, score])
@@ -639,6 +754,49 @@ model FantasyLeague {
   seasons            FantasyLeagueSeason[]
   teams              FantasyTeam[]
   invites            FantasyInvite[]
+  polls              LeaguePoll[]
+}
+
+// A question the commissioner puts to the league — "add a flex spot next year?" — with a
+// vote per member, changeable until the poll is closed (DESIGN_NOTES §11). Lives on the
+// Hub's rail panel; separate from the site's start/sit polls on threads, which are public.
+model LeaguePoll {
+  id          String             @id @default(cuid())
+  leagueId    String
+  league      FantasyLeague      @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  question    String
+  createdById String?
+  createdBy   User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime           @default(now())
+  closedAt    DateTime?
+  options     LeaguePollOption[]
+  votes       LeaguePollVote[]
+
+  @@index([leagueId, createdAt])
+}
+
+model LeaguePollOption {
+  id     String           @id @default(cuid())
+  pollId String
+  poll   LeaguePoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  label  String
+  order  Int
+  votes  LeaguePollVote[]
+
+  @@index([pollId, order])
+}
+
+model LeaguePollVote {
+  pollId    String
+  poll      LeaguePoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  optionId  String
+  option    LeaguePollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime         @default(now())
+
+  @@id([pollId, userId])
+  @@index([optionId])
 }
 
 // One row per stat the league scores: ("passingTd", 4), ("reception", 1) … Standard /

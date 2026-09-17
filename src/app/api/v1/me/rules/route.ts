@@ -1,4 +1,4 @@
-// GET /api/v1/me/rules?playerId=<id>   (bearer) → { kinds, rules }  (omit playerId = whole-team rules)
+// GET /api/v1/me/rules?playerId=<id>   (bearer) → { kinds, rules }  (omit playerId = rules for all your players)
 // PUT /api/v1/me/rules { playerId: string | null, type, enabled, threshold? } → { enabled, threshold }
 // `kinds` lists every rule type with its label and default threshold, so the app can
 // render the same settings panel the website has without hard-coding them.

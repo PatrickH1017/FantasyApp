@@ -24,8 +24,8 @@ export default function PrivacyPage() {
           your username.
         </li>
         <li>
-          <strong>Your team and alerts:</strong> the players you add and the alert rules you
-          set. Your team is public unless you switch it to private.
+          <strong>Your players and alerts:</strong> the players you add and the alert rules you
+          set. Your list of players is public unless you switch it to private.
         </li>
         <li>
           <strong>League Winner:</strong> your pick and your bracket votes. Picks are shown in
