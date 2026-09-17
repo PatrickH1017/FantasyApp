@@ -35,7 +35,7 @@ export default async function StaffPage() {
       <header className="mt-1 mb-5">
         <h1 className="text-2xl font-bold">Staff</h1>
         <p className="mt-1 text-sm text-muted">
-          {plural(admins.length, "admin")} · {plural(trusted.length, "trusted member")} · {plural(mods.length, "moderator")}. Roles are set here or from a profile page; admins come from the <code className="rounded bg-hover px-1">ADMIN_EMAIL</code> setting, so they can&apos;t be changed here.
+          {plural(admins.length, "admin")} · {plural(mods.length, "moderator")} · {plural(trusted.length, "trusted member")}. Roles are set here or from a profile page; admins come from the <code className="rounded bg-hover px-1">ADMIN_EMAIL</code> setting, so they can&apos;t be changed here.
         </p>
       </header>
 
@@ -45,8 +45,8 @@ export default async function StaffPage() {
           Also in <code className="rounded bg-hover px-1">ADMIN_EMAIL</code> with no account yet: {pending.join(", ")} — whoever signs up with {pending.length === 1 ? "that address" : "those addresses"} becomes an admin.
         </p>
       )}
-      <Section title="Trusted" people={trusted} actor={actor} empty="Nobody yet — trusted members can make and unmake moderators." />
       <Section title="Moderators" people={mods} actor={actor} empty="No moderators yet — promote someone from their profile." />
+      <Section title="Trusted" people={trusted} actor={actor} empty="Nobody yet — trusted members get to see features still in development, and have no moderator powers." />
     </main>
   );
 }

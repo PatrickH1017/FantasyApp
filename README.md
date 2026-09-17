@@ -91,7 +91,7 @@ src/components/               UI. Client components are marked "use client"; the
   SideRail.tsx, SideRailClient.tsx   the desktop rails: left = your fantasy rosters with live points, right = live NFL scoreboard + your favourite teams' records and seeding
   rail/                       RailShell (the shared chrome: persistent cards from 2xl, dock + drawer below) and one file per panel
                               (roster, scoreboard, favourites, communities, and the League panel shown on a league's pages)
-  HeaderLayout.tsx            the header's centred search bar with the section links flanking it (measures the edge clusters)
+  HeaderLayout.tsx            the header's centred search bar with the section links flanking it (measures the edge clusters; each side keeps its labels while they fit)
   RosterToggle.tsx            "+ Add" / "✓ Added" pill for "your players" (the watchlist), used in search results
   MentionTextarea.tsx, MentionText.tsx   @-mention composer (suggestions) and renderer (links, current names)
   StaffPinButton.tsx, BannerFocusPicker.tsx   staff "pin here" for a page's list; drag-to-reposition for the profile banner

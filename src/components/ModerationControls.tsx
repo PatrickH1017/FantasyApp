@@ -61,33 +61,45 @@ export function StaffMark({ id }: { id: StaffBadgeId }) {
 /** Small "mod" / "admin" tag next to a name. Renders nothing for regular users. */
 
 /**
- * The staff mark next to a name: a gold crown for the admin, silver for a moderator —
- * the old RuneScape convention, which reads instantly and takes less room than a word.
- * Drawn rather than an emoji so the two tiers are actually different colours. `showLabel`
+ * The mark next to a name: a gold crown for the admin, a silver crown for a moderator —
+ * the old RuneScape convention, which reads instantly and takes less room than a word —
+ * and a silver shield for a trusted member, a different shape on purpose: they are not
+ * staff, so nothing about the mark should read as a rung of the crown ladder (owner,
+ * 2026-09-17). Drawn rather than emoji so the colours are exactly these. `showLabel`
  * spells the tier out, for the profile page where there's room for it.
  */
 export function RoleBadge({ role, showLabel = false }: { role: Role; showLabel?: boolean }) {
   const label = ROLE_LABEL[role];
   if (!label) return null;
-  const gold = role === "ADMIN";
-  const goldStones = gold || role === "TRUSTED";
-  const title = gold ? "Admin" : role === "TRUSTED" ? "Trusted" : "Moderator";
+  const title = role === "ADMIN" ? "Admin" : role === "TRUSTED" ? "Trusted" : "Moderator";
   return (
     <span title={title} className="inline-flex items-center gap-1 align-middle">
-      <svg viewBox="0 0 16 14" width="14" height="12" role="img" aria-label={title} className="shrink-0">
-        <path
-          d="M1.6 4.2 L5.2 8.2 L8 2.6 L10.8 8.2 L14.4 4.2 L13.2 12.4 H2.8 Z"
-          fill={gold ? "#f2c14e" : "#c8ccd4"}
-          stroke={gold ? "#a9761a" : "#7f8791"}
-          strokeWidth="1"
-          strokeLinejoin="round"
-        />
-        <circle cx="1.6" cy="4.2" r="1.3" fill={goldStones ? "#f7dc8a" : "#e2e5ea"} stroke={goldStones ? "#a9761a" : "#7f8791"} strokeWidth="0.8" />
-        <circle cx="8" cy="2.6" r="1.4" fill={goldStones ? "#f7dc8a" : "#e2e5ea"} stroke={goldStones ? "#a9761a" : "#7f8791"} strokeWidth="0.8" />
-        <circle cx="14.4" cy="4.2" r="1.3" fill={goldStones ? "#f7dc8a" : "#e2e5ea"} stroke={goldStones ? "#a9761a" : "#7f8791"} strokeWidth="0.8" />
-      </svg>
+      {role === "TRUSTED" ? <ShieldMark title={title} /> : <CrownMark gold={role === "ADMIN"} title={title} />}
       {showLabel && <span className="text-xs font-semibold text-muted">{title}</span>}
     </span>
+  );
+}
+
+function CrownMark({ gold, title }: { gold: boolean; title: string }) {
+  const stroke = gold ? "#a9761a" : "#7f8791";
+  const stone = gold ? "#f7dc8a" : "#e2e5ea";
+  return (
+    <svg viewBox="0 0 16 14" width="14" height="12" role="img" aria-label={title} className="shrink-0">
+      <path d="M1.6 4.2 L5.2 8.2 L8 2.6 L10.8 8.2 L14.4 4.2 L13.2 12.4 H2.8 Z" fill={gold ? "#f2c14e" : "#c8ccd4"} stroke={stroke} strokeWidth="1" strokeLinejoin="round" />
+      <circle cx="1.6" cy="4.2" r="1.3" fill={stone} stroke={stroke} strokeWidth="0.8" />
+      <circle cx="8" cy="2.6" r="1.4" fill={stone} stroke={stroke} strokeWidth="0.8" />
+      <circle cx="14.4" cy="4.2" r="1.3" fill={stone} stroke={stroke} strokeWidth="0.8" />
+    </svg>
+  );
+}
+
+/** A plain silver shield with a lighter boss, the same footprint as the crown so names don't shift. */
+function ShieldMark({ title }: { title: string }) {
+  return (
+    <svg viewBox="0 0 16 14" width="14" height="12" role="img" aria-label={title} className="shrink-0">
+      <path d="M8 0.8 L13.6 2.8 V6.6 C13.6 9.9 11.3 12.2 8 13.3 C4.7 12.2 2.4 9.9 2.4 6.6 V2.8 Z" fill="#c8ccd4" stroke="#7f8791" strokeWidth="1" strokeLinejoin="round" />
+      <path d="M8 3.4 L11.2 4.6 V6.7 C11.2 8.7 9.9 10.1 8 10.9 C6.1 10.1 4.8 8.7 4.8 6.7 V4.6 Z" fill="#e2e5ea" stroke="#7f8791" strokeWidth="0.6" strokeLinejoin="round" />
+    </svg>
   );
 }
 

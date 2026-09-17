@@ -16,16 +16,27 @@ import { Suspense } from "react";
  * `HeaderLayout` does the centring: it measures the edge clusters and gives the bar the
  * room they leave, so it never drifts with the account cluster's width.
  *
+ * Every tier gets this same shape. Staff (moderators and admins) differ in exactly two
+ * places: a "🛠 Mods" link at the head of the left group (built here, server-side, so it
+ * is simply absent from anyone else's page) and the view-as switch beside the bell in
+ * `UserMenu`. The Fantasy link is the one link for everyone — staff reach hosting through
+ * it, everyone else the demo.
+ *
  * On a phone it stays the compact strip it was: logo left, magnifier and account button
  * right. The bottom tab bar owns navigation there, so nothing else needs to fit.
  */
 export async function SiteHeader() {
   const user = await getCurrentUser();
   const [unreadCount, demo] = await Promise.all([user ? countUnreadNotifications(user.id) : 0, showcaseLeagueId()]);
-  // Staff reach the preview from the user menu; everyone else gets a plain link to the demo.
-  const demoLink = !canModerate(user) && demo !== null;
+  const staff = canModerate(user);
+  // Staff always have somewhere to go at /fantasy (hosting); everyone else only if there is a demo to look at.
+  const fantasyLink = staff || demo !== null;
 
-  const navLeft: HeaderNavItem[] = [...(demoLink ? [{ href: "/fantasy", icon: "🏟️", label: "Fantasy" }] : []), { href: "/teams", icon: "🏈", label: "Teams" }];
+  const navLeft: HeaderNavItem[] = [
+    ...(staff ? [{ href: "/mods", icon: "🛠", label: "Mods", title: "The moderators' room — tickets between mods and admins" }] : []),
+    ...(fantasyLink ? [{ href: "/fantasy", icon: "🏟️", label: "Fantasy" }] : []),
+    { href: "/teams", icon: "🏈", label: "Teams" },
+  ];
   const navRight: HeaderNavItem[] = [
     { href: "/communities", icon: "💬", label: "Communities" },
     { href: "/league-winner", icon: "🏆", label: "League Winner" },

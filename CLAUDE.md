@@ -39,8 +39,12 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   put a display name in a byline — that's the impersonation route the split avoids. Passwords are
   scrypt hashes (`password.ts`); emails are stored lower-cased.
 - Reading never requires a session. Only Server Actions call `getCurrentUser()`.
-- Roles: `ADMIN` is derived from `ADMIN_EMAIL` (comma-separated list, never stored); `MODERATOR` is stored.
-  Check permissions with `src/lib/permissions.ts` inside the action, not just in the UI.
+- Roles: `ADMIN` is derived from `ADMIN_EMAIL` (comma-separated list, never stored); `MODERATOR`
+  and `TRUSTED` are stored. The ladder is `USER < TRUSTED < MODERATOR < ADMIN`: staff
+  (`canModerate`) means moderators and admins; a trusted member is a preview tester with no
+  moderation powers — gate a feature that wants their feedback on `canPreview`, never on
+  the role name. Check permissions with `src/lib/permissions.ts` inside the action, not
+  just in the UI.
 - Footer links, contact email and site name come from `src/lib/site.ts` / `NEXT_PUBLIC_*`.
 - Anything that creates a thread, comment, or vote must call the notification dispatcher
   (`src/lib/notifications/dispatch.ts`) — wrapped in `.catch` so it can't fail the write.
@@ -99,7 +103,11 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   (`voteLeaguePoll`); they show only in the right rail's League panel on `/fantasy/{league}`
   pages (`LeaguePanel`, data from `/api/rail/league/:id`). Not the site's thread polls.
 - The header's centring is `HeaderLayout` (client): it measures the edge clusters and sizes
-  the centred bar; section links are data (`HeaderNavItem[]`) split left/right of the bar.
+  the centred bar; section links are data (`HeaderNavItem[]`) split left/right of the bar,
+  and each side keeps its labels only while they fit beside its cluster. The header is one
+  shape for every tier: staff-only things are a Mods link built server-side in `SiteHeader`
+  and the view-as switch at the outer end of the account cluster — never a hidden or
+  space-reserving element in a member's page.
 - Staff pins (DESIGN_NOTES §11) are `StaffPin` rows keyed by surface (`src/lib/pins.ts`),
   written only by `toggleStaffPin` (`canModerate`), read by `listStaffPins(scope)`. A list
   that staff may pin to passes `pinScope` to `ThreadList`; `Thread.pinnedAt` stays the

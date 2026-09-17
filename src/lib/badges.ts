@@ -41,12 +41,12 @@ export function isStaffBadge(value: unknown): value is StaffBadgeId {
 }
 
 /**
- * Who hands these out: admins and trusted members. It's a claim about a person's identity,
- * so it stays with the people the owner vetted personally — a moderator's job is removing
- * things, not vouching for who someone is.
+ * Who hands these out: the admin. It's a claim about a person's identity, so it stays with
+ * the owner — a moderator's job is removing things, not vouching for who someone is, and a
+ * trusted member is a preview tester, not staff (permissions.ts).
  */
 export function canGrantBadge(actor: Actor): boolean {
-  return isAdmin(actor) || actor?.role === "TRUSTED";
+  return isAdmin(actor);
 }
 
 /**

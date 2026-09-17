@@ -73,7 +73,7 @@ export type StaffMember = {
  * Everyone with powers: the stored moderators plus the accounts whose email is in
  * ADMIN_EMAIL (admin is never stored — see resolveRole). Admins first, then mods by name.
  */
-const STAFF_ORDER: Record<StaffMember["role"], number> = { ADMIN: 0, TRUSTED: 1, MODERATOR: 2 };
+const STAFF_ORDER: Record<StaffMember["role"], number> = { ADMIN: 0, MODERATOR: 1, TRUSTED: 2 };
 
 export async function listStaff(): Promise<StaffMember[]> {
   const rows = await prisma.user.findMany({

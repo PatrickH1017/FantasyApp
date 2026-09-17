@@ -59,9 +59,8 @@ export async function deleteComment(commentId: string): Promise<ModerationResult
 }
 
 /**
- * Move an account between the stored roles. An admin may set any of them; a trusted member
- * may only make and unmake moderators. ADMIN isn't a stored role, so it can't be set here
- * at all — permissions.ts refuses it.
+ * Move an account between the stored roles: the admin only. ADMIN isn't a stored role, so
+ * it can't be set here at all — permissions.ts refuses it.
  */
 export async function setUserRole(userId: string, next: Role): Promise<ModerationResult> {
   const user = await getCurrentUser();
@@ -81,13 +80,13 @@ export async function setUserRole(userId: string, next: Role): Promise<Moderatio
 }
 
 /**
- * Give or take away one of the identity marks (analyst, verified, creator). Admins and
- * trusted members only — see canGrantBadge. Awards earned by playing (League Winner's
+ * Give or take away one of the identity marks (analyst, verified, creator). The admin
+ * only — see canGrantBadge. Awards earned by playing (League Winner's
  * "Called it") are granted by the bracket job, never here.
  */
 export async function setUserBadge(userId: string, badge: string, on: boolean): Promise<ModerationResult> {
   const user = await getCurrentUser();
-  if (!canGrantBadge(user)) return { ok: false, error: "Only admins and trusted members hand those out." };
+  if (!canGrantBadge(user)) return { ok: false, error: "Only the admin hands those out." };
   if (!isStaffBadge(badge)) return { ok: false, error: "That isn't one of the marks." };
 
   const target = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });

@@ -846,7 +846,9 @@ are settled:
 
 **Built in the third pass (2026-09-13): the Trusted role and the identity marks.**
 
-- **Trusted.** `UserRole` gained `TRUSTED` and `permissions.ts` gained a rung:
+- **Trusted.** *(Redefined 2026-09-17 — see §11, "Trusted is a preview tier": it now
+  sits below a moderator with no moderation powers, and what follows describes the original
+  build.)* `UserRole` gained `TRUSTED` and `permissions.ts` gained a rung:
   `USER 0 · MODERATOR 1 · TRUSTED 2 · ADMIN 3`. Almost everything else fell out of that —
   "view as" offers Trusted to an admin without a line of code, and suspension became the
   general rule "you can act on anyone strictly below you", so a trusted member can suspend
@@ -859,7 +861,8 @@ are settled:
   Admins, Trusted and Moderators in rank order.
 - **The crown has three tiers**: gold for an admin, gold stones on silver for trusted,
   plain silver for a moderator — so the ladder reads in order without giving the moderator
-  a demotion in appearance.
+  a demotion in appearance. *(Since 2026-09-17 trusted wears a silver shield instead — §11,
+  "Trusted is a preview tier" — and the crown has two tiers again.)*
 - **Identity marks: Analyst and Verified** (the owner dropped the third, "Creator", while
   we built it). They are deliberately *not* roles: an analyst has no more power than anyone
   else, so they live in `UserBadge` — the same table as "🏆 Called it 2026" — and granting
@@ -2240,6 +2243,60 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
   by running the app: if nav links still go compact too eagerly after the slots are gone,
   `COMPACT_BELOW` (`HeaderLayout.tsx:28`) is the number to revisit next.
 
+  **BUILT 2026-09-17, then reshaped the same day by the owner watching it on the dev
+  server.** The slots went as written — plain conditional rendering, no spacers, no fixed
+  widths, `ViewAsSwitch` lost its `className` prop. The measurement then showed the
+  compact-nav complaint was *not* the spacers: for the admin (the owner) the right cluster
+  held real controls (~535px), and `HeaderLayout`'s symmetric rule (`centre = inner − 2 ×
+  the wider cluster`) doubled that, so the links were icon-only at every width — the
+  container caps at 1536px — and at 1280px the cluster overlapped the bar. Two changes fix
+  it, both the owner's calls:
+  - **One header shape for every tier ("all tiers have that setup").** The account cluster
+    is now the same row for everyone — bell, name, sign out — with one staff addition, the
+    view-as switch, at its outer end *right beside the bell*, so the buttons everyone has
+    sit in the same spot whatever the role (the cluster is right-anchored; staff-only
+    things go on the outside). "🛠 Mods" moved out of the cluster into the header's left
+    group, ahead of Fantasy — between the tagline and the Fantasy link, as asked — built
+    server-side in `SiteHeader` for moderators and admins only, so it is absent from
+    everyone else's page rather than hidden. The separate "🏈 Fantasy mode" link is gone:
+    the one "🏟️ Fantasy" link serves everyone (staff → hosting, others → the demo when
+    there is one), which retires the "keep the two icons different" note — there is only
+    one icon now. Nav links show `aria-current` and light up for the section you're in.
+  - **Labels are decided per side, from real widths, not a constant.** `COMPACT_BELOW` is
+    gone. `HeaderLayout` remembers each nav group's width *with labels* (the first render
+    always shows them) and keeps that side's labels as long as the group plus at least the
+    minimum bar (160px) fit between its cluster and the centreline; only the crowded side
+    drops to icons, so a long username or "Finish setup" on the right never costs the left
+    group its labels. The remembered width is what stops a group that just lost its
+    labels from flipping straight back. The bar is still exactly centred and still sized
+    from the tighter side (160–480px). Measured on the dev server: at 1536px+ the admin
+    now gets full labels on both sides with a ~300px bar; a member at 1280px keeps labels
+    on the left and icons on the right; the phone strip is unchanged.
+  - **The view-as list reads down the ladder — admin (you), mod, trusted, user** (owner).
+
+- **Trusted is a preview tier, not a moderation tier (owner, 2026-09-17, in a run of
+  follow-ups: "remove the mods page from trusted" → "trusted should not have pinning
+  capabilities" → "Trusted should strictly be for viewing developmental features that need
+  user feedback"; it may still pin on its own profile) — BUILT 2026-09-17.** The ladder is
+  now `USER 0 · TRUSTED 1 · MODERATOR 2 · ADMIN 3` (`permissions.ts`), which is the whole
+  change, because nearly every rule is "outrank": a trusted member no longer moderates
+  (no mod room, no staff pins, no deleting others' posts, no suspending — a moderator can
+  suspend *them*), no longer makes or unmakes moderators (`canSetRole` is the admin's
+  alone; the "trusted may appoint mods" special case is deleted), and no longer grants the
+  identity marks (`canGrantBadge` is admin-only — a tester doesn't vouch for who someone
+  is). "View as" follows the ladder: admin → mod, trusted, user; mod → trusted, user;
+  trusted → user. Profile pins are unchanged — any author pins their own posts to their
+  own profile, so trusted keeps that. What the role *is* for has a name: `canPreview(actor)`
+  (trusted and up) is the gate for a feature in development that wants feedback before it
+  opens to everyone. Nothing uses it yet — fantasy hosting is still the staff preview
+  (`fantasy/gate.ts`, `canModerate`), and opening its read-only pages to trusted members
+  is a one-line switch there once the owner wants their feedback on it. Cosmetics followed:
+  trusted's mark is now a **silver shield**, not a crown — the owner liked the silver crown
+  with gold tips but it made a moderator look the lower of the two, and a different shape
+  keeps testers off the crown ladder altogether (admin gold crown, moderator silver crown
+  as before); `/mods/staff` lists admins, moderators, then trusted with a blurb saying what
+  the role is. Trusted rows are still listed there — they
+  are the owner's picks, even if they are not staff.
 - **Rename the homepage "Your team" section to "Your players" (owner request, 2026-09-16) —
   BUILT 2026-09-16, internals included.** Visible copy: the homepage heading, "edit players"
   / "add players", the profile tab ("Players"), the roster editor heading, the alerts
