@@ -5,7 +5,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { playerSummarySelect, type PlayerSummary } from "@/lib/queries/players";
 import { threadSelect, toSummary, type ThreadSummary } from "@/lib/queries/threads";
-import { matchTeams, SEARCH_MIN, type TeamMatch } from "@/lib/queries/search-shared";
+import { matchTeams, SEARCH_MAX, SEARCH_MIN, type TeamMatch } from "@/lib/queries/search-shared";
 
 export { SEARCH_MIN };
 
@@ -20,7 +20,7 @@ export type SearchResults = {
 };
 
 export async function searchSite(q: string, viewerId: string | null, limit = 10): Promise<SearchResults> {
-  const term = q.trim();
+  const term = q.trim().slice(0, SEARCH_MAX);
   if (term.length < SEARCH_MIN) return { teams: [], players: [], users: [], threads: [], rosteredIds: [] };
   const contains = { contains: term, mode: "insensitive" as const };
   const [players, users, threads] = await Promise.all([

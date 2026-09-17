@@ -6,6 +6,8 @@ import { TEAMS, teamFullName, teamLogoUrl, type TeamInfo } from "@/lib/teams";
 
 /** Shorter than this and search doesn't run — one letter matches everyone. */
 export const SEARCH_MIN = 2;
+/** Longest term a search runs; anything past it is dropped, not rejected. */
+export const SEARCH_MAX = 80;
 
 export type TeamMatch = { id: string; name: string; nickname: string; logoUrl: string };
 

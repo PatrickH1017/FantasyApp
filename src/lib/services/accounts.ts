@@ -3,6 +3,7 @@
 // session: the caller decides between a cookie (web) and a bearer token (app).
 import "server-only";
 
+import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { LIMITS, rateLimit } from "@/lib/rate-limit";
@@ -92,7 +93,17 @@ async function grantFoundingBadge(userId: string): Promise<void> {
   });
 }
 
-/** Checks email + password. One message for "no such email" and "wrong password" on purpose. */
+/**
+ * A hash of nothing in particular, verified against when there is no account (or no
+ * password) for the address, so "no such email" costs the same scrypt work as "wrong
+ * password" and the response time doesn't say which it was.
+ */
+let decoyHash: Promise<string> | null = null;
+function decoy(): Promise<string> {
+  return (decoyHash ??= hashPassword(randomBytes(16).toString("base64url")));
+}
+
+/** Checks email + password. One message — and one timing — for "no such email" and "wrong password" on purpose. */
 export async function authenticate(input: { email: unknown; password: unknown }): Promise<AccountResult> {
   const parsed = signInSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
@@ -108,8 +119,8 @@ export async function authenticate(input: { email: unknown; password: unknown })
     where: { email: parsed.data.email },
     select: { id: true, passwordHash: true, bannedAt: true },
   });
-  const ok = user?.passwordHash ? await verifyPassword(parsed.data.password, user.passwordHash) : false;
-  if (!user || !ok) return { ok: false, error: "Email or password didn't match." };
+  const ok = user?.passwordHash ? await verifyPassword(parsed.data.password, user.passwordHash) : !(await verifyPassword(parsed.data.password, await decoy()));
+  if (!user?.passwordHash || !ok) return { ok: false, error: "Email or password didn't match." };
   if (user.bannedAt) return { ok: false, error: "This account has been suspended." };
   return { ok: true, userId: user.id };
 }

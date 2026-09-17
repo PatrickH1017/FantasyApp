@@ -18,6 +18,9 @@ the site can never disagree about what a thread, a pick, or a roster looks like.
   ("sign out everywhere") also signs out the app.
 - **No CORS headers yet.** A native app doesn't need them; if the app is ever run as a
   website (Expo web) on a different origin, add them in `src/lib/api.ts`.
+- **Cookie writes must be same-origin.** The routes also accept the website's session
+  cookie; a non-GET request carrying it from another `Origin` gets `403 Cross-site request
+  refused.` Bearer requests are never affected.
 
 ## Auth
 

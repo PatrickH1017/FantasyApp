@@ -184,9 +184,11 @@ Rules of thumb that keep this easy to extend:
 - [ ] Password reset works end to end (Resend domain verified, `EMAIL_FROM` on that domain).
 - [ ] `ADMIN_EMAIL` is you; make a second trusted account a moderator from their profile.
 - [ ] Cron is actually firing — check the Vercel Cron log or the GitHub Actions run.
-- [ ] Optional hardening not done yet: a strict Content-Security-Policy (needs nonces for
-      Next's inline scripts) and email verification on sign-up (sign-ups are rate-limited
-      per IP, but any address is accepted).
+- [ ] `APP_URL` is set (again — it is also what emailed links are built from; without it
+      production falls back to the request's Host header and logs a warning).
+- [ ] A Content-Security-Policy ships with every response (`next.config.ts`). It allows
+      inline scripts because Next's bootstrap needs them; a nonce-strict policy would mean
+      rendering every page dynamically, which is the one optional hardening still open.
 
 ## Adding things later
 

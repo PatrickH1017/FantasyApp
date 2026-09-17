@@ -6,6 +6,8 @@ import "server-only";
 
 import { ZodError, type ZodType } from "zod";
 import { getCurrentUser, type SessionUser } from "@/lib/auth";
+import { parseBearer } from "@/lib/bearer";
+import { SESSION_COOKIE } from "@/lib/session-cookie";
 import { firstIssueMessage } from "@/lib/validation";
 
 export class ApiError extends Error {
@@ -65,10 +67,33 @@ export function unwrap<T extends { ok: boolean }>(result: T): Extract<T, { ok: t
 type RouteContext = { params: Promise<Record<string, string>> };
 type Handler = (request: Request, ctx: RouteContext) => Promise<Response>;
 
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * A write that rides on the website's session cookie must come from our own pages. The app
+ * sends a bearer token and no cookie, so it is never affected; a browser always sends
+ * `Origin` on a cross-site request, so a cookie-carrying write whose Origin isn't this
+ * host is a forgery attempt (or a bug) either way. SameSite=Lax is the first line; this is
+ * the second, so a future cookie-policy change can't quietly open CSRF on the JSON routes.
+ */
+function crossSiteCookieWrite(request: Request): boolean {
+  if (READ_METHODS.has(request.method)) return false;
+  if (parseBearer(request.headers.get("authorization"))) return false;
+  if (!(request.headers.get("cookie") ?? "").includes(`${SESSION_COOKIE}=`)) return false;
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  try {
+    return new URL(origin).host !== request.headers.get("host");
+  } catch {
+    return true;
+  }
+}
+
 /** Wraps a route handler: consistent error responses, nothing leaks as a 500 stack. */
 export function api(handler: Handler): Handler {
   return async (request, ctx) => {
     try {
+      if (crossSiteCookieWrite(request)) throw new ApiError(403, "Cross-site request refused.");
       return await handler(request, ctx);
     } catch (err) {
       if (err instanceof ApiError) return fail(err.status, err.message);

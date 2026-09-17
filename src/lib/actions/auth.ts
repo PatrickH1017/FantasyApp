@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { createSession, destroySession, getCurrentUser } from "@/lib/auth";
+import { createSession, destroySession, getCurrentUser, revokeOtherSessions } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { sendEmailVerification } from "@/lib/services/email-verification";
 import { env } from "@/lib/env";
@@ -197,6 +197,9 @@ export async function updateAccount(
     }
     throw err;
   }
+
+  // A new password ends every other session — whoever had the old one is out.
+  if (newPassword) await revokeOtherSessions(user.id);
 
   if (emailChanged) {
     const sent = await sendEmailVerification(user.id, email);

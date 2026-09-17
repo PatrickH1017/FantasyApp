@@ -2645,6 +2645,81 @@ code so whoever builds it isn't starting from zero, but nothing has been touched
 
 ### 12. Security testing plan (owner request, 2026-09-14)
 
+**Second pass (owner request, 2026-09-17: "make sure it is completely safe from any threats…
+extremely secure") — a full read of the auth, session, permission, API and validation code
+plus everything built since the 2026-09-14 run (teams, mentions, communities, staff pins,
+league polls, rails, banner focus, the header), with each fix exercised against the dev
+server.** One real hole, closed; the rest is hardening and the CSP that was on the list.
+
+- **Fixed — an unclaimed admin address was a free admin account.** `resolveRole()` made
+  anyone whose `email` was in `ADMIN_EMAIL` an admin, and sign-up stores an address before
+  anyone has proved they own it. So a second address on the list that hadn't registered yet,
+  or the owner's own after an email change (which frees the old address), could be
+  registered by a stranger who would be admin the moment the form submitted — no link
+  clicked. Now ADMIN requires `emailVerifiedAt` as well (`src/lib/auth.ts`); an email
+  change already un-confirms, and `confirmEmailVerification` only stamps the address the
+  link was sent to. Checked before shipping that the owner's account is confirmed, so
+  nothing changed for them. Every byline/role select now carries `emailVerifiedAt` — the
+  compiler enforces it.
+- **Hardened — cross-site writes on `/api/v1`.** The JSON routes accept the website's
+  cookie as well as the app's bearer token. `SameSite=Lax` already keeps the cookie off
+  cross-site POSTs, but nothing said so in code: `api()` now refuses any non-GET request
+  that carries the session cookie with an `Origin` other than our host (403 "Cross-site
+  request refused."). Bearer requests and reads are untouched. Verified with curl: cookie +
+  evil Origin → 403, cookie + our Origin → through to the handler, bearer + evil Origin →
+  through, GET + cookie + evil → 200.
+- **Hardened — emailed links can't be pointed elsewhere.** `getAppUrl()` built the origin
+  of password-reset and confirmation links from `x-forwarded-host`/`host` when `APP_URL`
+  was unset — the "host header poisoning" trick, where an attacker asks for a reset of
+  *your* address with a Host they control and your inbox gets a link to their site. On
+  Vercel the platform routes on Host so the practical risk was low; regardless, production
+  now uses `APP_URL` or, failing that, only `Host` over https and logs a warning once.
+  **Set `APP_URL` in production** (README checklist, `.env.example`).
+- **Hardened — sign-in timing.** "No such email" returned before running scrypt, so a
+  stopwatch could tell it from "wrong password" even though the message can't.
+  `authenticate()` now verifies against a decoy hash when there's no account, so both
+  paths cost the same.
+- **Hardened — a new password signs out every other device** (`revokeOtherSessions`,
+  keeping the session that made the change); password *reset* already did. Expired
+  sessions and spent or expired reset/confirmation links are now pruned by the news cron
+  (`pruneExpiredAuth`) — they were only ever growing.
+- **Hardened — search terms are capped at 80 characters** (`SEARCH_MAX`, site search and
+  the players list) before they reach an ILIKE.
+- **Content-Security-Policy — shipped (item 14 below).** `next.config.ts` sends one on every
+  response: `default-src 'self'`, scripts only from us (plus `'unsafe-inline'`, because
+  Next's bootstrap is inline and a nonce-strict policy only works on dynamically rendered
+  pages — forcing every page dynamic isn't worth it while React escapes everything and
+  there is no `dangerouslySetInnerHTML`), styles from us, images from any https origin
+  (avatars, banners and Moments are pasted links), fonts and fetches only from us,
+  `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`.
+  Dev adds `'unsafe-eval'` and the HMR websocket. Verified the header on the dev server
+  with the whole site rendering and no CSP violations in the console. Adding a third-party
+  script or stylesheet later means adding its origin here first.
+- **Checked and fine, no change:** every Server Action resolves the caller itself (all 100+
+  listed by script; the three that don't are sign-in/up and the token-bearing reset/confirm
+  flows); every fantasy write is admin-gated so the demo is read-only by construction; poll
+  and league-poll votes check the option belongs to the poll; notifications, rules, roster
+  and favourites are scoped by the session's user id, never a path parameter; rail routes
+  check ownership (`getRailRoster`) or the league gate; `/mods` and `/mods/staff` 404 for
+  trusted members and users; emails never leave the server except to the account itself
+  and the staff list; `safeNextPath` still rejects every open-redirect shape; external
+  `sourceUrl` links are `rel="noopener noreferrer"`; profile picture links are https-only
+  and Moment media is allowlisted by host at write time; password hashes are scrypt with
+  per-hash salt; session tokens are 32 random bytes stored as SHA-256; cron routes compare
+  the secret in constant time; `.env` has never been committed; `npm audit` is unchanged
+  (the four highs are `mysql2` under the Prisma CLI, not runtime — still don't
+  `--force`).
+- **Accepted, on purpose:** sign-up says when an address is taken (rate-limited to 5 an
+  hour per IP; the alternative — silently succeeding — costs more in support than it buys);
+  the client IP comes from `x-forwarded-for`, which Vercel sets and a client can't spoof
+  there, but a different host would need its own trusted-proxy rule; a pasted avatar link
+  is fetched by every viewer's browser, so its host learns viewer IPs the way any pasted
+  image does — a proxy/upload pipeline would fix that when there is one; `/api/search`
+  has no per-IP limit (three small indexed queries; adding a database-backed limiter would
+  cost more than it saves).
+- **Still open, for the owner:** set `APP_URL` and `CRON_SECRET` in production if they
+  aren't; the nonce-strict CSP is the one hardening deliberately not taken.
+
 **Correction (2026-09-14): sign-in rate limiting already exists — the "one confirmed bug"
 at the top of this list was a false alarm, and nothing needs fixing here.** The grep that
 found it looked only in `src/lib/actions/auth.ts`, but that action does no work itself: it

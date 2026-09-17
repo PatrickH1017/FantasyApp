@@ -83,6 +83,7 @@ export async function listStaff(): Promise<StaffMember[]> {
       id: true,
       username: true,
       email: true,
+      emailVerifiedAt: true,
       role: true,
       createdAt: true,
       bannedAt: true,
@@ -105,7 +106,7 @@ export async function listStaff(): Promise<StaffMember[]> {
     .sort((a, b) => STAFF_ORDER[a.role] - STAFF_ORDER[b.role] || a.username.localeCompare(b.username));
 }
 
-/** Admin emails that have no account yet — they'd become admins the moment they sign up. */
+/** Admin emails that have no account yet — they become admins once they sign up *and confirm the address*. */
 export async function pendingAdminEmails(): Promise<string[]> {
   if (env.adminEmails.length === 0) return [];
   const existing = await prisma.user.findMany({ where: { email: { in: env.adminEmails } }, select: { email: true } });
@@ -148,7 +149,7 @@ export async function listContentFlags(limit = 100): Promise<ContentFlagView[]> 
       excerpt: true,
       path: true,
       createdAt: true,
-      author: { select: { id: true, username: true, email: true, role: true, bannedAt: true } },
+      author: { select: { id: true, username: true, email: true, emailVerifiedAt: true, role: true, bannedAt: true } },
     },
   });
   return rows.map((row) => ({

@@ -39,8 +39,10 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   put a display name in a byline — that's the impersonation route the split avoids. Passwords are
   scrypt hashes (`password.ts`); emails are stored lower-cased.
 - Reading never requires a session. Only Server Actions call `getCurrentUser()`.
-- Roles: `ADMIN` is derived from `ADMIN_EMAIL` (comma-separated list, never stored); `MODERATOR`
-  and `TRUSTED` are stored. The ladder is `USER < TRUSTED < MODERATOR < ADMIN`: staff
+- Roles: `ADMIN` is derived from `ADMIN_EMAIL` (comma-separated list, never stored) **and
+  only once that address is confirmed** — an unverified email is never an admin, whatever
+  the list says (`resolveRole`; every select that feeds it carries `emailVerifiedAt`);
+  `MODERATOR` and `TRUSTED` are stored. The ladder is `USER < TRUSTED < MODERATOR < ADMIN`: staff
   (`canModerate`) means moderators and admins; a trusted member is a preview tester with no
   moderation powers — gate a feature that wants their feedback on `canPreview`, never on
   the role name. Check permissions with `src/lib/permissions.ts` inside the action, not
@@ -114,6 +116,10 @@ Read [README.md](README.md) (layout, scripts) and [DESIGN_NOTES.md](DESIGN_NOTES
   author's own profile pin — don't reuse it.
 - Raw SQL only through `prisma.$queryRaw\`…\`` / `$executeRaw\`…\`` — the `*Unsafe`
   variants are a lint error (`eslint.config.mjs`, DESIGN_NOTES §12).
+- Security (DESIGN_NOTES §12): every response carries the Content-Security-Policy in
+  `next.config.ts` — a third-party script, stylesheet or fetch needs its origin added there
+  first, and `dangerouslySetInnerHTML` stays absent. `api()` refuses cookie-carrying writes
+  from another origin; emailed links come from `APP_URL` (set it in production).
 - Moments are Threads with `kind = MOMENT` (DESIGN_NOTES §14): same votes, comments,
   tags, moderation. Any query that means "threads" must say `kind: "THREAD"`; Moments
   lists go through `listMoments()`. A Moment's `title` is a derived excerpt — never show

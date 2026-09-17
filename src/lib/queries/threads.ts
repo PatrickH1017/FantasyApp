@@ -145,7 +145,7 @@ export function threadSelect(viewerId: string | null) {
     seedKey: true,
     sourceUrl: true,
     pinnedAt: true,
-    author: { select: { id: true, username: true, role: true, email: true, displayBadge: true, avatarUrl: true, badges: { select: { badge: true, label: true } } } },
+    author: { select: { id: true, username: true, role: true, email: true, emailVerifiedAt: true, displayBadge: true, avatarUrl: true, badges: { select: { badge: true, label: true } } } },
     _count: { select: { comments: true } },
     // Filtered relation: only the viewer's own vote row (0 or 1 rows).
     votes: viewerId
@@ -199,7 +199,7 @@ export function toSummary(row: ThreadRow): ThreadSummary {
 }
 
 /** Byline shape: the resolved role, and no email past this point. */
-function toAuthor<T extends { id: string; username: string; role: UserRole; email: string | null; displayBadge: string | null; avatarUrl: string | null; badges: BadgeView[] }>(
+function toAuthor<T extends { id: string; username: string; role: UserRole; email: string | null; emailVerifiedAt: Date | null; displayBadge: string | null; avatarUrl: string | null; badges: BadgeView[] }>(
   author: T | null,
 ): ThreadSummary["author"] {
   if (!author) return null;
@@ -462,7 +462,7 @@ const commentSelect = (viewerId: string | null) =>
     createdAt: true,
     score: true,
     author: {
-      select: { id: true, username: true, role: true, email: true, displayBadge: true, avatarUrl: true, badges: { select: { badge: true, label: true } } },
+      select: { id: true, username: true, role: true, email: true, emailVerifiedAt: true, displayBadge: true, avatarUrl: true, badges: { select: { badge: true, label: true } } },
     },
     mentions: { select: mentionSelect },
     // Filtered relation: the viewer's own vote row (0 or 1), same trick as threads.

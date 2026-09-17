@@ -55,6 +55,7 @@ export async function getUserProfile(
         username: true,
         displayName: true,
         email: true,
+        emailVerifiedAt: true,
         role: true,
         badges: { select: { badge: true, label: true, awardedAt: true }, orderBy: { awardedAt: "desc" } },
         avatarUrl: true,

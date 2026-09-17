@@ -1,5 +1,6 @@
 // Hourly job (see vercel.json): refresh Sleeper trending counts and post ESPN headlines
 // under the players they mention. Protected by CRON_SECRET — see src/lib/cron.ts.
+import { pruneExpiredAuth } from "@/lib/auth";
 import { isAuthorizedCronRequest, unauthorizedResponse } from "@/lib/cron";
 import { syncNews, syncTrending } from "@/lib/sync";
 import { runBracketClock } from "@/lib/bracket";
@@ -16,6 +17,7 @@ async function handle(request: Request) {
   // Housekeeping that fits naturally on the hourly tick: expired rate-limit windows, and
   // any League Winner bracket round whose clock has run out.
   await pruneRateLimits().catch((err) => console.error("[sync/news] prune failed", err));
+  await pruneExpiredAuth().catch((err) => console.error("[sync/news] auth prune failed", err));
   const bracket = await runBracketClock().catch((err) => {
     console.error("[sync/news] bracket advance failed", err);
     return { error: String(err) };

@@ -32,11 +32,13 @@ export type SessionUser = Pick<User, "id" | "username" | "email" | "avatarUrl" |
 
 /**
  * Effective role: accounts whose email is in ADMIN_EMAIL (one or more, comma-separated)
- * are admins — by construction, never stored; otherwise whatever is stored (USER or
- * MODERATOR).
+ * are admins — by construction, never stored; otherwise whatever is stored (USER,
+ * TRUSTED or MODERATOR). The address has to be *confirmed*: sign-up stores an email before
+ * anyone has proved they own it, and an email change un-confirms it, so without this an
+ * unclaimed admin address would be a free admin account for whoever registered it first.
  */
-export function resolveRole(user: { email: string | null; role: UserRole }): Role {
-  if (user.email && env.adminEmails.includes(user.email)) return "ADMIN";
+export function resolveRole(user: { email: string | null; emailVerifiedAt: Date | null; role: UserRole }): Role {
+  if (user.email && user.emailVerifiedAt && env.adminEmails.includes(user.email)) return "ADMIN";
   return user.role;
 }
 
@@ -190,6 +192,27 @@ export async function createSession(userId: string): Promise<void> {
   const { token, expiresAt } = await issueToken(userId);
   const store = await cookies();
   store.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
+}
+
+/**
+ * Signs out every other device — every session of the account except the one this
+ * request rides on. A changed password should end sessions the old password opened.
+ */
+export async function revokeOtherSessions(userId: string): Promise<void> {
+  const token = await requestToken();
+  await prisma.session.deleteMany({ where: { userId, ...(token ? { NOT: { tokenHash: hashToken(token) } } : {}) } });
+}
+
+/** Housekeeping for the cron jobs: expired sessions and spent or expired one-time links. */
+export async function pruneExpiredAuth(): Promise<{ sessions: number; resets: number; verifications: number }> {
+  const now = new Date();
+  const spent = { OR: [{ expiresAt: { lte: now } }, { usedAt: { not: null } }] };
+  const [sessions, resets, verifications] = await Promise.all([
+    prisma.session.deleteMany({ where: { expiresAt: { lte: now } } }),
+    prisma.passwordReset.deleteMany({ where: spent }),
+    prisma.emailVerification.deleteMany({ where: spent }),
+  ]);
+  return { sessions: sessions.count, resets: resets.count, verifications: verifications.count };
 }
 
 /** Deletes the current session row (if any) and clears the cookie. */

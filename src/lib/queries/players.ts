@@ -3,6 +3,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import { SEARCH_MAX } from "@/lib/queries/search-shared";
 import { buildGameLog, type GameLogRow } from "@/lib/fantasy/gamelog";
 import { seasonYearFor } from "@/lib/league-winner";
 import { statLineFromRow } from "@/lib/fantasy/scoring";
@@ -34,7 +35,7 @@ export type ListPlayersOptions = {
 };
 
 export async function listPlayers(opts: ListPlayersOptions = {}): Promise<PlayerSummary[]> {
-  const q = opts.q?.trim();
+  const q = opts.q?.trim().slice(0, SEARCH_MAX);
   return prisma.player.findMany({
     where: {
       ...(opts.includeUntracked ? {} : { isTracked: true }),

@@ -66,7 +66,7 @@ export async function setUserRole(userId: string, next: Role): Promise<Moderatio
   const user = await getCurrentUser();
   if (!isRole(next)) return { ok: false, error: "That isn't a role." };
 
-  const target = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, role: true } });
+  const target = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, emailVerifiedAt: true, role: true } });
   if (!target) return { ok: false, error: "User not found." };
   if (!canSetRole(user, { id: target.id, role: resolveRole(target) }, next)) {
     return { ok: false, error: "You can't change that account's role." };
@@ -116,7 +116,7 @@ export async function setBanned(userId: string, banned: boolean): Promise<Modera
   const user = await getCurrentUser();
   const target = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, email: true, role: true },
+    select: { id: true, email: true, emailVerifiedAt: true, role: true },
   });
   if (!target) return { ok: false, error: "User not found." };
   if (!canBan(user, { id: target.id, role: resolveRole(target) })) {
