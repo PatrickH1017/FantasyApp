@@ -21,6 +21,19 @@ export function seedKind(seedKey: string | null | undefined): SeedKind | null {
 }
 
 /**
+ * An official post's title, cut down for a row that already shows the player's name:
+ * "Injury report: Tony Pollard listed as Questionable (Finger)" → "Listed as Questionable (Finger)",
+ * "Tank Dell is off the injury report" → "Off the injury report". A headline that doesn't
+ * start with his name comes back as it is.
+ */
+export function playerUpdateLine(title: string, playerName: string): string {
+  const text = title.replace(/^Injury report:\s*/, "");
+  if (!text.startsWith(`${playerName} `)) return text;
+  const rest = text.slice(playerName.length + 1).replace(/^is /, "");
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
+/**
  * The kinds that report something that happened to a player — an injury designation, a
  * clearance, a team change, a headline. The intro thread and the "most added" stat blurb
  * are seeded too, but they aren't news. Used by the News & Injury feed.

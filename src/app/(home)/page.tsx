@@ -9,7 +9,7 @@ import { ThreadList } from "@/components/ThreadList";
 import { MatchupCard } from "@/components/fantasy/MatchupCard";
 import { TrendingStrip } from "@/components/TrendingStrip";
 import { getCurrentUser } from "@/lib/auth";
-import { listPlayers } from "@/lib/queries/players";
+import { listLatestPlayerUpdates, listPlayers } from "@/lib/queries/players";
 import { getTrendingPlayers } from "@/lib/queries/trending";
 import { listStaffPins } from "@/lib/queries/pins";
 import { getCurrentSeason } from "@/lib/queries/league-winner";
@@ -34,15 +34,26 @@ const TOP_WINDOWS: { value: TopWindow; label: string }[] = [
   { value: "all", label: "All time" },
 ];
 
-/** 24h / Week / All time — the Top window, for whichever feed is showing. */
-function WindowPills({ topWindow, base = "/" }: { topWindow: TopWindow; base?: string }) {
+/**
+ * 24h / Week / All time — the Top window, for whichever feed is showing. `defaultWindow`
+ * is the one that feed opens on, so it's the one that needs no `?top=` in its link.
+ */
+function WindowPills({
+  topWindow,
+  base = "/",
+  defaultWindow = "week",
+}: {
+  topWindow: TopWindow;
+  base?: string;
+  defaultWindow?: TopWindow;
+}) {
   const join = base.includes("?") ? "&" : "?";
   return (
     <div className="flex shrink-0 gap-0.5 sm:gap-1" role="group" aria-label="Time window">
       {TOP_WINDOWS.map((w) => (
         <TabLink
           key={w.value}
-          href={w.value === "week" ? base : `${base}${join}top=${w.value}`}
+          href={w.value === defaultWindow ? base : `${base}${join}top=${w.value}`}
           pressed={topWindow === w.value}
           className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs sm:px-2.5 ${
             topWindow === w.value ? "bg-accent text-accent-fg" : "text-muted hover:bg-hover hover:text-fg"
@@ -65,17 +76,20 @@ function WindowPills({ topWindow, base = "/" }: { topWindow: TopWindow; base?: s
 
 export default async function HomePage({ searchParams }: Props) {
   const sp = await searchParams;
-  const topWindow = topWindowSchema.parse(sp.top);
   const postsTab = homePostsTabSchema.parse(sp.posts);
   // Two feeds share the section: long-form Threads (the tabs above) and quick Moments,
   // each with its own sort — and its own Following list (DESIGN_NOTES §14).
   const feed = homeFeedSchema.parse(sp.feed);
+  // Top posts opens on All time so the front page isn't empty in a quiet week; top
+  // Moments still opens on the week.
+  const topWindow = sp.top ? topWindowSchema.parse(sp.top) : feed === "threads" ? "all" : "week";
   const momentsTab = homeMomentsTabSchema.parse(sp.m);
   const user = await getCurrentUser();
   const viewer = user ? { id: user.id, role: user.role } : null;
-  const [trending, players, followingFeed, roster, rosterFeed, topThreads, season, showMatches, matchups, pinned] = await Promise.all([
+  const [trending, players, playerUpdates, followingFeed, roster, rosterFeed, topThreads, season, showMatches, matchups, pinned, newsCandidates] = await Promise.all([
     getTrendingPlayers(8),
     listPlayers(),
+    listLatestPlayerUpdates(),
     user && postsTab === "following" ? listFollowingFeed(user.id, 15) : Promise.resolve([]),
     user ? getRoster(user.id) : Promise.resolve([]),
     user ? listRosterFeedPerPlayer(user.id, 5) : Promise.resolve([]),
@@ -92,6 +106,9 @@ export default async function HomePage({ searchParams }: Props) {
     postsTab === "matches" ? listTopMatchups(user?.id ?? null, 10) : Promise.resolve([]),
     // Staff pins for the homepage (DESIGN_NOTES §11): shown above the tabs on the Threads feed.
     feed === "threads" ? listStaffPins({ kind: "home" }, user?.id ?? null) : Promise.resolve([]),
+    feed === "threads" && postsTab === "top"
+      ? listRecentOfficialThreads({ viewerId: user?.id ?? null, limit: 15 })
+      : Promise.resolve([]),
   ]);
   const pinnedIds = new Set(pinned.map((t) => t.id));
   const moments =
@@ -109,6 +126,12 @@ export default async function HomePage({ searchParams }: Props) {
   // for them at all rather than sit there empty.
   const followingTab = user !== null;
   const threads = (postsTab === "following" ? followingFeed : topThreads).filter((t) => !pinnedIds.has(t.id));
+  // The bot's newest updates, shown under Top posts. Skip anything already on screen, and
+  // show a headline once: an ESPN story is seeded once per player it mentions.
+  const onScreen = new Set([...pinnedIds, ...threads.map((t) => t.id)]);
+  const latestNews = newsCandidates
+    .filter((t, i, all) => !onScreen.has(t.id) && all.findIndex((other) => other.title === t.title) === i)
+    .slice(0, 5);
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
@@ -201,7 +224,7 @@ export default async function HomePage({ searchParams }: Props) {
               {/* Right side on wider screens: the time-window pills (Top) or a hint. */}
               <div className="mb-2 hidden shrink-0 items-center gap-2 sm:flex">
                 {postsTab === "top" ? (
-                  <WindowPills topWindow={topWindow} />
+                  <WindowPills topWindow={topWindow} defaultWindow="all" />
                 ) : (
                   <span className="text-xs text-muted">
                     {postsTab === "matches"
@@ -220,7 +243,7 @@ export default async function HomePage({ searchParams }: Props) {
               <NewThreadForm player={null} isSignedIn={Boolean(user)} variant="pill" />
               {postsTab === "top" && (
                 <div className="sm:hidden">
-                  <WindowPills topWindow={topWindow} />
+                  <WindowPills topWindow={topWindow} defaultWindow="all" />
                 </div>
               )}
             </div>
@@ -253,6 +276,17 @@ export default async function HomePage({ searchParams }: Props) {
                         : "Nothing has been voted up in this window yet — be the first."
                 }
               />
+            )}
+            {latestNews.length > 0 && (
+              <section className="mt-6">
+                <div className="mb-2 flex items-baseline justify-between">
+                  <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Latest injuries &amp; news</h2>
+                  <Link href="/?posts=news" className="py-1 text-xs text-muted hover:underline">
+                    See all →
+                  </Link>
+                </div>
+                <ThreadList threads={latestNews} isSignedIn={Boolean(user)} showPlayer viewer={viewer} />
+              </section>
             )}
           </>
         )}
@@ -306,7 +340,7 @@ export default async function HomePage({ searchParams }: Props) {
             from Sleeper.
           </p>
         ) : (
-          <PlayerList players={players} rosteredIds={roster.map((p) => p.id)} />
+          <PlayerList players={players} updates={playerUpdates} rosteredIds={roster.map((p) => p.id)} />
         )}
       </section>
     </main>
@@ -316,7 +350,7 @@ export default async function HomePage({ searchParams }: Props) {
 /** The Threads feed's sorts, as tabs (desktop) or dropdown options (phone). */
 function threadTabs(topWindow: TopWindow, followingTab: boolean, matchesTab: boolean): SortOption[] {
   return [
-    { value: "top", label: "Top posts", href: topWindow === "week" ? "/" : `/?top=${topWindow}` },
+    { value: "top", label: "Top posts", href: topWindow === "all" ? "/" : `/?top=${topWindow}` },
     { value: "recent", label: "Recent", href: "/?posts=recent" },
     { value: "news", label: "News & Injury", href: "/?posts=news" },
     ...(followingTab ? [{ value: "following", label: "Following", href: "/?posts=following" }] : []),

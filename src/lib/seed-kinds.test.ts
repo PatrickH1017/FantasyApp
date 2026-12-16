@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { OFFICIAL_KINDS, OFFICIAL_SEED_PREFIXES, SEED_FLAIR, seedKind } from "./seed-kinds";
+import { OFFICIAL_KINDS, OFFICIAL_SEED_PREFIXES, SEED_FLAIR, playerUpdateLine, seedKind } from "./seed-kinds";
+
+describe("playerUpdateLine", () => {
+  it("drops the name and the injury-report prefix", () => {
+    expect(playerUpdateLine("Injury report: Tony Pollard listed as Questionable (Finger)", "Tony Pollard")).toBe(
+      "Listed as Questionable (Finger)",
+    );
+    expect(playerUpdateLine("Tank Dell is off the injury report", "Tank Dell")).toBe("Off the injury report");
+    expect(playerUpdateLine("Davante Adams signs with the Rams", "Davante Adams")).toBe("Signs with the Rams");
+  });
+
+  it("leaves a headline that doesn't start with the name alone", () => {
+    const headline = "Commanders keep NFC East hopes alive with win over Giants";
+    expect(playerUpdateLine(headline, "Jayden Daniels")).toBe(headline);
+    expect(playerUpdateLine("Puka Nacua's knee is improving", "Puka Nacua")).toBe("Puka Nacua's knee is improving");
+  });
+});
 
 describe("seedKind", () => {
   it("reads the kind off the seedKey prefix", () => {

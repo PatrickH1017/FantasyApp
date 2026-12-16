@@ -7,6 +7,8 @@ import { SEARCH_MAX } from "@/lib/queries/search-shared";
 import { buildGameLog, type GameLogRow } from "@/lib/fantasy/gamelog";
 import { seasonYearFor } from "@/lib/league-winner";
 import { statLineFromRow } from "@/lib/fantasy/scoring";
+import { timeAgo } from "@/lib/format";
+import { OFFICIAL_SEED_PREFIXES, playerUpdateLine, seedKind, type SeedKind } from "@/lib/seed-kinds";
 import type { Prisma } from "@/generated/prisma/client";
 
 export const playerSummarySelect = {
@@ -47,6 +49,35 @@ export async function listPlayers(opts: ListPlayersOptions = {}): Promise<Player
     take: opts.limit,
     select: playerSummarySelect,
   });
+}
+
+/** The newest thing that happened to a player, ready to show in a list row. */
+export type PlayerUpdate = {
+  kind: SeedKind;
+  text: string;
+  /** "3 days ago" — worded on the server, so the client component can't disagree at hydration. */
+  when: string;
+};
+
+/** Each tracked player's newest official post (injury, clearance, team change, headline), by player id. */
+export async function listLatestPlayerUpdates(): Promise<Record<string, PlayerUpdate>> {
+  const rows = await prisma.thread.findMany({
+    where: {
+      isSystemSeeded: true,
+      player: { isTracked: true },
+      OR: OFFICIAL_SEED_PREFIXES.map((prefix) => ({ seedKey: { startsWith: prefix } })),
+    },
+    orderBy: { createdAt: "desc" },
+    distinct: ["playerId"],
+    select: { playerId: true, title: true, seedKey: true, createdAt: true, player: { select: { name: true } } },
+  });
+  const updates: Record<string, PlayerUpdate> = {};
+  for (const row of rows) {
+    const kind = seedKind(row.seedKey);
+    if (!kind || !row.playerId || !row.player) continue;
+    updates[row.playerId] = { kind, text: playerUpdateLine(row.title, row.player.name), when: timeAgo(row.createdAt) };
+  }
+  return updates;
 }
 
 export async function getPlayer(playerId: string) {
