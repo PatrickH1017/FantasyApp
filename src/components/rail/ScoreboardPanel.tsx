@@ -78,8 +78,8 @@ function GameRow({ game }: { game: ScoreboardGame }) {
     <li className={`flex items-center gap-2 px-3 py-1.5 ${live ? "border-l-2 border-accent" : ""}`}>
       <div className="min-w-0 flex-1 space-y-0.5">
         {/* ESPN reports 0–0 before kickoff; a blank reads better than a fake tie. */}
-        <TeamLine team={game.awayTeam} score={game.state === "pre" ? null : game.awayScore} won={awayWon} muted={homeWon} />
-        <TeamLine team={game.homeTeam} score={game.state === "pre" ? null : game.homeScore} won={homeWon} muted={awayWon} />
+        <TeamLine team={game.awayTeam} record={game.awayRecord} score={game.state === "pre" ? null : game.awayScore} won={awayWon} muted={homeWon} />
+        <TeamLine team={game.homeTeam} record={game.homeRecord} score={game.state === "pre" ? null : game.homeScore} won={homeWon} muted={awayWon} />
       </div>
       <span className={`w-20 shrink-0 text-right text-[11px] leading-tight ${live ? "font-semibold text-accent" : "text-muted"}`}>
         {game.detail ?? (game.state === "pre" ? kickoffLabel(game.kickoff) : live ? "Live" : "Final")}
@@ -88,14 +88,17 @@ function GameRow({ game }: { game: ScoreboardGame }) {
   );
 }
 
-function TeamLine({ team, score, won, muted }: { team: string; score: number | null; won: boolean; muted: boolean }) {
+function TeamLine({ team, record, score, won, muted }: { team: string; record?: string; score: number | null; won: boolean; muted: boolean }) {
   const info = TEAM_INFO[team];
   return (
     <div className={`flex items-center gap-1.5 text-sm ${muted ? "text-muted" : ""} ${won ? "font-semibold" : ""}`}>
       <TeamLogo team={{ id: team, logoUrl: teamLogoUrl(team) }} size={18} />
-      <Link href={`/teams/${team}`} className="min-w-0 flex-1 truncate hover:underline">
-        {info?.nickname ?? team}
-      </Link>
+      <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+        <Link href={`/teams/${team}`} className="min-w-0 truncate hover:underline">
+          {info?.nickname ?? team}
+        </Link>
+        {record && <span className="shrink-0 text-[11px] font-normal tabular-nums text-muted">{record}</span>}
+      </div>
       <span className="w-6 text-right tabular-nums">{score ?? ""}</span>
     </div>
   );

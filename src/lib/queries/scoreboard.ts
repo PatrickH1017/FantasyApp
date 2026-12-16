@@ -9,12 +9,15 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { fetchWeekScoreboard, type EspnScoreboardGame } from "@/lib/espn";
 import { seasonYearFor } from "@/lib/league-winner";
-import { currentNflWeek, GAME_WINDOW_MS } from "@/lib/teams";
+import { computeRecord, currentNflWeek, formatRecord, GAME_WINDOW_MS } from "@/lib/teams";
 
 export type ScoreboardGame = {
   id: string;
   homeTeam: string;
   awayTeam: string;
+  /** Each team's record this season, "9-5" or "9-4-1". */
+  homeRecord: string;
+  awayRecord: string;
   kickoff: string;
   state: "pre" | "in" | "post";
   /** "10:32 - 3rd", "Final", "Sun 1:00 PM" — ESPN's line when fresh, otherwise null and the client formats the kickoff. */
@@ -37,7 +40,10 @@ let lastRefresh = { key: "", at: 0, games: [] as EspnScoreboardGame[] };
 
 export async function getScoreboard(now: Date = new Date()): Promise<Scoreboard | null> {
   const season = seasonYearFor(now);
-  const all = await prisma.nflGame.findMany({ where: { season }, select: { week: true, kickoff: true } });
+  const all = await prisma.nflGame.findMany({
+    where: { season },
+    select: { id: true, week: true, kickoff: true, homeTeam: true, awayTeam: true, isOver: true, homeScore: true, awayScore: true },
+  });
   const week = currentNflWeek(all, now);
   if (week === null) return null;
 
@@ -62,12 +68,21 @@ export async function getScoreboard(now: Date = new Date()): Promise<Scoreboard 
     if (lastRefresh.key === key) fresh = new Map(lastRefresh.games.map((g) => [g.id, g]));
   }
 
+  // `all` was read before the refresh above, so a game ESPN has just called final counts from there.
+  const results = all.map((g) => {
+    const live = fresh?.get(g.id);
+    return live?.isOver ? { ...g, isOver: true, homeScore: live.homeScore, awayScore: live.awayScore } : g;
+  });
+  const record = (team: string) => formatRecord(computeRecord(results, team));
+
   const games: ScoreboardGame[] = rows.map((g) => {
     const live = fresh?.get(g.id);
     return {
       id: g.id,
       homeTeam: g.homeTeam,
       awayTeam: g.awayTeam,
+      homeRecord: record(g.homeTeam),
+      awayRecord: record(g.awayTeam),
       kickoff: g.kickoff.toISOString(),
       state: live ? live.state : g.isOver ? "post" : inWindow(g) ? "in" : "pre",
       detail: live?.detail ?? (g.isOver ? "Final" : null),

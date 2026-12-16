@@ -12,6 +12,8 @@ type Props = {
   players: PlayerSummary[];
   /** Each player's newest injury or news update, by player id. Players with none have no entry. */
   updates?: Record<string, PlayerUpdate>;
+  /** Each player's fantasy rank at their position this season, by player id. */
+  ranks?: Record<string, number>;
   /** Ids of the viewer's players — shown with a star and filterable via "My players". */
   rosteredIds?: string[];
 };
@@ -41,7 +43,7 @@ const moreButton = "rounded-lg border border-edge bg-card px-4 py-2 text-sm font
  * If the tracked set grows into the thousands, swap this for server-side search via
  * GET /api/players?q=.
  */
-export function PlayerList({ players, updates = {}, rosteredIds = [] }: Props) {
+export function PlayerList({ players, updates = {}, ranks = {}, rosteredIds = [] }: Props) {
   const [query, setQuery] = useState("");
   const [position, setPosition] = useState<string | null>(null);
   const rostered = useMemo(() => new Set(rosteredIds), [rosteredIds]);
@@ -134,9 +136,14 @@ export function PlayerList({ players, updates = {}, rosteredIds = [] }: Props) {
                 injuryStatus={p.injuryStatus}
               />
               {/* On a phone the update sits under the name; wider screens give it its own column. */}
-              <div className="min-w-0 flex-1 sm:w-52 sm:flex-none">
-                <div className="flex items-center gap-2">
-                  <span className="truncate font-medium">{p.name}</span>
+              <div className="min-w-0 flex-1 sm:w-64 sm:flex-none">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="min-w-0 truncate font-medium">{p.name}</span>
+                  {ranks[p.id] && (
+                    <span className="text-xs text-muted" title={`#${ranks[p.id]} ${p.position} in PPR points this season`}>
+                      PR: #{ranks[p.id]}
+                    </span>
+                  )}
                   {rostered.has(p.id) && (
                     <span className="text-accent" title="One of your players" aria-label="One of your players">
                       ★

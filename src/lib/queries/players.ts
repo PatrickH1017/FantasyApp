@@ -9,6 +9,7 @@ import { seasonYearFor } from "@/lib/league-winner";
 import { statLineFromRow } from "@/lib/fantasy/scoring";
 import { timeAgo } from "@/lib/format";
 import { OFFICIAL_SEED_PREFIXES, playerUpdateLine, seedKind, type SeedKind } from "@/lib/seed-kinds";
+import { fetchPositionRanks } from "@/lib/sleeper";
 import type { Prisma } from "@/generated/prisma/client";
 
 export const playerSummarySelect = {
@@ -49,6 +50,27 @@ export async function listPlayers(opts: ListPlayersOptions = {}): Promise<Player
     take: opts.limit,
     select: playerSummarySelect,
   });
+}
+
+const RANKS_TTL_MS = 6 * 60 * 60 * 1000;
+const RANKS_RETRY_MS = 5 * 60 * 1000;
+let positionRanks = { season: 0, expires: 0, ranks: {} as Record<string, number> };
+
+/**
+ * Each player's fantasy rank at his position this season, by player id. From Sleeper,
+ * held in memory per server instance. If Sleeper is down the last copy is used (or none),
+ * and it's asked again in a few minutes.
+ */
+export async function getPositionRanks(now: Date = new Date()): Promise<Record<string, number>> {
+  const season = seasonYearFor(now);
+  if (positionRanks.season === season && now.getTime() < positionRanks.expires) return positionRanks.ranks;
+  try {
+    positionRanks = { season, expires: now.getTime() + RANKS_TTL_MS, ranks: await fetchPositionRanks(season) };
+  } catch (err) {
+    console.error("[players] position ranks failed", err);
+    positionRanks = { season, expires: now.getTime() + RANKS_RETRY_MS, ranks: positionRanks.season === season ? positionRanks.ranks : {} };
+  }
+  return positionRanks.ranks;
 }
 
 /** The newest thing that happened to a player, ready to show in a list row. */

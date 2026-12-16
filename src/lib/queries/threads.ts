@@ -4,7 +4,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma, UserRole } from "@/generated/prisma/client";
 import type { ThreadSort, TopWindow } from "@/lib/validation";
-import { OFFICIAL_SEED_PREFIXES, seedKind, type SeedKind } from "@/lib/seed-kinds";
+import { OFFICIAL_SEED_PREFIXES, seedKind, seedPrefixes, type SeedKind } from "@/lib/seed-kinds";
 import { resolveRole } from "@/lib/auth";
 import { bylineBadges } from "@/lib/badges";
 import type { Role } from "@/lib/permissions";
@@ -378,16 +378,20 @@ export async function listRecentOfficialThreads({
   viewerId = null,
   limit = 8,
   teamId,
+  kinds,
 }: {
   viewerId?: string | null;
   limit?: number;
   /** Only one team's news: tagged with it (a team change tags both clubs) or about a player on it now. */
   teamId?: string;
+  /** Only these kinds of update. Every official kind when left out. */
+  kinds?: readonly SeedKind[];
 } = {}): Promise<ThreadSummary[]> {
+  const prefixes = kinds ? seedPrefixes(kinds) : OFFICIAL_SEED_PREFIXES;
   const rows = await prisma.thread.findMany({
     where: {
       isSystemSeeded: true,
-      OR: OFFICIAL_SEED_PREFIXES.map((prefix) => ({ seedKey: { startsWith: prefix } })),
+      OR: prefixes.map((prefix) => ({ seedKey: { startsWith: prefix } })),
       ...(teamId ? { AND: [aboutTeam(teamId)] } : {}),
     },
     orderBy: { createdAt: "desc" },

@@ -9,7 +9,7 @@ import { ThreadList } from "@/components/ThreadList";
 import { MatchupCard } from "@/components/fantasy/MatchupCard";
 import { TrendingStrip } from "@/components/TrendingStrip";
 import { getCurrentUser } from "@/lib/auth";
-import { listLatestPlayerUpdates, listPlayers } from "@/lib/queries/players";
+import { getPositionRanks, listLatestPlayerUpdates, listPlayers } from "@/lib/queries/players";
 import { getTrendingPlayers } from "@/lib/queries/trending";
 import { listStaffPins } from "@/lib/queries/pins";
 import { getCurrentSeason } from "@/lib/queries/league-winner";
@@ -17,6 +17,7 @@ import { hasPublicMatchups, listTopMatchups } from "@/lib/queries/fantasy";
 import { getRoster, listRosterFeedPerPlayer } from "@/lib/queries/roster";
 import { listMoments, listRecentOfficialThreads, listRecentThreads, listTopThreads } from "@/lib/queries/threads";
 import { listFollowingFeed } from "@/lib/queries/users";
+import { pickLatestNews } from "@/lib/seed-kinds";
 import { homeFeedSchema, homeMomentsTabSchema, homePostsTabSchema, topWindowSchema, type TopWindow } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -86,10 +87,11 @@ export default async function HomePage({ searchParams }: Props) {
   const momentsTab = homeMomentsTabSchema.parse(sp.m);
   const user = await getCurrentUser();
   const viewer = user ? { id: user.id, role: user.role } : null;
-  const [trending, players, playerUpdates, followingFeed, roster, rosterFeed, topThreads, season, showMatches, matchups, pinned, newsCandidates] = await Promise.all([
+  const [trending, players, playerUpdates, positionRanks, followingFeed, roster, rosterFeed, topThreads, season, showMatches, matchups, pinned, newsCandidates] = await Promise.all([
     getTrendingPlayers(8),
     listPlayers(),
     listLatestPlayerUpdates(),
+    getPositionRanks(),
     user && postsTab === "following" ? listFollowingFeed(user.id, 15) : Promise.resolve([]),
     user ? getRoster(user.id) : Promise.resolve([]),
     user ? listRosterFeedPerPlayer(user.id, 5) : Promise.resolve([]),
@@ -106,8 +108,14 @@ export default async function HomePage({ searchParams }: Props) {
     postsTab === "matches" ? listTopMatchups(user?.id ?? null, 10) : Promise.resolve([]),
     // Staff pins for the homepage (DESIGN_NOTES §11): shown above the tabs on the Threads feed.
     feed === "threads" ? listStaffPins({ kind: "home" }, user?.id ?? null) : Promise.resolve([]),
+    // Fetched by kind: one sync can post dozens of clearances, which would push every
+    // injury and trade out of a single "newest 15".
     feed === "threads" && postsTab === "top"
-      ? listRecentOfficialThreads({ viewerId: user?.id ?? null, limit: 15 })
+      ? Promise.all(
+          [["injury", "team"] as const, ["news"] as const, ["injury-cleared"] as const].map((kinds) =>
+            listRecentOfficialThreads({ viewerId: user?.id ?? null, limit: 15, kinds }),
+          ),
+        ).then((groups) => groups.flat())
       : Promise.resolve([]),
   ]);
   const pinnedIds = new Set(pinned.map((t) => t.id));
@@ -126,12 +134,12 @@ export default async function HomePage({ searchParams }: Props) {
   // for them at all rather than sit there empty.
   const followingTab = user !== null;
   const threads = (postsTab === "following" ? followingFeed : topThreads).filter((t) => !pinnedIds.has(t.id));
-  // The bot's newest updates, shown under Top posts. Skip anything already on screen, and
-  // show a headline once: an ESPN story is seeded once per player it mentions.
+  // The bot's updates shown under Top posts, minus anything already on screen.
   const onScreen = new Set([...pinnedIds, ...threads.map((t) => t.id)]);
-  const latestNews = newsCandidates
-    .filter((t, i, all) => !onScreen.has(t.id) && all.findIndex((other) => other.title === t.title) === i)
-    .slice(0, 5);
+  const latestNews = pickLatestNews(
+    newsCandidates.filter((t) => !onScreen.has(t.id)),
+    5,
+  );
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
@@ -340,7 +348,7 @@ export default async function HomePage({ searchParams }: Props) {
             from Sleeper.
           </p>
         ) : (
-          <PlayerList players={players} updates={playerUpdates} rosteredIds={roster.map((p) => p.id)} />
+          <PlayerList players={players} updates={playerUpdates} ranks={positionRanks} rosteredIds={roster.map((p) => p.id)} />
         )}
       </section>
     </main>

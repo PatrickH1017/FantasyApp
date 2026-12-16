@@ -68,6 +68,33 @@ export async function fetchTrending(
   return res.json();
 }
 
+/**
+ * Each player's rank at his position in PPR points for one regular season, by player id
+ * (1 = the top-scoring RB, QB, ...). The stats endpoint isn't in Sleeper's docs, so callers
+ * treat a failure as "no ranks today".
+ */
+export async function fetchPositionRanks(season: number): Promise<Record<string, number>> {
+  const res = await fetch(`${BASE_URL}/stats/nfl/regular/${season}`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!res.ok) {
+    throw new Error(`Sleeper stats fetch failed: ${res.status}`);
+  }
+  return parsePositionRanks(await res.json());
+}
+
+/** The ranks out of Sleeper's season stats. Players with no games or no rank are left out. */
+export function parsePositionRanks(stats: unknown): Record<string, number> {
+  const ranks: Record<string, number> = {};
+  if (typeof stats !== "object" || stats === null) return ranks;
+  for (const [id, line] of Object.entries(stats as Record<string, { gp?: number; pos_rank_ppr?: number } | null>)) {
+    const rank = line?.pos_rank_ppr;
+    if (line?.gp && typeof rank === "number" && rank >= 1 && rank < 999) ranks[id] = rank;
+  }
+  return ranks;
+}
+
 /** Headshot thumbnail. Returns 403 for players without one — render a fallback on error. */
 export function sleeperPhotoUrl(playerId: string): string {
   return `${CDN_URL}/${playerId}.jpg`;

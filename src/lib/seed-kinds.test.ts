@@ -1,5 +1,53 @@
 import { describe, expect, it } from "vitest";
-import { OFFICIAL_KINDS, OFFICIAL_SEED_PREFIXES, SEED_FLAIR, playerUpdateLine, seedKind } from "./seed-kinds";
+import {
+  OFFICIAL_KINDS,
+  OFFICIAL_SEED_PREFIXES,
+  SEED_FLAIR,
+  pickLatestNews,
+  playerUpdateLine,
+  seedKind,
+  type SeedKind,
+} from "./seed-kinds";
+
+describe("pickLatestNews", () => {
+  const now = new Date("2026-12-16T12:00:00Z");
+  const post = (title: string, kind: SeedKind, hoursAgo: number) => ({
+    title,
+    seedKind: kind,
+    createdAt: new Date(now.getTime() - hoursAgo * 60 * 60 * 1000),
+  });
+  const titles = (posts: ReturnType<typeof post>[], limit = 5) => pickLatestNews(posts, limit, now).map((p) => p.title);
+
+  it("puts this week's injuries and trades ahead of newer headlines and clearances", () => {
+    const posts = [
+      post("cleared", "injury-cleared", 1),
+      post("headline", "news", 2),
+      post("trade", "team", 30),
+      post("injury", "injury", 20),
+    ];
+    expect(titles(posts)).toEqual(["injury", "trade", "cleared", "headline"]);
+  });
+
+  it("shows at most two off-the-injury-report posts", () => {
+    const posts = [
+      post("cleared 1", "injury-cleared", 1),
+      post("cleared 2", "injury-cleared", 2),
+      post("cleared 3", "injury-cleared", 3),
+      post("headline", "news", 4),
+    ];
+    expect(titles(posts)).toEqual(["cleared 1", "cleared 2", "headline"]);
+  });
+
+  it("doesn't pin an injury from months ago above today's news", () => {
+    const posts = [post("old injury", "injury", 24 * 90), post("headline", "news", 3)];
+    expect(titles(posts)).toEqual(["headline", "old injury"]);
+  });
+
+  it("shows a headline once and stops at the limit", () => {
+    const posts = [post("same story", "news", 1), post("same story", "news", 2), post("another", "news", 3), post("third", "news", 4)];
+    expect(titles(posts, 2)).toEqual(["same story", "another"]);
+  });
+});
 
 describe("playerUpdateLine", () => {
   it("drops the name and the injury-report prefix", () => {
